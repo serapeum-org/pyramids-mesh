@@ -16,7 +16,10 @@ Two distinct mistakes are possible, and both have actually been made here, so ea
    silently turns working documentation into documentation that cannot run.
 
 **Scope, stated exactly.** 0.83.0 deprecates 119 public ``MeshDataset`` members across many
-accessors. This module covers the **write and variable** surface only -- every member of the ``io``
+accessors -- counting members whose source emits a ``DeprecationWarning``; 116 of those carry the
+exact "removed in 0.90.0" wording, the other three (``get_data``, ``sel_time``,
+``sel_time_range``) word it differently, so a recount by message text lands on 116 rather than 119.
+This module covers the **write and variable** surface only -- every member of the ``io``
 and ``variables`` accessors, 10 in total -- because that is the surface these reference pages
 actually use. It is deliberately not a guard over all 119: the rest are concentrated in the example
 notebooks (``plot_outline``, ``crop``, ``isel`` and friends), which is separate work on a separate
