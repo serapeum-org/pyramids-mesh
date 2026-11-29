@@ -167,7 +167,7 @@ def test_mike21_boundary_code_is_not_carried(tmp_path):
     """The node boundary code is read for width but not turned into a variable."""
     dataset = Mike21Driver().read(_write(tmp_path, _UNIT_SQUARE))
 
-    assert dataset.data_variable_names == ["node_z"]
+    assert dataset.variable_names == ["node_z"]
 
 
 def test_mike21_clockwise_face_is_reversed(tmp_path):
@@ -714,7 +714,7 @@ class TestMike21Writer:
         """Nodes, faces, the 1-based base and node_z survive read -> write -> read."""
         before = Mike21Driver().read(str(self._COMMITTED))
         out = tmp_path / "out.mesh"
-        before.to_file(str(out), driver="mike21")
+        before.io.to_file(str(out), driver="mike21")
         after = Mike21Driver().read(str(out))
         assert (after.mesh.n_node, after.mesh.n_face) == (
             before.mesh.n_node,
@@ -740,7 +740,7 @@ class TestMike21Writer:
         )
         before = Mike21Driver().read(_write(tmp_path, text))
         out = tmp_path / "out.mesh"
-        before.to_file(str(out), driver="mike21")
+        before.io.to_file(str(out), driver="mike21")
         after = Mike21Driver().read(str(out))
         np.testing.assert_array_equal(
             after.mesh.face_node_connectivity.data,
@@ -774,9 +774,14 @@ class TestMike21Writer:
                 "node_y": np.arange(6, dtype=float),
             },
         )()
-        ds = type("_Dataset", (), {"mesh": mesh, "data_variable_names": ()})()
+        ds = type("_Dataset", (), {"mesh": mesh, "variable_names": ()})()
         with pytest.raises(FileFormatNotSupportedError, match="triangle"):
             Mike21Driver().write(ds, str(tmp_path / "out.mesh"))
+
+    def test_writer_node_z_none_when_absent(self):
+        """`_writer_node_z` returns None when the dataset carries no node_z column."""
+        dataset = type("_Dataset", (), {"variable_names": ()})()
+        assert mike21._writer_node_z(dataset, 3) is None
 
     def test_declares_write_mesh(self):
         """The driver advertises the write_mesh capability."""

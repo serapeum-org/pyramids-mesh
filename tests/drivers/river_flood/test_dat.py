@@ -56,7 +56,7 @@ def _write_dat(tmp_path, text, name="results.dat"):
 
 def _attach(mesh, tmp_path, text, name="results.dat"):
     """Attach a DAT written from ``text`` to ``mesh``."""
-    return mesh.attach_data(_write_dat(tmp_path, text, name))
+    return mesh.variables.attach_data(_write_dat(tmp_path, text, name))
 
 
 def test_dat_read_raises_pointing_at_attach_data():
@@ -343,7 +343,7 @@ ENDDS
 """
     attached = _attach(mesh, tmp_path, text)
 
-    assert "velocity" not in attached.data_variable_names
+    assert "velocity" not in attached.variable_names
     assert attached.get("velocity_x").data.tolist() == [[1.0, 2.0, 3.0, 4.0]]
     assert attached.get("velocity_y").data.tolist() == [[-1.0, -2.0, -3.0, -4.0]]
     assert attached.get("velocity_x").shape == (1, _N_NODE)
@@ -482,7 +482,7 @@ ENDDS
 """
     attached = _attach(mesh, tmp_path, text)
 
-    assert "dataset_1" in attached.data_variable_names
+    assert "dataset_1" in attached.variable_names
 
 
 def test_dat_unknown_card_is_ignored(mesh, tmp_path):
@@ -498,14 +498,14 @@ def test_dat_quoted_name_with_spaces_is_kept(mesh, tmp_path):
     text = _NEW_DIALECT.replace("NAME depth", 'NAME "water depth"')
     attached = _attach(mesh, tmp_path, text)
 
-    assert "water depth" in attached.data_variable_names
+    assert "water depth" in attached.variable_names
 
 
 def test_dat_attaching_keeps_the_mesh_own_variables(mesh, tmp_path):
     """``attach_data`` adds to the dataset's variables rather than replacing them."""
     attached = _attach(mesh, tmp_path, _NEW_DIALECT)
 
-    assert sorted(attached.data_variable_names) == ["depth", "material", "node_z"]
+    assert sorted(attached.variable_names) == ["depth", "material", "node_z"]
 
 
 def test_dat_can_open_declines_junk_without_raising(tmp_path):
@@ -555,7 +555,7 @@ def test_dat_minimal_fixture_attaches_to_the_2dm_minimal_fixture(mesh, tmp_path)
     """The two minimal fixtures are built to match, so they attach without error."""
     path = tmp_path / "minimal.dat"
     sms.build_minimal_fixture_dat(str(path))
-    attached = mesh.attach_data(str(path))
+    attached = mesh.variables.attach_data(str(path))
 
     depth = attached.get("depth")
     assert depth.shape == (2, _N_NODE)
@@ -569,7 +569,7 @@ def test_dat_committed_fixture_attaches_and_matches_the_builder(mesh, tmp_path):
     file, so without this they could drift apart and each keep passing on its own.
     """
     committed = Path(__file__).parent.parent.parent / "data" / "minimal.dat"
-    attached = mesh.attach_data(str(committed))
+    attached = mesh.variables.attach_data(str(committed))
 
     assert attached.get("depth").shape == (2, _N_NODE)
 
@@ -659,7 +659,7 @@ class TestDatWriter:
 
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            return mesh.attach_data(str(_DATA / "minimal.dat"))
+            return mesh.variables.attach_data(str(_DATA / "minimal.dat"))
 
     def test_capabilities_declare_write(self):
         """The driver advertises write_mesh and write_data beside the reader caps."""
@@ -668,13 +668,15 @@ class TestDatWriter:
     def test_round_trip_preserves_values_name_and_times(self, tmp_path):
         """depth's values, location, shape and time coordinate survive write -> re-read."""
         attached = self._attached()
-        single = attached.drop_variables(["material", "node_z"])  # DAT is one location
+        single = attached.variables.drop_variables(
+            ["material", "node_z"]
+        )  # DAT is one location
         out = tmp_path / "round.dat"
-        single.to_file(str(out), driver="dat")
+        single.io.to_file(str(out), driver="dat")
 
-        reloaded = MeshDataset.read_file(str(_DATA / "minimal.2dm")).attach_data(
-            str(out)
-        )
+        reloaded = MeshDataset.read_file(
+            str(_DATA / "minimal.2dm")
+        ).variables.attach_data(str(out))
         before, after = attached.get("depth"), reloaded.get("depth")
         assert after.location == before.location == "node"
         assert after.data.shape == before.data.shape == (2, 4)
@@ -692,18 +694,18 @@ class TestDatWriter:
     def test_no_data_variables_is_refused(self, tmp_path):
         """A bare mesh with no data variables cannot be written as a DAT."""
         mesh = MeshDataset.read_file(str(_DATA / "minimal.2dm"))
-        bare = mesh.drop_variables(list(mesh.data_variable_names))
+        bare = mesh.variables.drop_variables(list(mesh.variable_names))
         with pytest.raises(FileFormatNotSupportedError, match="no data variables"):
             DatDriver().write(bare, str(tmp_path / "empty.dat"))
 
     def test_ndigits_option_sets_value_precision(self, tmp_path):
         """The ndigits option rounds the written values to N significant digits."""
-        single = self._attached().drop_variables(["material", "node_z"])
+        single = self._attached().variables.drop_variables(["material", "node_z"])
         out = tmp_path / "rounded.dat"
-        single.to_file(str(out), driver="dat", ndigits=3)
-        reloaded = MeshDataset.read_file(str(_DATA / "minimal.2dm")).attach_data(
-            str(out)
-        )
+        single.io.to_file(str(out), driver="dat", ndigits=3)
+        reloaded = MeshDataset.read_file(
+            str(_DATA / "minimal.2dm")
+        ).variables.attach_data(str(out))
         assert np.allclose(
             reloaded.get("depth").data, single.get("depth").data, atol=1e-2
         )

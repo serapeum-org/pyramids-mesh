@@ -199,7 +199,7 @@ class TwoDmDriver(BaseDriver):
             ...     path = os.path.join(directory, "domain.2dm")
             ...     build_minimal_fixture(path)
             ...     dataset = TwoDmDriver().read(path)
-            >>> sorted(dataset.data_variable_names)
+            >>> sorted(dataset.variable_names)
             ['material', 'node_z']
             >>> dataset.get("node_z").location
             'node'
@@ -239,7 +239,7 @@ class TwoDmDriver(BaseDriver):
             ...         print("ND 3 1.0 1.0", file=handle)
             ...         print("E3T 1 1 2 3 1", file=handle)
             ...     dataset = TwoDmDriver().read(path)
-            >>> sorted(dataset.data_variable_names)
+            >>> sorted(dataset.variable_names)
             ['material']
     """
 
@@ -497,7 +497,7 @@ class TwoDmDriver(BaseDriver):
         The length is checked so a stale variable cannot write a column that does not
         line up with the nodes or faces; a mismatch drops it rather than writing garbage.
         """
-        if name not in dataset.data_variable_names:
+        if name not in dataset.variable_names:
             return None
         values = np.asarray(dataset.get(name).data)
         if values.shape != (expected,):
@@ -511,7 +511,7 @@ class DatDriver(BaseDriver):
     DAT carries values and no topology -- it is a results-only format --
     so this driver declares ``needs_mesh`` and implements ``read_data`` instead of
     ``read``. The values attach to a mesh the caller already holds, through
-    ``MeshDataset.read_file("domain.2dm").attach_data("depth.dat")``.
+    ``MeshDataset.read_file("domain.2dm").variables.attach_data("depth.dat")``.
 
     Two dialects are supported. The **new** one opens with a ``DATASET`` card; the
     **old** one has no such line and is recognised by ``SCALAR``, ``VECTOR``, ``TS`` or
@@ -570,8 +570,8 @@ class DatDriver(BaseDriver):
             ...     dat_path = os.path.join(directory, "depth.dat")
             ...     build_minimal_fixture(mesh_path)
             ...     build_minimal_fixture_dat(dat_path)
-            ...     attached = MeshDataset.read_file(mesh_path).attach_data(dat_path)
-            >>> sorted(attached.data_variable_names)
+            ...     attached = MeshDataset.read_file(mesh_path).variables.attach_data(dat_path)
+            >>> sorted(attached.variable_names)
             ['depth', 'material', 'node_z']
             >>> depth = attached.get("depth")
             >>> depth.location, depth.shape
@@ -607,7 +607,7 @@ class DatDriver(BaseDriver):
             ...         print("NAME depth", file=handle)
             ...         print("ENDDS", file=handle)
             ...     try:
-            ...         MeshDataset.read_file(mesh_path).attach_data(dat_path)
+            ...         MeshDataset.read_file(mesh_path).variables.attach_data(dat_path)
             ...     except ValueError as error:
             ...         print(str(error).split(": ")[-1])
             declares ND 9 but the mesh has 4 nodes
@@ -679,7 +679,7 @@ class DatDriver(BaseDriver):
         raise ValueError(
             f"{self.name} carries values but no mesh, so it has no read(); attach it to "
             f"a mesh you already have with "
-            f"MeshDataset.read_file(mesh_path).attach_data({path!r})"
+            f"MeshDataset.read_file(mesh_path).variables.attach_data({path!r})"
         )
 
     def read_data(
@@ -752,7 +752,7 @@ class DatDriver(BaseDriver):
             FileFormatNotSupportedError: If the dataset carries no data variables, or its
                 variables mix node and face locations (a DAT file is single-location).
         """
-        names = list(dataset.data_variable_names)
+        names = list(dataset.variable_names)
         actives = {
             name[: -len("_active")]: dataset.get(name)
             for name in names

@@ -155,7 +155,7 @@ end_header
         """The geometry is planar; z survives only as the ``node_z`` variable."""
         dataset = PlyDriver().read(_write(tmp_path, _ASCII_PLY))
 
-        assert "node_z" in dataset.data_variable_names
+        assert "node_z" in dataset.variable_names
         assert float(dataset.mesh.node_x[2]) == 1.0
 
     def test_ply_face_with_two_vertices_is_refused(self, tmp_path):
@@ -658,7 +658,7 @@ class TestPlyWriter:
         """Nodes, faces and node_z survive read -> write -> read in every encoding."""
         before = PlyDriver().read(str(self._COMMITTED))
         out = tmp_path / "out.ply"
-        before.to_file(str(out), driver="ply", format=fmt)
+        before.io.to_file(str(out), driver="ply", format=fmt)
         after = PlyDriver().read(str(out))
         assert (after.mesh.n_node, after.mesh.n_face) == (
             before.mesh.n_node,
@@ -676,14 +676,14 @@ class TestPlyWriter:
         """A binary write emits the matching PLY ``format`` line."""
         before = PlyDriver().read(str(self._COMMITTED))
         out = tmp_path / "out.ply"
-        before.to_file(str(out), driver="ply", format="binary_big_endian")
+        before.io.to_file(str(out), driver="ply", format="binary_big_endian")
         assert b"format binary_big_endian 1.0" in out.read_bytes()[:64]
 
     def test_unknown_format_is_refused(self, tmp_path):
         """A format that is not one of the three PLY encodings is refused."""
         before = PlyDriver().read(str(self._COMMITTED))
         with pytest.raises(FileFormatNotSupportedError, match="unknown PLY format"):
-            before.to_file(str(tmp_path / "out.ply"), driver="ply", format="ebcdic")
+            before.io.to_file(str(tmp_path / "out.ply"), driver="ply", format="ebcdic")
 
     def test_write_without_faces_is_refused(self, tmp_path):
         """A faces-less dataset cannot be written as a PLY mesh."""
@@ -691,6 +691,11 @@ class TestPlyWriter:
         ds = type("_Dataset", (), {"mesh": mesh})()
         with pytest.raises(FileFormatNotSupportedError, match="no face connectivity"):
             PlyDriver().write(ds, str(tmp_path / "out.ply"))
+
+    def test_writer_node_z_none_when_absent(self):
+        """`_writer_node_z` returns None when the dataset carries no node_z column."""
+        dataset = type("_Dataset", (), {"variable_names": ()})()
+        assert interchange._writer_node_z(dataset, 3) is None
 
     def test_declares_write_mesh(self):
         """The driver advertises the write_mesh capability."""
