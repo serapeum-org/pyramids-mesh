@@ -14,11 +14,22 @@ Two distinct mistakes are possible, and both have actually been made here, so ea
    ``AttributeError`` rather than deprecating. The flat form it replaced *did* resolve, because a
    plain method is a function on the class -- so migrating prose without moving it onto an instance
    silently turns working documentation into documentation that cannot run.
+
+**Scope, stated exactly.** 0.83.0 deprecates 119 public ``MeshDataset`` members across many
+accessors. This module covers the **write and variable** surface only -- every member of the ``io``
+and ``variables`` accessors, 10 in total -- because that is the surface these reference pages
+actually use. It is deliberately not a guard over all 119: the rest are concentrated in the example
+notebooks (``plot_outline``, ``crop``, ``isel`` and friends), which is separate work on a separate
+set of files. ``test_the_moved_member_map_matches_the_live_accessor`` keeps the 10 honest by
+comparing the map against the live accessor classes, so a member added upstream fails loudly here
+instead of silently falling outside the guard.
 """
 
 import pyramids  # noqa: F401  # isort:skip
 
+import inspect
 import re
+from importlib import import_module
 from pathlib import Path
 
 import pytest
@@ -27,10 +38,13 @@ from pyramids.netcdf.ugrid import MeshDataset
 _REFERENCE = Path(__file__).parents[1] / "docs" / "reference"
 _PAGES = sorted(_REFERENCE.rglob("*.md"))
 
-# The accessor each deprecated flat member moved onto in 0.83.0.
+# Every member of the two accessors, i.e. the whole write/variable surface 0.83.0 moved. Written
+# out rather than derived: deriving it at import time risks resolving to an empty set and leaving a
+# guard that passes because it checks nothing. The map is pinned here and verified against the live
+# accessors by test_the_moved_member_map_matches_the_live_accessor.
 _MOVED = {
-    "io": ("to_file",),
-    "variables": ("attach_data", "with_variable", "drop_variables"),
+    "io": ("burn", "rasterize_like", "to_bytes", "to_dataset", "to_file", "to_zarr"),
+    "variables": ("attach_data", "drop_variables", "rename_variable", "with_variable"),
 }
 _ACCESSORS = tuple(_MOVED)
 _METHODS = tuple(name for names in _MOVED.values() for name in names)
@@ -70,6 +84,48 @@ def _flat_calls(text: str) -> list[str]:
         if receiver != _OWNER[method]:
             offenders.append(f"{receiver}.{method}")
     return offenders
+
+
+def _facade(accessor: str) -> type:
+    """Return the class an engine accessor hands back, resolved from its property annotation.
+
+    Args:
+        accessor: The engine-accessor attribute name (``io`` or ``variables``).
+
+    Returns:
+        The facade class, e.g. ``_MeshIO`` for ``io``.
+
+    Raises:
+        AssertionError: If the annotation or the class behind it cannot be resolved. Failing here
+            is the point -- a silent ``None`` would make the caller's comparison vacuous.
+    """
+    prop = inspect.getattr_static(MeshDataset, accessor)
+    annotation = getattr(prop, "fget", None) and prop.fget.__annotations__.get("return")
+    assert annotation, f"MeshDataset.{accessor} has no return annotation to resolve"
+    facade = getattr(import_module(prop.fget.__module__), annotation, None)
+    assert facade is not None, (
+        f"cannot resolve {annotation!r} in {prop.fget.__module__}; pyramids-core moved the "
+        f"facade class and this module's accessor checks need updating"
+    )
+    return facade
+
+
+@pytest.mark.parametrize("accessor", _ACCESSORS)
+def test_the_moved_member_map_matches_the_live_accessor(accessor: str):
+    """``_MOVED`` lists exactly the members the live accessor exposes -- no more, no fewer.
+
+    Args:
+        accessor: The engine-accessor attribute name (``io`` or ``variables``).
+
+    Test scenario:
+        The map is hand-written, so it can drift from pyramids-core. If 0.84.0 adds a member to
+        ``io``, the page scans would silently stop covering it; this fails instead and names it.
+    """
+    live = tuple(sorted(n for n in dir(_facade(accessor)) if not n.startswith("_")))
+    assert tuple(sorted(_MOVED[accessor])) == live, (
+        f"_MOVED[{accessor!r}] is {tuple(sorted(_MOVED[accessor]))} but the live accessor exposes "
+        f"{live}; update the map so the page scans cover the whole surface"
+    )
 
 
 @pytest.mark.parametrize("accessor", _ACCESSORS)
