@@ -321,12 +321,13 @@ def test_edges_become_edge_connectivity_on_a_2d_mesh():
     np.testing.assert_array_equal(edge_connectivity.data, [[0, 1], [1, 2]])
 
 
-def test_network_construction_warns_about_what_it_cannot_carry():
-    """A 1D build names everything ``Mesh1d`` has no room for, instead of dropping it.
+def test_bare_network_construction_warns_about_what_it_cannot_carry():
+    """A bare 1D build names the node elevation and global attributes it cannot carry.
 
-    ``Mesh1d`` takes a topology and a CRS only, so variables, node elevation and
-    global attributes cannot come along. The loss is unavoidable until upstream grows
-    somewhere to put them; being silent about it is not.
+    A ``Mesh1d`` takes a topology and a CRS only. A purely 1D parse that carries *data
+    variables* now rides home on a ``MeshDataset`` (issue #134), but one with only node
+    elevation and global attributes -- neither a data variable -- still becomes a bare
+    ``Mesh1d``, and the omission is named rather than dropped silently.
     """
     parsed = ParsedMesh(
         node_x=np.array([0.0, 1.0, 2.0]),
@@ -334,9 +335,6 @@ def test_network_construction_warns_about_what_it_cannot_carry():
         faces=None,
         edges=np.array([[0, 1], [1, 2]], dtype=np.int64),
         node_z=np.array([5.0, 6.0, 7.0]),
-        variables={
-            "wl": ParsedVariable(location="node", shape=(3,), values=np.zeros(3))
-        },
         global_attributes={"source": "test"},
         topology_dimension=1,
     )
@@ -346,8 +344,39 @@ def test_network_construction_warns_about_what_it_cannot_carry():
 
     assert isinstance(result, Mesh1d)
     message = str(record[0].message)
-    assert "wl" in message
+    assert "node_z" in message
     assert "global_attributes" in message
+
+
+def test_data_carrying_1d_parse_builds_a_dataset_keeping_its_variables():
+    """A purely 1D parse with data variables builds a ``MeshDataset`` that keeps them.
+
+    Before ``pyramids-core`` 0.83.0 a 1D read could only be a bare ``Mesh1d``, so node and
+    edge variables were parsed, validated, then dropped with a warning. Now the data rides
+    home on a ``MeshDataset`` wrapping the ``Mesh1d`` -- quietly, nothing lost (issue #134).
+    """
+    parsed = ParsedMesh(
+        node_x=np.array([0.0, 1.0, 2.0]),
+        node_y=np.array([0.0, 0.0, 0.0]),
+        faces=None,
+        edges=np.array([[0, 1], [1, 2]], dtype=np.int64),
+        variables={
+            "wl": ParsedVariable(location="node", shape=(3,), values=np.zeros(3))
+        },
+        global_attributes={"source": "test"},
+        topology_dimension=1,
+        mesh_name="mesh1d",
+    )
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # nothing is dropped, so nothing is warned
+        result = _StubDriver(parsed).read("channels.stub")
+
+    assert isinstance(result, MeshDataset)
+    assert isinstance(result.mesh, Mesh1d)
+    assert result.mesh_name == "mesh1d"
+    assert result["wl"].location == "node"
+    assert dict(result.global_attributes).get("source") == "test"
 
 
 def test_network_construction_is_quiet_when_there_is_nothing_to_drop():
