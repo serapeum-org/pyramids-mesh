@@ -973,7 +973,7 @@ class TestTwoDmWriter:
         src = _write(tmp_path, text, "in.2dm")
         dataset = TwoDmDriver().read(src)
         out = tmp_path / "out.2dm"
-        dataset.to_file(str(out), driver="2dm", **options)
+        dataset.io.to_file(str(out), driver="2dm", **options)
         return dataset, TwoDmDriver().read(str(out)), out
 
     def test_round_trip_preserves_coordinates_exactly(self, tmp_path):
@@ -1028,7 +1028,7 @@ E3T 2 2 5 3 1
         text += "ND 3 1.0 1.0 0.0\nE3T 1 1 2 3 1\n"
         src = _write(tmp_path, text, "in.2dm")
         out = tmp_path / "out.2dm"
-        TwoDmDriver().read(src).to_file(str(out), driver="2dm", precision=6)
+        TwoDmDriver().read(src).io.to_file(str(out), driver="2dm", precision=6)
         nd1 = [ln for ln in out.read_text().splitlines() if ln.startswith("ND 1")][0]
         assert "500000" in nd1 and "123456" not in nd1
 
@@ -1050,7 +1050,7 @@ E3T 1 1 2 3 1
         src = _write(tmp_path, text, "in.2dm")
         dataset = TwoDmDriver().read(src)
         out = tmp_path / "out.2dm"
-        dataset.to_file(str(out), driver="2dm")
+        dataset.io.to_file(str(out), driver="2dm")
         e3t = [ln for ln in out.read_text().splitlines() if ln.startswith("E3T")][0]
         assert e3t.split()[-1] == "0"
 

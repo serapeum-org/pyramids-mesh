@@ -264,7 +264,7 @@ def test_round_trip_of_a_real_file_preserves_every_value(tmp_path, sample):
     """Write a real file back out and read it again: mesh, times and values all survive."""
     source = MeshDataset.read_file(sample("r2d_tidal_flats.slf"), driver="selafin")
     out = tmp_path / "round_trip.slf"
-    source.to_file(str(out), driver="selafin")
+    source.io.to_file(str(out), driver="selafin")
     back = MeshDataset.read_file(str(out), driver="selafin")
 
     assert (back.mesh.n_node, back.mesh.n_face) == (648, 1030)
@@ -293,7 +293,7 @@ def test_round_trip_of_a_real_file_preserves_its_header(tmp_path, sample):
     """
     source = MeshDataset.read_file(sample("r2d_tidal_flats.slf"), driver="selafin")
     out = tmp_path / "round_trip.slf"
-    source.to_file(str(out), driver="selafin")
+    source.io.to_file(str(out), driver="selafin")
 
     header = read_header(out)
 
@@ -317,7 +317,7 @@ def test_the_boundary_numbering_is_not_written_as_a_result_series(tmp_path, samp
     """
     source = MeshDataset.read_file(sample("r2d_tidal_flats.slf"), driver="selafin")
     out = tmp_path / "round_trip.slf"
-    source.to_file(str(out), driver="selafin")
+    source.io.to_file(str(out), driver="selafin")
 
     names = read_header(out)["names"]
 

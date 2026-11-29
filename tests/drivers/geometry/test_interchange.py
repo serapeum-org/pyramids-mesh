@@ -658,7 +658,7 @@ class TestPlyWriter:
         """Nodes, faces and node_z survive read -> write -> read in every encoding."""
         before = PlyDriver().read(str(self._COMMITTED))
         out = tmp_path / "out.ply"
-        before.to_file(str(out), driver="ply", format=fmt)
+        before.io.to_file(str(out), driver="ply", format=fmt)
         after = PlyDriver().read(str(out))
         assert (after.mesh.n_node, after.mesh.n_face) == (
             before.mesh.n_node,
@@ -676,14 +676,14 @@ class TestPlyWriter:
         """A binary write emits the matching PLY ``format`` line."""
         before = PlyDriver().read(str(self._COMMITTED))
         out = tmp_path / "out.ply"
-        before.to_file(str(out), driver="ply", format="binary_big_endian")
+        before.io.to_file(str(out), driver="ply", format="binary_big_endian")
         assert b"format binary_big_endian 1.0" in out.read_bytes()[:64]
 
     def test_unknown_format_is_refused(self, tmp_path):
         """A format that is not one of the three PLY encodings is refused."""
         before = PlyDriver().read(str(self._COMMITTED))
         with pytest.raises(FileFormatNotSupportedError, match="unknown PLY format"):
-            before.to_file(str(tmp_path / "out.ply"), driver="ply", format="ebcdic")
+            before.io.to_file(str(tmp_path / "out.ply"), driver="ply", format="ebcdic")
 
     def test_write_without_faces_is_refused(self, tmp_path):
         """A faces-less dataset cannot be written as a PLY mesh."""

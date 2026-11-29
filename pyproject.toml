@@ -45,8 +45,13 @@ dependencies = [
     # and made the mesh-driver registry honour a driver's `extra` attribute -- it probes the
     # backend with `find_spec` and skips the driver SILENTLY when absent. The DFSU driver
     # declares `extra = "mikeio"` and relies on that branch, so a bare install skips it
-    # without a RuntimeWarning (before 0.82.0 the registry had no silent-skip path).
-    "pyramids-core >=0.82.0",
+    # without a RuntimeWarning (before 0.82.0 the registry had no silent-skip path). 0.83.0
+    # (#1651/#1647) grouped the `MeshDataset` write/variable surface onto engine accessors:
+    # `mesh.to_file` -> `mesh.io.to_file`, and `mesh.attach_data` / `mesh.with_variable` /
+    # `mesh.drop_variables` -> `mesh.variables.*`. The old names still work but emit a
+    # `DeprecationWarning` (removal in 0.90.0); this package's tests and notebooks use the
+    # accessor form, so the floor is 0.83.0.
+    "pyramids-core >=0.83.0",
     "numpy >=2.0.0",
 ]
 # scipy, shapely and geopandas are deliberately NOT declared yet. The UGRID
@@ -136,7 +141,7 @@ notebook = [
     # pulls no plotting stack (ADR-0005), so the notebook runtime adds it here rather than
     # the package declaring a plotting dependency. This replaces the standalone
     # `xyzservices` pin — `cleopatra[tiles]` already carries it.
-    "pyramids-core[viz]>=0.82.0",
+    "pyramids-core[viz]>=0.83.0",
 ]
 
 
