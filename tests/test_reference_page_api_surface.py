@@ -128,6 +128,42 @@ def test_the_moved_member_map_matches_the_live_accessor(accessor: str):
     )
 
 
+def test_the_facade_resolver_fails_loudly_when_the_annotation_is_gone(monkeypatch):
+    """``_facade`` raises rather than returning ``None`` when the return annotation is missing.
+
+    Args:
+        monkeypatch: pytest fixture; removes the annotation and restores it afterwards.
+
+    Test scenario:
+        This is the behaviour ``_facade`` exists for. An earlier attempt to derive the moved-member
+        map resolved to an empty set and would have left a guard that passes because it checks
+        nothing, so the resolver must fail instead of degrading quietly. Coverage cannot show this
+        path: a passing ``assert`` already marks its line covered, and an assert is not a measured
+        branch, so the module reports 100 % either way.
+    """
+    annotations = inspect.getattr_static(MeshDataset, "io").fget.__annotations__
+    monkeypatch.delitem(annotations, "return")
+    with pytest.raises(AssertionError, match="no return annotation"):
+        _facade("io")
+
+
+def test_the_facade_resolver_fails_loudly_when_the_class_moved(monkeypatch):
+    """``_facade`` raises and names the class when the annotation no longer resolves.
+
+    Args:
+        monkeypatch: pytest fixture; repoints the annotation and restores it afterwards.
+
+    Test scenario:
+        Simulates pyramids-core renaming or relocating the facade class. The message has to name
+        the unresolved class and the module searched, because that is what tells a maintainer this
+        module needs updating rather than that the accessors changed shape.
+    """
+    annotations = inspect.getattr_static(MeshDataset, "io").fget.__annotations__
+    monkeypatch.setitem(annotations, "return", "_MeshIORenamed")
+    with pytest.raises(AssertionError, match="cannot resolve '_MeshIORenamed'"):
+        _facade("io")
+
+
 @pytest.mark.parametrize("accessor", _ACCESSORS)
 def test_the_engine_accessor_is_a_property_on_the_class(accessor: str):
     """The accessors are properties, which is why a class-qualified chain cannot be invoked.
