@@ -640,6 +640,47 @@ class BaseDriver:
             return parsed.edges
         return None
 
+    def _build_mesh1d(
+        self, parsed: ParsedMesh, node_x: np.ndarray, node_y: np.ndarray
+    ) -> Mesh1d:
+        """Build the 1D :class:`~pyramids.netcdf.ugrid.Mesh1d` both 1D paths share.
+
+        The nodes come from ``node_x`` / ``node_y`` and the edges from the parse's 1D
+        connectivity (via :meth:`_network_edges`), re-based to 0 with the file's own base
+        kept on the :class:`~pyramids.netcdf.ugrid.Connectivity` for a writer. Shared by
+        :meth:`_construct_network` (which then warns about what a bare ``Mesh1d`` drops) and
+        :meth:`_construct_dataset_1d` (which wraps it in a ``MeshDataset`` with the parsed
+        data), so the edge-base handling and the no-edges guard live in exactly one place.
+
+        Args:
+            parsed: The validated 1D mesh.
+            node_x: The node x-coordinates as float64.
+            node_y: The node y-coordinates as float64.
+
+        Returns:
+            Mesh1d: The 1D topology (nodes + edge-node connectivity + CRS).
+
+        Raises:
+            ValueError: If the read was routed to the 1D path but the parse holds no edges
+                for it -- a driver whose ``mesh_names`` offers a network its ``_parse``
+                never produced. An empty ``Mesh1d`` would be a silent answer to a question
+                the file cannot answer.
+        """
+        edges = self._network_edges(parsed)
+        if edges is None:
+            raise ValueError(
+                f"{self.name or type(self).__name__} offered a "
+                f"{self.network_mesh_name!r} topology for this file but parsed no 1D "
+                f"edges for it; mesh_names and _parse disagree"
+            )
+        edge_conn = Connectivity(
+            data=np.asarray(edges),
+            fill_value=-1,
+            cf_role="edge_node_connectivity",
+            original_start_index=_recorded_start_index(parsed),
+        )
+        return Mesh1d(node_x, node_y, edge_node_connectivity=edge_conn, crs=parsed.crs)
+
     def _construct_network(
         self, parsed: ParsedMesh, node_x: np.ndarray, node_y: np.ndarray
     ) -> Mesh1d:
@@ -658,21 +699,9 @@ class BaseDriver:
                 ``_parse`` never produced. Returning an empty ``Mesh1d`` would make
                 that a silent answer to a question the file cannot answer.
         """
-        edges = self._network_edges(parsed)
-        if edges is None:
-            raise ValueError(
-                f"{self.name or type(self).__name__} offered a "
-                f"{self.network_mesh_name!r} topology for this file but parsed no 1D "
-                f"edges for it; mesh_names and _parse disagree"
-            )
+        mesh = self._build_mesh1d(parsed, node_x, node_y)
         self._warn_network_drops(parsed)
-        edge_conn = Connectivity(
-            data=np.asarray(edges),
-            fill_value=-1,
-            cf_role="edge_node_connectivity",
-            original_start_index=_recorded_start_index(parsed),
-        )
-        return Mesh1d(node_x, node_y, edge_node_connectivity=edge_conn, crs=parsed.crs)
+        return mesh
 
     def _construct_dataset_1d(
         self,
@@ -712,23 +741,10 @@ class BaseDriver:
 
         Raises:
             ValueError: If the read was routed to the 1D path but the parse holds no edges
-                for it -- the same ``mesh_names``/``_parse`` disagreement
-                :meth:`_construct_network` guards against.
+                for it -- raised by :meth:`_build_mesh1d`, the same guard
+                :meth:`_construct_network` uses.
         """
-        edges = self._network_edges(parsed)
-        if edges is None:
-            raise ValueError(
-                f"{self.name or type(self).__name__} offered a "
-                f"{self.network_mesh_name!r} topology for this file but parsed no 1D "
-                f"edges for it; mesh_names and _parse disagree"
-            )
-        edge_conn = Connectivity(
-            data=np.asarray(edges),
-            fill_value=-1,
-            cf_role="edge_node_connectivity",
-            original_start_index=_recorded_start_index(parsed),
-        )
-        mesh = Mesh1d(node_x, node_y, edge_node_connectivity=edge_conn, crs=parsed.crs)
+        mesh = self._build_mesh1d(parsed, node_x, node_y)
         data_variables = self._build_variables(parsed, name)
         crs_wkt = _crs_wkt_from(parsed.crs)
         topology_info = MeshTopologyInfo(
