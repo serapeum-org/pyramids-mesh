@@ -44,7 +44,7 @@ def test_read_raises_pointing_at_attach_data():
 
 def test_attaches_node_variable_with_time_axis(mesh):
     """The temporal dataset attaches as a node-located variable over its three steps."""
-    attached = mesh.attach_data(str(_XMDF))
+    attached = mesh.variables.attach_data(str(_XMDF))
 
     variable = attached.get("Minimum dt")
     assert variable.location == "node"
@@ -55,7 +55,7 @@ def test_attaches_node_variable_with_time_axis(mesh):
 
 def test_active_becomes_face_located_sibling(mesh):
     """The per-step wet/dry mask is a standalone face-located ``<name>_active``."""
-    attached = mesh.attach_data(str(_XMDF))
+    attached = mesh.variables.attach_data(str(_XMDF))
 
     active = attached.get("Minimum dt_active")
     assert active.location == "face"
@@ -73,7 +73,7 @@ def test_active_sibling_is_lazy_like_its_parent(mesh):
     The parent values are lazy, so the ``<name>_active`` sibling must be too -- it reports
     a data source and holds no in-memory array until read.
     """
-    active = mesh.attach_data(str(_XMDF)).get("Minimum dt_active")
+    active = mesh.variables.attach_data(str(_XMDF)).get("Minimum dt_active")
     assert active.has_data_source
     assert active._data is None
     assert active.data.shape == (3, 16)
@@ -81,7 +81,7 @@ def test_active_sibling_is_lazy_like_its_parent(mesh):
 
 def test_final_summary_is_not_read_as_a_timestep(mesh):
     """The ``/Final`` snapshot is skipped, so the temporal dataset is not doubled."""
-    attached = mesh.attach_data(str(_XMDF))
+    attached = mesh.variables.attach_data(str(_XMDF))
 
     names = list(attached.variable_names)
     assert names.count("Minimum dt") == 1
@@ -91,7 +91,7 @@ def test_final_summary_is_not_read_as_a_timestep(mesh):
 
 def test_mins_and_maxs_carried_as_range_attributes(mesh):
     """The precomputed Mins/Maxs ranges travel on the variable's attributes."""
-    variable = mesh.attach_data(str(_XMDF)).get("Minimum dt")
+    variable = mesh.variables.attach_data(str(_XMDF)).get("Minimum dt")
     assert "minimum" in variable.attributes
     assert "maximum" in variable.attributes
     assert len(variable.attributes["maximum"]) == 3
@@ -99,7 +99,7 @@ def test_mins_and_maxs_carried_as_range_attributes(mesh):
 
 def test_values_are_lazy(mesh):
     """A lazy read reports a source without loading the values."""
-    variable = mesh.attach_data(str(_XMDF)).get("Minimum dt")
+    variable = mesh.variables.attach_data(str(_XMDF)).get("Minimum dt")
     assert variable.has_data_source
     assert variable._data is None
     assert variable.data.shape == (3, 25)
@@ -107,7 +107,7 @@ def test_values_are_lazy(mesh):
 
 def test_loader_reopens_and_survives_repeated_reads(mesh):
     """The lazy loader reopens the file each call, so repeated reads all succeed."""
-    variable = mesh.attach_data(str(_XMDF)).get("Minimum dt")
+    variable = mesh.variables.attach_data(str(_XMDF)).get("Minimum dt")
     first = variable.data
     second = variable.data
     assert np.array_equal(first, second)
@@ -122,7 +122,7 @@ def test_element_count_mismatch_is_refused(tmp_path):
     )
     dataset = MeshDataset.read_file(str(wrong))
     with pytest.raises(ValueError, match="do not belong to this mesh"):
-        dataset.attach_data(str(_XMDF))
+        dataset.variables.attach_data(str(_XMDF))
 
 
 def test_sniff_requires_hdf5_magic_and_file_type(tmp_path):

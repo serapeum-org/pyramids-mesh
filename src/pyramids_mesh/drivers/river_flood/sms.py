@@ -511,7 +511,7 @@ class DatDriver(BaseDriver):
     DAT carries values and no topology -- it is a results-only format --
     so this driver declares ``needs_mesh`` and implements ``read_data`` instead of
     ``read``. The values attach to a mesh the caller already holds, through
-    ``MeshDataset.read_file("domain.2dm").attach_data("depth.dat")``.
+    ``MeshDataset.read_file("domain.2dm").variables.attach_data("depth.dat")``.
 
     Two dialects are supported. The **new** one opens with a ``DATASET`` card; the
     **old** one has no such line and is recognised by ``SCALAR``, ``VECTOR``, ``TS`` or
@@ -570,7 +570,7 @@ class DatDriver(BaseDriver):
             ...     dat_path = os.path.join(directory, "depth.dat")
             ...     build_minimal_fixture(mesh_path)
             ...     build_minimal_fixture_dat(dat_path)
-            ...     attached = MeshDataset.read_file(mesh_path).attach_data(dat_path)
+            ...     attached = MeshDataset.read_file(mesh_path).variables.attach_data(dat_path)
             >>> sorted(attached.variable_names)
             ['depth', 'material', 'node_z']
             >>> depth = attached.get("depth")
@@ -607,7 +607,7 @@ class DatDriver(BaseDriver):
             ...         print("NAME depth", file=handle)
             ...         print("ENDDS", file=handle)
             ...     try:
-            ...         MeshDataset.read_file(mesh_path).attach_data(dat_path)
+            ...         MeshDataset.read_file(mesh_path).variables.attach_data(dat_path)
             ...     except ValueError as error:
             ...         print(str(error).split(": ")[-1])
             declares ND 9 but the mesh has 4 nodes
@@ -679,7 +679,7 @@ class DatDriver(BaseDriver):
         raise ValueError(
             f"{self.name} carries values but no mesh, so it has no read(); attach it to "
             f"a mesh you already have with "
-            f"MeshDataset.read_file(mesh_path).attach_data({path!r})"
+            f"MeshDataset.read_file(mesh_path).variables.attach_data({path!r})"
         )
 
     def read_data(

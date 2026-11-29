@@ -52,7 +52,7 @@ class XmdfDriver(BaseDriver):
 
     XMDF carries values and no topology, so the driver declares ``needs_mesh`` and
     implements ``read_data`` rather than ``read``; the values attach to a mesh the caller
-    already holds, through ``MeshDataset.read_file("domain.2dm").attach_data("r.xmdf")``.
+    already holds, through ``MeshDataset.read_file("domain.2dm").variables.attach_data("r.xmdf")``.
 
     The file is an HDF5 tree. Each dataset is a group carrying a ``Grouptype`` attribute
     beginning ``DATASET``, with ``Values`` shaped ``(n_time, n_element)``, a ``Times``
@@ -90,7 +90,7 @@ class XmdfDriver(BaseDriver):
             from pyramids.netcdf.ugrid import MeshDataset
 
             dataset = MeshDataset.read_file("domain.2dm")
-            attached = dataset.attach_data("results.xmdf")
+            attached = dataset.variables.attach_data("results.xmdf")
             depth = attached.get("Minimum dt")       # node-located, (n_time, n_node)
             depth.attributes["time_values"]           # the Times coordinate
             attached.get("Minimum dt_active")         # per-face wet/dry mask sibling
@@ -153,7 +153,7 @@ class XmdfDriver(BaseDriver):
         raise ValueError(
             f"{self.name} carries values but no mesh, so it has no read(); attach it to "
             f"a mesh you already have with "
-            f"MeshDataset.read_file(mesh_path).attach_data({path!r})"
+            f"MeshDataset.read_file(mesh_path).variables.attach_data({path!r})"
         )
 
     def read_data(

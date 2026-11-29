@@ -714,7 +714,7 @@ class TestMike21Writer:
         """Nodes, faces, the 1-based base and node_z survive read -> write -> read."""
         before = Mike21Driver().read(str(self._COMMITTED))
         out = tmp_path / "out.mesh"
-        before.to_file(str(out), driver="mike21")
+        before.io.to_file(str(out), driver="mike21")
         after = Mike21Driver().read(str(out))
         assert (after.mesh.n_node, after.mesh.n_face) == (
             before.mesh.n_node,
@@ -740,7 +740,7 @@ class TestMike21Writer:
         )
         before = Mike21Driver().read(_write(tmp_path, text))
         out = tmp_path / "out.mesh"
-        before.to_file(str(out), driver="mike21")
+        before.io.to_file(str(out), driver="mike21")
         after = Mike21Driver().read(str(out))
         np.testing.assert_array_equal(
             after.mesh.face_node_connectivity.data,

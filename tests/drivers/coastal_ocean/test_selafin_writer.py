@@ -31,7 +31,9 @@ def _read(path):
 def test_node_z_is_geometry_not_a_written_data_variable(tmp_path):
     """A carried-in ``node_z`` is mesh geometry; the writer must not emit it as a result."""
     src = _read(_SLF)
-    with_z = src.with_variable("node_z", np.zeros(src.mesh.n_node), location="node")
+    with_z = src.variables.with_variable(
+        "node_z", np.zeros(src.mesh.n_node), location="node"
+    )
     out = tmp_path / "with_z.slf"
     SelafinDriver().write(with_z, str(out))
     back = _read(str(out))
@@ -41,7 +43,7 @@ def test_node_z_is_geometry_not_a_written_data_variable(tmp_path):
 
 def test_dropping_node_z_warns(tmp_path):
     """Dropping a carried-in ``node_z`` is announced, since Selafin cannot store it."""
-    with_z = _read(_SLF).with_variable(
+    with_z = _read(_SLF).variables.with_variable(
         "node_z", np.zeros(_read(_SLF).mesh.n_node), location="node"
     )
     with pytest.warns(UserWarning, match="node_z"):
@@ -96,10 +98,10 @@ def test_round_trip_preserves_mesh_and_results(tmp_path):
 
 
 def test_round_trip_through_to_file_dispatch(tmp_path):
-    """The write reaches the driver through ``MeshDataset.to_file(driver="selafin")``."""
+    """The write reaches the driver through ``MeshDataset.io.to_file(driver="selafin")``."""
     original = _read(_SLF)
     out = tmp_path / "via_facade.slf"
-    original.to_file(str(out), driver="selafin")
+    original.io.to_file(str(out), driver="selafin")
     assert _read(str(out)).mesh.n_node == original.mesh.n_node
 
 
@@ -173,7 +175,7 @@ def test_the_writer_keeps_the_datasets_own_title(tmp_path):
     src = _read(_SLF)
     src.global_attributes["title"] = "Rouse profile test"
     out = tmp_path / "titled.slf"
-    src.to_file(str(out), driver="selafin")
+    src.io.to_file(str(out), driver="selafin")
 
     title, _iparam, _date, _ipobo = _header_of(out)
     assert title == "Rouse profile test"
@@ -184,7 +186,7 @@ def test_a_dataset_without_a_title_gets_the_neutral_default(tmp_path):
     src = _read(_SLF)
     src.global_attributes.pop("title", None)
     out = tmp_path / "untitled.slf"
-    src.to_file(str(out), driver="selafin")
+    src.io.to_file(str(out), driver="selafin")
 
     title, _iparam, _date, _ipobo = _header_of(out)
     assert title == "pyramids-mesh"
@@ -212,7 +214,7 @@ def test_the_writer_restores_the_boundary_numbering_and_its_count(tmp_path):
     )
     src = _read(staged)
     out = tmp_path / "restored.slf"
-    src.to_file(str(out), driver="selafin")
+    src.io.to_file(str(out), driver="selafin")
 
     _title, iparam, _date, ipobo = _header_of(out)
     assert ipobo == [1, 2, 0, 3]
@@ -225,7 +227,7 @@ def test_writing_without_a_boundary_numbering_warns(tmp_path):
     out = tmp_path / "geometry_only.slf"
 
     with pytest.warns(UserWarning, match="all-zero IPOBO"):
-        src.to_file(str(out), driver="selafin")
+        src.io.to_file(str(out), driver="selafin")
 
     _title, iparam, _date, ipobo = _header_of(out)
     assert set(ipobo) == {0}
@@ -237,7 +239,7 @@ def test_the_writer_restores_the_date_record_and_its_flag(tmp_path):
     src = _read(_SLF)
     src.global_attributes["start_date"] = "1993-07-14T06:30:15"
     out = tmp_path / "dated.slf"
-    src.to_file(str(out), driver="selafin")
+    src.io.to_file(str(out), driver="selafin")
 
     _title, iparam, date, _ipobo = _header_of(out)
     assert iparam[9] == 1
@@ -258,7 +260,7 @@ def test_an_unusable_start_date_writes_no_date_record_and_warns(tmp_path, start_
     out = tmp_path / "undated.slf"
 
     with pytest.warns(UserWarning, match="without a date record"):
-        src.to_file(str(out), driver="selafin")
+        src.io.to_file(str(out), driver="selafin")
 
     _title, iparam, date, _ipobo = _header_of(out)
     assert iparam[9] == 0, f"the date flag must stay clear, got {iparam[9]}"
@@ -277,7 +279,7 @@ def test_an_absent_start_date_writes_no_record_and_stays_quiet(tmp_path):
 
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        src.to_file(str(out), driver="selafin")
+        src.io.to_file(str(out), driver="selafin")
 
     about_dates = [str(w.message) for w in caught if "date record" in str(w.message)]
     assert not about_dates, f"an absent start_date must not warn: {about_dates}"
@@ -295,7 +297,7 @@ def test_a_date_only_start_date_is_written_as_midnight(tmp_path):
     src = _read(_SLF)
     src.global_attributes["start_date"] = "1993-07-14"
     out = tmp_path / "midnight.slf"
-    src.to_file(str(out), driver="selafin")
+    src.io.to_file(str(out), driver="selafin")
 
     _title, iparam, date, _ipobo = _header_of(out)
     assert iparam[9] == 1
@@ -322,7 +324,7 @@ def test_the_boundary_variable_is_not_written_as_a_result(tmp_path):
     assert "boundary_node_number" in src.variable_names
 
     out = tmp_path / "written.slf"
-    src.to_file(str(out), driver="selafin")
+    src.io.to_file(str(out), driver="selafin")
 
     assert read_header(out)["names"] == ["WATER DEPTH"]
     # It comes back on the re-read, because the writer restored the IPOBO record it belongs
@@ -544,7 +546,7 @@ def test_a_non_node_located_node_z_is_left_alone(tmp_path):
     treated as geometry.
     """
     source = _read(_SLF)
-    face_z = source.with_variable(
+    face_z = source.variables.with_variable(
         "node_z", np.zeros(source.mesh.n_face), location="face"
     )
 
@@ -643,7 +645,7 @@ def test_the_origin_is_restored_so_single_precision_stays_exact(tmp_path):
 
     for precision in ("double", "single"):
         out = tmp_path / f"{precision}.slf"
-        source.to_file(str(out), driver="selafin", precision=precision)
+        source.io.to_file(str(out), driver="selafin", precision=precision)
         back = _read(out)
 
         _title, iparam, _date, _ipobo = _header_of(out)
@@ -667,7 +669,7 @@ def test_a_non_integer_origin_attribute_is_ignored(tmp_path):
     out = tmp_path / "bad_origin.slf"
 
     with pytest.warns(UserWarning, match="all-zero IPOBO"):
-        source.to_file(str(out), driver="selafin")
+        source.io.to_file(str(out), driver="selafin")
 
     _title, iparam, _date, _ipobo = _header_of(out)
     assert iparam[2:4] == [0, 0], f"got {iparam[2:4]}"
@@ -773,7 +775,7 @@ def test_a_datetime_start_date_is_written_as_the_date_record(tmp_path):
     src = _read(_SLF)
     src.global_attributes["start_date"] = datetime(1993, 7, 14, 6, 30, 15)
     out = tmp_path / "from_datetime.slf"
-    src.to_file(str(out), driver="selafin")
+    src.io.to_file(str(out), driver="selafin")
 
     _title, iparam, date, _ipobo = _header_of(out)
     assert iparam[9] == 1
@@ -809,7 +811,7 @@ def test_an_over_long_title_is_truncated_so_the_file_stays_readable(tmp_path):
     out = tmp_path / "long_title.slf"
 
     with pytest.warns(UserWarning, match="truncated to 72 characters"):
-        src.to_file(str(out), driver="selafin")
+        src.io.to_file(str(out), driver="selafin")
 
     header = read_header(out)
     assert header["marker"] == "SERAFIND", (
@@ -830,7 +832,7 @@ def test_a_title_latin_1_cannot_hold_is_replaced_not_raised(tmp_path):
     out, size = _intact_destination(tmp_path)
 
     with pytest.warns(UserWarning, match="characters replaced in its title"):
-        src.to_file(str(out), driver="selafin")
+        src.io.to_file(str(out), driver="selafin")
 
     assert out.stat().st_size > size, (
         "the write should have replaced the file, not emptied it"
@@ -845,7 +847,7 @@ def test_a_title_of_the_wrong_type_falls_back_to_the_default(tmp_path):
     out = tmp_path / "listed.slf"
 
     with pytest.warns(UserWarning, match="is a list"):
-        src.to_file(str(out), driver="selafin")
+        src.io.to_file(str(out), driver="selafin")
 
     assert read_header(out)["title"] == "pyramids-mesh"
 
@@ -864,7 +866,7 @@ def test_an_origin_outside_int32_is_refused_before_the_file_is_touched(tmp_path)
     # to_file wraps the driver's ValueError, which is what a caller going through the
     # facade actually sees; the driver's own message is carried inside it.
     with pytest.raises(UnsupportedMeshFormatError, match="must fit in the int32"):
-        src.to_file(str(out), driver="selafin")
+        src.io.to_file(str(out), driver="selafin")
 
     assert out.stat().st_size == size, (
         "a refused write must leave the destination alone"
@@ -885,7 +887,7 @@ def test_a_timezone_aware_start_date_keeps_the_instant(tmp_path):
     out = tmp_path / "tz.slf"
 
     with pytest.warns(UserWarning, match="converted to UTC"):
-        src.to_file(str(out), driver="selafin")
+        src.io.to_file(str(out), driver="selafin")
 
     assert read_header(out)["date"] == [1993, 7, 14, 4, 30, 15]
 
@@ -899,7 +901,7 @@ def test_a_sub_second_start_date_warns_that_it_is_dropped(tmp_path):
     out = tmp_path / "micro.slf"
 
     with pytest.warns(UserWarning, match="sub-second part"):
-        src.to_file(str(out), driver="selafin")
+        src.io.to_file(str(out), driver="selafin")
 
     assert read_header(out)["date"] == [1993, 7, 14, 6, 30, 15]
 
