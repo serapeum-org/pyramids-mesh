@@ -102,7 +102,7 @@ Every one of these is deliberate; none is a silent approximation.
 
 ## Writing
 
-`MeshDataset.io.to_file("out.2dm", driver="2dm")` writes the mesh back. It emits `MESH2D`,
+`mesh.io.to_file("out.2dm", driver="2dm")` writes the mesh back. It emits `MESH2D`,
 one `ND` per node, and one `E3T`/`E4Q`/`E6T` per face — the element keyword chosen from
 the face's **real** vertex count, ignoring `-1` fill.
 
