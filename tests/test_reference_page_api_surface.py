@@ -149,6 +149,70 @@ def test_the_engine_accessor_is_a_property_on_the_class(accessor: str):
     )
 
 
+@pytest.mark.parametrize(
+    "snippet, expected",
+    [
+        ('dataset.to_file("a.slf", driver="selafin")', ["dataset.to_file"]),
+        ('dataset.io.to_file("a.slf", driver="selafin")', []),
+        ('dataset.attach_data("d.dat")', ["dataset.attach_data"]),
+        ('dataset.variables.attach_data("d.dat")', []),
+        ('mesh.io.to_file("c.2dm", driver="2dm")', []),
+        ('ds.variables.rename_variable("a", "b")', []),
+        ('ds.rename_variable("a", "b")', ["ds.rename_variable"]),
+        ("ds.drop_variables([\"x\"])", ["ds.drop_variables"]),
+        ("result.to_zarr(store)", ["result.to_zarr"]),
+        ("result.io.to_zarr(store)", []),
+    ],
+)
+def test_the_flat_call_detector_flags_exactly_the_flat_receivers(
+    snippet: str, expected: list[str]
+):
+    """``_flat_calls`` detects the flat form and passes the accessor form, on literal snippets.
+
+    Args:
+        snippet: A one-line call to classify.
+        expected: The offenders ``_flat_calls`` must report for it.
+
+    Test scenario:
+        The positive control for this module. Every page assertion below compares against an empty
+        list, and ``docs/reference`` is already clean -- so on the pages alone a detector that
+        matched nothing at all would look exactly as green as a working one. These cases pin the
+        detector to known-bad and known-good input so that cannot happen silently.
+    """
+    assert _flat_calls(snippet) == expected, (
+        f"_flat_calls({snippet!r}) returned {_flat_calls(snippet)}, expected {expected}"
+    )
+
+
+@pytest.mark.parametrize(
+    "snippet, flagged",
+    [
+        ('MeshDataset.io.to_file("out.2dm", driver="2dm")', True),
+        ('MeshDataset.variables.attach_data("d.dat")', True),
+        ('mesh.io.to_file("out.2dm", driver="2dm")', False),
+        ('MeshDataset.read_file("d.2dm").io.to_file("o.2dm")', False),
+    ],
+)
+def test_the_class_qualified_detector_flags_only_the_class_receiver(
+    snippet: str, flagged: bool
+):
+    """The class-qualified pattern fires on ``Class.accessor.method(`` and not on an instance.
+
+    Args:
+        snippet: A one-line call to classify.
+        flagged: Whether the pattern must match it.
+
+    Test scenario:
+        Positive control for the second page scan, for the same reason as above. The last case
+        matters most: a chained call off a classmethod reads as class-qualified but resolves,
+        because ``read_file`` returns an instance -- it must not be flagged.
+    """
+    assert bool(_CLASS_QUALIFIED_CALL.search(snippet)) is flagged, (
+        f"_CLASS_QUALIFIED_CALL on {snippet!r} should "
+        f"{'match' if flagged else 'not match'} and did not"
+    )
+
+
 @pytest.mark.skipif(not _PAGES, reason="no reference pages present")
 @pytest.mark.parametrize("page", _PAGES, ids=lambda p: str(p.relative_to(_REFERENCE)))
 def test_reference_page_calls_no_deprecated_flat_member(page: Path):
