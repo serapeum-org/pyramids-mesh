@@ -141,7 +141,7 @@ notebook = [
 # on its own solve-group, so the heavy VTK / HoloViz / MapLibre stacks never perturb the other
 # environments' locks -- the same isolation the `dhi` env uses for mikeio. `[all]` is
 # digitalearth's `[3d,interactive,web]` aggregate (it does NOT include the `photoreal` extra).
-digitalearth = ["digitalearth[all] >=0.16.0"]  # 0.16.0: mesh render on interactive/3d/web + cleopatra-0.46 static import fix
+digitalearth = ["digitalearth[all] >=0.18.0"]  # 0.18.0: web.inline + web.doctor(), 3d off_screen setting, face-located relief= (0.17.0: interactive/web/3d render inline + 3d value-shading; 0.16.0: mesh render on interactive/3d/web + cleopatra-0.46 static import fix)
 
 
 # One entry point per driver. The value is a class, which pyramids' registry
@@ -374,6 +374,16 @@ cz-bump = { cmd = "cz bump", description = "Bump the version with commitizen" }
 # dfsu); the default `notebooks` task (above) ignores dfsu for the mikeio-less matrix
 # environments. CI runs `pixi run -e dhi notebooks`, which resolves to this override.
 notebooks = { cmd = "pytest --nbval --nbval-lax --verbose docs/examples --ignore=docs/examples/real-data", description = "check notebooks (full set incl. DFSU; excludes local-only real-data demos; needs mikeio)" }
+
+[tool.pixi.feature.digitalearth.tasks]
+# Launch JupyterLab to open the example notebooks in a browser, where the interactive
+# (HoloViz/Bokeh) and web (MapLibre) backends render live — PyCharm's notebook pane and a
+# plain nbconvert view only show the static/3d PNGs, not those JavaScript outputs. Run with
+# `-e digitalearth`: that is the only environment carrying digitalearth[all], so it is the only
+# one where `*.plot(..., backend="interactive"|"3d"|"web")` works. Mirrors pyramids-core's
+# `jupyter` task; token/password are disabled for local, single-user convenience (JupyterLab
+# still binds to localhost).
+jupyter = { cmd = "jupyter lab --no-browser --IdentityProvider.token='' --ServerApp.password='' --port=8889", description = "launch JupyterLab with the digitalearth backends (interactive/3d/web) — run with `-e digitalearth`" }
 
 [tool.pixi.environments]
 # The `notebook` feature (the PEP 735 `notebook` dependency-group: ipykernel + jupyter)
