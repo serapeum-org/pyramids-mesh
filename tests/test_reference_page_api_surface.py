@@ -193,9 +193,18 @@ def test_the_engine_accessor_is_a_property_on_the_class(accessor: str):
         ('mesh.io.to_file("c.2dm", driver="2dm")', []),
         ('ds.variables.rename_variable("a", "b")', []),
         ('ds.rename_variable("a", "b")', ["ds.rename_variable"]),
-        ("ds.drop_variables([\"x\"])", ["ds.drop_variables"]),
+        ('ds.drop_variables(["x"])', ["ds.drop_variables"]),
         ("result.to_zarr(store)", ["result.to_zarr"]),
         ("result.io.to_zarr(store)", []),
+        # A receiver with no bare identifier to its left: the fallback arm. Still flat, so still
+        # flagged -- the empty receiver is what shows up in the message.
+        ('.to_file("x.slf")', [".to_file"]),
+        ('ds[0].to_file("x.slf")', [".to_file"]),
+        ('build().to_file("x.slf")', [".to_file"]),
+        # Right accessor, wrong member: `attach_data` lives on `variables`, not `io`. Pairing is
+        # checked per member, not per accessor, so these are flagged too.
+        ('mesh.io.attach_data("d.dat")', ["io.attach_data"]),
+        ('mesh.variables.to_file("x.slf")', ["variables.to_file"]),
     ],
 )
 def test_the_flat_call_detector_flags_exactly_the_flat_receivers(
@@ -210,8 +219,15 @@ def test_the_flat_call_detector_flags_exactly_the_flat_receivers(
     Test scenario:
         The positive control for this module. Every page assertion below compares against an empty
         list, and ``docs/reference`` is already clean -- so on the pages alone a detector that
-        matched nothing at all would look exactly as green as a working one. These cases pin the
-        detector to known-bad and known-good input so that cannot happen silently.
+        matched nothing at all would look exactly as green as a working one (measured: blinding
+        ``_CALL`` leaves 52 of 52 page scans green). These cases pin the detector to known-bad and
+        known-good input so that cannot happen silently.
+
+        The last five cases exist because the page corpus does not reach them: of the 7 ``_CALL``
+        matches across all reference pages, 0 take ``_flat_calls``' empty-receiver arm and none
+        pairs an accessor with another accessor's member. Both behaviours are reachable from
+        realistic prose, and a conditional expression is not a measured branch, so coverage reports
+        100 % whether or not they are exercised.
     """
     assert _flat_calls(snippet) == expected, (
         f"_flat_calls({snippet!r}) returned {_flat_calls(snippet)}, expected {expected}"
