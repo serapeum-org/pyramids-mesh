@@ -140,9 +140,7 @@ def test_the_engine_accessor_is_a_property_on_the_class(accessor: str):
         these plain class attributes, ``MeshDataset.io.to_file(...)`` would become valid and that
         guard would be enforcing a rule that no longer exists -- this test fails first and says so.
     """
-    attribute = getattr(type(MeshDataset), accessor, None) or MeshDataset.__dict__.get(
-        accessor
-    )
+    attribute = inspect.getattr_static(MeshDataset, accessor, None)
     assert isinstance(attribute, property), (
         f"MeshDataset.{accessor} is {type(attribute).__name__}, not a property; the "
         f"class-qualified-call guard in this module assumes a property and should be revisited"
