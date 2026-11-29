@@ -16,7 +16,7 @@ topology, so it attaches to a mesh you already have.
 from pyramids.netcdf.ugrid import MeshDataset
 
 dataset = MeshDataset.read_file("domain.2dm")
-with_results = dataset.attach_data("results.xmdf")
+with_results = dataset.variables.attach_data("results.xmdf")
 ```
 
 ## Structure

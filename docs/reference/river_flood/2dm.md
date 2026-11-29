@@ -102,7 +102,7 @@ Every one of these is deliberate; none is a silent approximation.
 
 ## Writing
 
-`MeshDataset.to_file("out.2dm", driver="2dm")` writes the mesh back. It emits `MESH2D`,
+`MeshDataset.io.to_file("out.2dm", driver="2dm")` writes the mesh back. It emits `MESH2D`,
 one `ND` per node, and one `E3T`/`E4Q`/`E6T` per face — the element keyword chosen from
 the face's **real** vertex count, ignoring `-1` fill.
 
@@ -122,6 +122,6 @@ the face's **real** vertex count, ignoring `-1` fill.
 from pyramids.netcdf.ugrid import MeshDataset
 
 mesh = MeshDataset.read_file("domain.2dm")
-mesh.to_file("copy.2dm", driver="2dm")              # exact round trip
-mesh.to_file("small.2dm", driver="2dm", precision=8)  # 8 significant digits
+mesh.io.to_file("copy.2dm", driver="2dm")              # exact round trip
+mesh.io.to_file("small.2dm", driver="2dm", precision=8)  # 8 significant digits
 ```
