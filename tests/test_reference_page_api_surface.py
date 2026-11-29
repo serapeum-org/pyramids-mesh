@@ -244,6 +244,11 @@ def test_the_flat_call_detector_flags_exactly_the_flat_receivers(
         ('MeshDataset.variables.attach_data("d.dat")', True),
         ('mesh.io.to_file("out.2dm", driver="2dm")', False),
         ('MeshDataset.read_file("d.2dm").io.to_file("o.2dm")', False),
+        # A camelCase instance receiver ends in a capitalised word. The pattern's leading ``\b``
+        # is what keeps it from matching mid-token here; drop the anchor and both of these
+        # false-positive as class-qualified calls.
+        ('theMesh.io.to_file("out.2dm")', False),
+        ('myMeshDataset.io.to_file("out.2dm")', False),
     ],
 )
 def test_the_class_qualified_detector_flags_only_the_class_receiver(
