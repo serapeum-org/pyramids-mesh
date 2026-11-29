@@ -98,7 +98,7 @@ def test_round_trip_preserves_mesh_and_results(tmp_path):
 
 
 def test_round_trip_through_to_file_dispatch(tmp_path):
-    """The write reaches the driver through ``MeshDataset.io.to_file(driver="selafin")``."""
+    """The write reaches the driver through ``dataset.io.to_file(driver="selafin")``."""
     original = _read(_SLF)
     out = tmp_path / "via_facade.slf"
     original.io.to_file(str(out), driver="selafin")
