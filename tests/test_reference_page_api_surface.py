@@ -222,7 +222,8 @@ def test_reference_page_calls_no_deprecated_flat_member(page: Path):
     Test scenario:
         ``dataset.to_file(...)`` and ``dataset.attach_data(...)`` warn on 0.83.0 and are removed in
         0.90.0, so a page teaching either is teaching a call that will stop working. The accessor
-        forms (``dataset.io.to_file(...)``) are excluded by the receiver lookahead.
+        forms (``dataset.io.to_file(...)``) pass, because ``_flat_calls`` compares the identifier
+        immediately left of the call against the accessor that owns the member.
     """
     offenders = _flat_calls(page.read_text(encoding="utf-8"))
     assert not offenders, (
