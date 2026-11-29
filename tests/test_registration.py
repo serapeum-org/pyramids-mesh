@@ -183,8 +183,12 @@ def test_mikeio_does_not_repin_backend_when_already_imported(monkeypatch):
     fake = types.ModuleType("mikeio")
     monkeypatch.setitem(sys.modules, "mikeio", fake)
 
-    assert _mikeio() is fake, "the helper must return the already-imported mikeio module"
-    assert calls == [], f"matplotlib.use must not be called when mikeio is already imported, got {calls}"
+    assert _mikeio() is fake, (
+        "the helper must return the already-imported mikeio module"
+    )
+    assert calls == [], (
+        f"matplotlib.use must not be called when mikeio is already imported, got {calls}"
+    )
 
 
 @pytest.mark.skipif(
@@ -205,7 +209,13 @@ def test_mikeio_pins_agg_before_importing_when_absent(monkeypatch):
     from pyramids_mesh.drivers.coastal_ocean.mike import _mikeio
 
     calls: list = []
-    monkeypatch.setattr(matplotlib, "use", lambda *args, **kwargs: calls.append(args[0] if args else None))
+    monkeypatch.setattr(
+        matplotlib,
+        "use",
+        lambda *args, **kwargs: calls.append(args[0] if args else None),
+    )
     with pytest.raises(ModuleNotFoundError):
         _mikeio()
-    assert calls == ["Agg"], f"Agg must be pinned once before the mikeio import, got {calls}"
+    assert calls == ["Agg"], (
+        f"Agg must be pinned once before the mikeio import, got {calls}"
+    )
