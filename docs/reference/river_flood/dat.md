@@ -16,7 +16,7 @@ already have rather than opened on its own.
 from pyramids.netcdf.ugrid import MeshDataset
 
 dataset = MeshDataset.read_file("domain.2dm")
-with_results = dataset.attach_data("depth.dat")
+with_results = dataset.variables.attach_data("depth.dat")
 ```
 
 ## The element-count check is the whole safeguard

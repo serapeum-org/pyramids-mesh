@@ -1,9 +1,9 @@
 """Tests for the SMS ASCII DAT reader (D2).
 
 DAT is the ``needs_mesh`` exemplar: it carries values and no topology, so the tests go
-through ``MeshDataset.attach_data`` rather than ``read``. The emphasis is on the
-element-count check, which is the only thing tying a results file to its mesh, and on
-the two dialects, which differ in ``TS`` arity and so fail silently when conflated.
+through ``MeshDataset.variables.attach_data`` rather than ``read``. The emphasis is on
+the element-count check, which is the only thing tying a results file to its mesh, and
+on the two dialects, which differ in ``TS`` arity and so fail silently when conflated.
 """
 
 import pyramids  # noqa: F401  # isort:skip

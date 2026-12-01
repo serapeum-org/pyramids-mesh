@@ -3,7 +3,7 @@
 2DM is the reference driver every later one copies (task D1). DAT carries values but no
 topology, so it declares ``needs_mesh`` and implements ``read_data`` rather than ``read``
 (task D2): a results file is attached to a mesh the caller already has, through
-``MeshDataset.attach_data``. See ``planning/design.md`` section 20.1.
+``MeshDataset.variables.attach_data``. See ``planning/design.md`` section 20.1.
 
 The 2DM structure here was verified against the 2DM format specification: a plain-text file
 whose first significant line is ``MESH2D``, then one record per line.
@@ -619,7 +619,7 @@ class DatDriver(BaseDriver):
     api_version = MESH_DRIVER_API_VERSION
     # `needs_mesh` is what makes `read_data` the entry point rather than `read`: the
     # format carries no topology, so the mesh has to come from the caller.
-    # `write_mesh` is declared because `MeshDataset.to_file` dispatches every driver
+    # `write_mesh` is declared because `MeshDataset.io.to_file` dispatches every driver
     # write through it; `write()` here writes the per-element value groups, not a mesh
     # (DAT carries no topology), and `write_data` marks that the data variables are
     # persisted so `to_file` does not warn that they were dropped.

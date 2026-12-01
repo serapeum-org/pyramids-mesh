@@ -19,8 +19,8 @@ from pyramids.netcdf.ugrid import MeshDataset
 dataset = MeshDataset.read_file("model.slf")
 depth = dataset.get("WATER DEPTH").data   # read now; deferred until this line
 
-dataset.to_file("copy.slf", driver="selafin")                 # lossless double precision
-dataset.to_file("small.slf", driver="selafin", precision="single")  # smaller, lossy
+dataset.io.to_file("copy.slf", driver="selafin")                 # lossless double precision
+dataset.io.to_file("small.slf", driver="selafin", precision="single")  # smaller, lossy
 ```
 
 ## Writing
