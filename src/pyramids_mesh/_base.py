@@ -27,6 +27,7 @@ from pyramids.netcdf.ugrid import (
     Mesh1d,
     Mesh2d,
     MeshDataset,
+    MeshTopologyInfo,
     MeshVariable,
 )
 
@@ -88,6 +89,38 @@ def _recorded_start_index(parsed: ParsedMesh) -> int:
     if parsed.original_start_index is None:
         return parsed.start_index
     return parsed.original_start_index
+
+
+def _crs_wkt_from(crs: Any) -> str | None:
+    """Return a WKT string for a parsed CRS (an int EPSG or a WKT string), else ``None``.
+
+    A :class:`~pyramids.netcdf.ugrid.MeshDataset` reads its EPSG back from ``crs_wkt``, not
+    from the wrapped mesh's own CRS, so a driver that reports an integer EPSG -- as the
+    Deltares reader does -- must have it widened to WKT or the dataset loses the projection.
+    A WKT string passes through unchanged; an unknown or unconvertible code yields ``None``
+    rather than a bogus projection.
+
+    Args:
+        crs: The parsed CRS: an integer EPSG code, a WKT string, or ``None``.
+
+    Returns:
+        str | None: The CRS as WKT, or ``None`` when there is none or it cannot be resolved.
+    """
+    if crs is None:
+        return None
+    if isinstance(crs, str):
+        return crs
+    # osgeo is vendored by pyramids (already imported above); the import is kept out of
+    # module scope so this package never grows a top-level GDAL import.
+    from osgeo import osr
+
+    srs = osr.SpatialReference()
+    try:
+        if srs.ImportFromEPSG(int(crs)) != 0:
+            return None
+    except (RuntimeError, ValueError, TypeError):
+        return None
+    return srs.ExportToWkt()
 
 
 @dataclass
@@ -540,9 +573,20 @@ class BaseDriver:
         """
         node_x = np.asarray(parsed.node_x, dtype=np.float64)
         node_y = np.asarray(parsed.node_y, dtype=np.float64)
-        if self._wants_network(parsed, mesh_name, path):
-            return self._construct_network(parsed, node_x, node_y)
         name = mesh_name or parsed.mesh_name
+        if self._wants_network(parsed, mesh_name, path):
+            # A purely 1D parse that carries data (a per-node branch index and offset, or
+            # results over time) rides home on a MeshDataset wrapping the Mesh1d; a purely
+            # topological one stays a bare Mesh1d (issue #134). "Purely 1D" excludes a 1D
+            # network selected out of a multi-mesh file (``network_edges``/``faces`` set):
+            # that file's variables belong to its surface, not its network, so they must not
+            # be forced onto the 1D mesh. See `_construct_dataset_1d`.
+            pure_1d = parsed.faces is None and parsed.network_edges is None
+            if pure_1d and parsed.variables:
+                return self._construct_dataset_1d(
+                    parsed, node_x, node_y, name=name, path=path
+                )
+            return self._construct_network(parsed, node_x, node_y)
         return self._construct_dataset(parsed, node_x, node_y, name=name, path=path)
 
     def _wants_network(
@@ -596,6 +640,47 @@ class BaseDriver:
             return parsed.edges
         return None
 
+    def _build_mesh1d(
+        self, parsed: ParsedMesh, node_x: np.ndarray, node_y: np.ndarray
+    ) -> Mesh1d:
+        """Build the 1D :class:`~pyramids.netcdf.ugrid.Mesh1d` both 1D paths share.
+
+        The nodes come from ``node_x`` / ``node_y`` and the edges from the parse's 1D
+        connectivity (via :meth:`_network_edges`), re-based to 0 with the file's own base
+        kept on the :class:`~pyramids.netcdf.ugrid.Connectivity` for a writer. Shared by
+        :meth:`_construct_network` (which then warns about what a bare ``Mesh1d`` drops) and
+        :meth:`_construct_dataset_1d` (which wraps it in a ``MeshDataset`` with the parsed
+        data), so the edge-base handling and the no-edges guard live in exactly one place.
+
+        Args:
+            parsed: The validated 1D mesh.
+            node_x: The node x-coordinates as float64.
+            node_y: The node y-coordinates as float64.
+
+        Returns:
+            Mesh1d: The 1D topology (nodes + edge-node connectivity + CRS).
+
+        Raises:
+            ValueError: If the read was routed to the 1D path but the parse holds no edges
+                for it -- a driver whose ``mesh_names`` offers a network its ``_parse``
+                never produced. An empty ``Mesh1d`` would be a silent answer to a question
+                the file cannot answer.
+        """
+        edges = self._network_edges(parsed)
+        if edges is None:
+            raise ValueError(
+                f"{self.name or type(self).__name__} offered a "
+                f"{self.network_mesh_name!r} topology for this file but parsed no 1D "
+                f"edges for it; mesh_names and _parse disagree"
+            )
+        edge_conn = Connectivity(
+            data=np.asarray(edges),
+            fill_value=-1,
+            cf_role="edge_node_connectivity",
+            original_start_index=_recorded_start_index(parsed),
+        )
+        return Mesh1d(node_x, node_y, edge_node_connectivity=edge_conn, crs=parsed.crs)
+
     def _construct_network(
         self, parsed: ParsedMesh, node_x: np.ndarray, node_y: np.ndarray
     ) -> Mesh1d:
@@ -614,21 +699,74 @@ class BaseDriver:
                 ``_parse`` never produced. Returning an empty ``Mesh1d`` would make
                 that a silent answer to a question the file cannot answer.
         """
-        edges = self._network_edges(parsed)
-        if edges is None:
-            raise ValueError(
-                f"{self.name or type(self).__name__} offered a "
-                f"{self.network_mesh_name!r} topology for this file but parsed no 1D "
-                f"edges for it; mesh_names and _parse disagree"
-            )
+        mesh = self._build_mesh1d(parsed, node_x, node_y)
         self._warn_network_drops(parsed)
-        edge_conn = Connectivity(
-            data=np.asarray(edges),
-            fill_value=-1,
-            cf_role="edge_node_connectivity",
-            original_start_index=_recorded_start_index(parsed),
+        return mesh
+
+    def _construct_dataset_1d(
+        self,
+        parsed: ParsedMesh,
+        node_x: np.ndarray,
+        node_y: np.ndarray,
+        *,
+        name: str,
+        path: str,
+    ) -> MeshDataset:
+        """Build a 1D :class:`~pyramids.netcdf.ugrid.MeshDataset` from a data-carrying parse.
+
+        A :class:`Mesh1d` holds a topology and a CRS only, so a 1D file that also carries
+        data -- a per-node branch index and offset, node elevation, or ``*`` results over
+        time -- would lose it (:meth:`_construct_network` warns and drops it). Since
+        ``pyramids-core`` 0.83.0 a :class:`~pyramids.netcdf.ugrid.MeshDataset` wraps a
+        :class:`Mesh1d` as readily as a :class:`Mesh2d` (pyramids-core #1652), so the data
+        rides home on the dataset instead, reached through
+        :meth:`~pyramids.netcdf.ugrid.MeshDataset.read_file` (issue #134). A purely
+        topological 1D file still builds a bare :class:`Mesh1d` through
+        :meth:`_construct_network`.
+
+        The ``topology_info`` records the mesh name (so the dataset reports ``mesh1d`` and
+        not the default ``mesh2d``), the 1D dimension, the coordinate/edge variable names,
+        and the data variables' locations. ``crs_wkt`` carries the projection, since a
+        dataset reads its EPSG back from the WKT rather than from the wrapped mesh.
+
+        Args:
+            parsed: The validated 1D mesh carrying the data variables.
+            node_x: The node x-coordinates as float64.
+            node_y: The node y-coordinates as float64.
+            name: The topology name the dataset and its variables are built under.
+            path: The source path, recorded on the dataset.
+
+        Returns:
+            MeshDataset: The 1D dataset carrying the mesh and its data variables.
+
+        Raises:
+            ValueError: If the read was routed to the 1D path but the parse holds no edges
+                for it -- raised by :meth:`_build_mesh1d`, the same guard
+                :meth:`_construct_network` uses.
+        """
+        mesh = self._build_mesh1d(parsed, node_x, node_y)
+        data_variables = self._build_variables(parsed, name)
+        crs_wkt = _crs_wkt_from(parsed.crs)
+        topology_info = MeshTopologyInfo(
+            mesh_name=name,
+            topology_dimension=1,
+            node_x_var=f"{name}_node_x",
+            node_y_var=f"{name}_node_y",
+            edge_node_var=f"{name}_edge_nodes",
+            data_variables={
+                var_name: variable.location
+                for var_name, variable in data_variables.items()
+            },
+            crs_wkt=crs_wkt,
         )
-        return Mesh1d(node_x, node_y, edge_node_connectivity=edge_conn, crs=parsed.crs)
+        return MeshDataset(
+            mesh=mesh,
+            data_variables=data_variables,
+            global_attributes=dict(parsed.global_attributes),
+            topology_info=topology_info,
+            crs_wkt=crs_wkt,
+            file_name=str(path),
+        )
 
     def _construct_dataset(
         self,
