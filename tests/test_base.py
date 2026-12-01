@@ -18,6 +18,7 @@ from pyramids_mesh._base import (
     BaseDriver,
     ParsedMesh,
     ParsedVariable,
+    _crs_wkt_from,
     _recorded_start_index,
 )
 
@@ -321,12 +322,13 @@ def test_edges_become_edge_connectivity_on_a_2d_mesh():
     np.testing.assert_array_equal(edge_connectivity.data, [[0, 1], [1, 2]])
 
 
-def test_network_construction_warns_about_what_it_cannot_carry():
-    """A 1D build names everything ``Mesh1d`` has no room for, instead of dropping it.
+def test_bare_network_construction_warns_about_what_it_cannot_carry():
+    """A bare 1D build names the node elevation and global attributes it cannot carry.
 
-    ``Mesh1d`` takes a topology and a CRS only, so variables, node elevation and
-    global attributes cannot come along. The loss is unavoidable until upstream grows
-    somewhere to put them; being silent about it is not.
+    A ``Mesh1d`` takes a topology and a CRS only. A purely 1D parse that carries *data
+    variables* now rides home on a ``MeshDataset`` (issue #134), but one with only node
+    elevation and global attributes -- neither a data variable -- still becomes a bare
+    ``Mesh1d``, and the omission is named rather than dropped silently.
     """
     parsed = ParsedMesh(
         node_x=np.array([0.0, 1.0, 2.0]),
@@ -334,9 +336,6 @@ def test_network_construction_warns_about_what_it_cannot_carry():
         faces=None,
         edges=np.array([[0, 1], [1, 2]], dtype=np.int64),
         node_z=np.array([5.0, 6.0, 7.0]),
-        variables={
-            "wl": ParsedVariable(location="node", shape=(3,), values=np.zeros(3))
-        },
         global_attributes={"source": "test"},
         topology_dimension=1,
     )
@@ -346,8 +345,91 @@ def test_network_construction_warns_about_what_it_cannot_carry():
 
     assert isinstance(result, Mesh1d)
     message = str(record[0].message)
-    assert "wl" in message
+    assert "node_z" in message
     assert "global_attributes" in message
+
+
+def test_data_carrying_1d_parse_builds_a_dataset_keeping_its_variables():
+    """A purely 1D parse with data variables builds a ``MeshDataset`` that keeps them.
+
+    Before ``pyramids-core`` 0.83.0 a 1D read could only be a bare ``Mesh1d``, so node and
+    edge variables were parsed, validated, then dropped with a warning. Now the data rides
+    home on a ``MeshDataset`` wrapping the ``Mesh1d`` -- quietly, nothing lost (issue #134).
+    """
+    parsed = ParsedMesh(
+        node_x=np.array([0.0, 1.0, 2.0]),
+        node_y=np.array([0.0, 0.0, 0.0]),
+        faces=None,
+        edges=np.array([[0, 1], [1, 2]], dtype=np.int64),
+        variables={
+            "wl": ParsedVariable(location="node", shape=(3,), values=np.zeros(3))
+        },
+        global_attributes={"source": "test"},
+        topology_dimension=1,
+        mesh_name="mesh1d",
+    )
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # nothing is dropped, so nothing is warned
+        result = _StubDriver(parsed).read("channels.stub")
+
+    assert isinstance(result, MeshDataset)
+    assert isinstance(result.mesh, Mesh1d)
+    assert result.mesh_name == "mesh1d"
+    assert result["wl"].location == "node"
+    assert dict(result.global_attributes).get("source") == "test"
+
+
+def test_construct_dataset_1d_raises_when_the_parse_has_no_edges():
+    """The 1D-dataset path guards the same ``mesh_names``/``_parse`` disagreement as the bare
+    path: routed to build a 1D dataset, but the parse holds no edges to build it from.
+    """
+    parsed = ParsedMesh(
+        node_x=np.array([0.0, 1.0]),
+        node_y=np.array([0.0, 0.0]),
+        faces=None,
+        edges=None,
+        network_edges=None,
+        variables={
+            "wl": ParsedVariable(location="node", shape=(2,), values=np.zeros(2))
+        },
+        topology_dimension=1,
+        mesh_name="mesh1d",
+    )
+    driver = _StubDriver(parsed)
+
+    with pytest.raises(ValueError, match="parsed no 1D"):
+        driver._construct_dataset_1d(
+            parsed, parsed.node_x, parsed.node_y, name="mesh1d", path="x.stub"
+        )
+
+
+def test_crs_wkt_from_widens_each_crs_form():
+    """``_crs_wkt_from`` passes WKT through, widens an int EPSG to WKT, and yields None for none.
+
+    A ``MeshDataset`` reads its EPSG back from ``crs_wkt`` rather than the wrapped mesh, so the
+    driver's integer EPSG must become WKT or the projection is lost.
+    """
+    assert _crs_wkt_from(None) is None
+    wkt = 'GEOGCS["WGS 84",DATUM["unknown"]]'
+    assert _crs_wkt_from(wkt) == wkt  # a WKT string passes through unchanged
+    widened = _crs_wkt_from(28992)  # Amersfoort / RD New
+    assert widened is not None
+    assert "Amersfoort" in widened
+
+
+def test_crs_wkt_from_returns_none_when_epsg_lookup_fails(monkeypatch):
+    """An EPSG that fails to resolve -- by error code or by raising -- yields None, not junk."""
+    from osgeo import osr
+
+    monkeypatch.setattr(osr.SpatialReference, "ImportFromEPSG", lambda self, code: 1)
+    assert _crs_wkt_from(999999) is None  # non-zero return -> None
+
+    def _raise(self, code):
+        raise RuntimeError("unknown EPSG")
+
+    monkeypatch.setattr(osr.SpatialReference, "ImportFromEPSG", _raise)
+    assert _crs_wkt_from(999999) is None  # raised -> None
 
 
 def test_network_construction_is_quiet_when_there_is_nothing_to_drop():

@@ -23,7 +23,7 @@ import numpy as np
 import pytest
 from osgeo import gdal
 from pyramids.base._errors import FileFormatNotSupportedError
-from pyramids.netcdf.ugrid import Mesh1d
+from pyramids.netcdf.ugrid import Mesh1d, MeshDataset, UnsupportedMeshFormatError
 
 from pyramids_mesh.drivers.river_flood.delft3d import (
     DeltaresNetworkDriver,
@@ -61,6 +61,18 @@ def _parse(path, *, lazy=True):
 
     driver = DeltaresNetworkDriver()
     return validate_and_normalise(driver._parse(str(path), lazy=lazy))
+
+
+def _read_dataset(path, *, lazy=True):
+    """Read a data-carrying Deltares 1D file as a MeshDataset (the public results path).
+
+    A file whose nodes carry a branch index / offset or whose topology carries ``mesh1d_*``
+    results is a dataset, not a bare topology, so it comes back through
+    ``MeshDataset.read_file`` rather than ``Mesh1d.read_file`` (issue #134).
+    """
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return MeshDataset.read_file(str(path), driver="delft3d-1d", lazy=lazy)
 
 
 def _reconstructed_reference(path):
@@ -138,19 +150,23 @@ def _network_geometry_bounds(path):
 
 
 def test_pure_1d_network_reads_node_and_edge_counts():
-    """The korte-woerden mesh1d discretisation reads as an 86-node, 91-edge network."""
-    network = _read(_KORTE)
-    assert isinstance(network, Mesh1d)
-    assert network.n_node == 86
-    assert network.n_edge == 91
-    data = network.edge_node_connectivity.data
+    """The korte-woerden mesh1d discretisation reads as an 86-node, 91-edge dataset.
+
+    The branch index and offset are data, so the file comes back as a ``MeshDataset`` over
+    the ``mesh1d`` discretisation (issue #134); its topology is the wrapped ``Mesh1d``.
+    """
+    ds = _read(_KORTE)
+    assert isinstance(ds, MeshDataset)
+    assert isinstance(ds.mesh, Mesh1d)
+    assert (ds.n_node, ds.n_edge) == (86, 91)
+    data = ds.mesh.edge_node_connectivity.data
     assert data.shape == (91, 2)
     assert int(data.min()) == 0
     assert int(data.max()) == 85
 
 
-def test_both_sample_topologies_parse_to_a_network():
-    """Both the pure-1D and the combined-1D2D samples yield a mesh1d Mesh1d.
+def test_both_sample_topologies_read_to_a_mesh1d_dataset():
+    """Both the pure-1D and the combined-1D2D samples yield a mesh1d ``MeshDataset``.
 
     The two topologies are found by cf_role, so a file is read the same regardless of
     how it spells its topologies; the combined 1D2D file's 1D half reads via a direct
@@ -158,25 +174,26 @@ def test_both_sample_topologies_parse_to_a_network():
     """
     korte = _read(_KORTE)
     combined = _read(_UGRID_1D2D)
-    assert isinstance(korte, Mesh1d)
-    assert isinstance(combined, Mesh1d)
+    assert isinstance(korte, MeshDataset)
+    assert isinstance(combined, MeshDataset)
+    assert isinstance(korte.mesh, Mesh1d)
+    assert isinstance(combined.mesh, Mesh1d)
     assert (combined.n_node, combined.n_edge) == (4, 3)
 
 
 def test_crs_comes_from_the_declared_epsg():
-    """The network carries the file's EPSG code (Amersfoort / RD New, 28992)."""
-    assert _read(_KORTE).crs == 28992
+    """The dataset carries the file's EPSG code (Amersfoort / RD New, 28992)."""
+    assert _read(_KORTE).epsg == 28992
 
 
 def test_one_based_edges_are_rebased_and_the_base_recorded():
     """The Haskoning map file is 1-based; edges re-base to 0 and the base is kept."""
-    network = _read(_HASKONING)
-    assert network.n_node == 344
-    assert network.n_edge == 342
-    data = network.edge_node_connectivity.data
+    ds = _read(_HASKONING)
+    assert (ds.n_node, ds.n_edge) == (344, 342)
+    data = ds.mesh.edge_node_connectivity.data
     assert int(data.min()) == 0
     assert int(data.max()) == 343
-    assert network.edge_node_connectivity.original_start_index == 1
+    assert ds.mesh.edge_node_connectivity.original_start_index == 1
 
 
 def test_branch_and_offset_are_carried_as_node_variables():
@@ -199,21 +216,22 @@ def test_branch_offset_only_file_is_read_by_reconstruction():
     referencing each node's offset along its branch polyline. The reconstructed nodes land
     inside the network's geometry bounds and are all finite.
     """
-    network = _read(_DSD)
-    assert isinstance(network, Mesh1d)
-    assert (network.n_node, network.n_edge) == (12, 13)
-    assert np.isfinite(network.node_x).all()
-    assert np.isfinite(network.node_y).all()
+    ds = _read(_DSD)
+    assert isinstance(ds, MeshDataset)
+    mesh = ds.mesh
+    assert (ds.n_node, ds.n_edge) == (12, 13)
+    assert np.isfinite(mesh.node_x).all()
+    assert np.isfinite(mesh.node_y).all()
     # the reconstruction matches an independent shapely interpolation of the raw arrays
     expected_x, expected_y = _reconstructed_reference(_DSD)
-    assert np.allclose(network.node_x, expected_x)
-    assert np.allclose(network.node_y, expected_y)
+    assert np.allclose(mesh.node_x, expected_x)
+    assert np.allclose(mesh.node_y, expected_y)
     # and every node lands within the network's own geometry bounds
     geom_x, geom_y = _network_geometry_bounds(_DSD)
-    assert geom_x[0] - 1e-6 <= network.node_x.min()
-    assert network.node_x.max() <= geom_x[1] + 1e-6
-    assert geom_y[0] - 1e-6 <= network.node_y.min()
-    assert network.node_y.max() <= geom_y[1] + 1e-6
+    assert geom_x[0] - 1e-6 <= mesh.node_x.min()
+    assert mesh.node_x.max() <= geom_x[1] + 1e-6
+    assert geom_y[0] - 1e-6 <= mesh.node_y.min()
+    assert mesh.node_y.max() <= geom_y[1] + 1e-6
 
 
 def test_reconstruction_reproduces_stored_coordinates_on_a_real_file():
@@ -247,11 +265,11 @@ def test_unreferenced_node_xy_arrays_are_preferred_over_reconstruction():
     ``mesh1d_node_x`` / ``_node_y`` arrays; those authoritative values are returned
     exactly, in preference to interpolating.
     """
-    network = _read(_MAGDALENA)
-    assert network.n_node == 447
+    ds = _read(_MAGDALENA)
+    assert ds.n_node == 447
     stored_x, stored_y = _sibling_node_xy(_MAGDALENA)
-    assert np.array_equal(network.node_x, stored_x)
-    assert np.array_equal(network.node_y, stored_y)
+    assert np.array_equal(ds.mesh.node_x, stored_x)
+    assert np.array_equal(ds.mesh.node_y, stored_y)
 
 
 def test_alternate_branch_offset_spelling_is_reconstructed():
@@ -261,10 +279,10 @@ def test_alternate_branch_offset_spelling_is_reconstructed():
     ``mesh1d_node_branch_offset``; the reader tells branch from offset by dtype, so the
     spelling does not matter and the nodes reconstruct to finite coordinates.
     """
-    network = _read(_F101)
-    assert network.n_node == 164
-    assert np.isfinite(network.node_x).all()
-    assert np.isfinite(network.node_y).all()
+    ds = _read(_F101)
+    assert ds.n_node == 164
+    assert np.isfinite(ds.mesh.node_x).all()
+    assert np.isfinite(ds.mesh.node_y).all()
     # the alternate-spelling arrays are still carried as node variables
     parsed = _parse(_F101)
     assert parsed.variables["mesh1d_node_branch_id"].location == "node"
@@ -297,6 +315,62 @@ def test_result_values_are_lazy():
     assert s1.loader is not None
     loaded = s1.loader()
     assert loaded.shape == (97, 344)
+
+
+def test_map_file_reads_as_a_dataset_carrying_its_results():
+    """A map file's ``mesh1d_*`` results ride home on a ``MeshDataset`` (issue #134).
+
+    The returned object is a dataset over the ``mesh1d`` discretisation, not a bare
+    topology: its node and edge results are addressable, the 97-step time axis is present,
+    and the four documented results are all there.
+    """
+    ds = _read_dataset(_HASKONING)
+    assert isinstance(ds, MeshDataset)
+    assert ds.mesh_name == "mesh1d"
+    assert isinstance(ds.mesh, Mesh1d)
+    assert (ds.n_node, ds.n_edge) == (344, 342)
+    for name in ("mesh1d_s1", "mesh1d_waterdepth", "mesh1d_u1", "mesh1d_q1"):
+        assert name in ds.variable_names
+    s1 = ds["mesh1d_s1"]
+    assert s1.location == "node"
+    assert s1.shape == (97, 344)
+    q1 = ds["mesh1d_q1"]
+    assert q1.location == "edge"
+    assert q1.shape == (97, 342)
+    assert ds.time_values is not None
+    assert len(ds.time_values) == 97
+
+
+def test_branch_and_offset_ride_home_on_the_dataset():
+    """The per-node branch index and offset come back as node variables (issue #134).
+
+    They were parsed and validated before, then dropped because a ``Mesh1d`` had nowhere to
+    put them; now the data-carrying read returns a ``MeshDataset`` that keeps them.
+    """
+    ds = _read_dataset(_KORTE)
+    assert isinstance(ds, MeshDataset)
+    assert (ds.n_node, ds.n_edge) == (86, 91)
+    assert ds["mesh1d_node_branch"].location == "node"
+    assert ds["mesh1d_node_offset"].location == "node"
+    assert ds["mesh1d_node_branch"].shape == (86,)
+
+
+def test_a_data_carrying_file_is_refused_by_mesh1d_read_file():
+    """A results/branch file is a dataset; ``Mesh1d.read_file`` points at ``MeshDataset``.
+
+    The isinstance gate in pyramids' dispatcher refuses to hand a ``MeshDataset`` back as a
+    ``Mesh1d``; the error names ``MeshDataset.read_file`` as the way through.
+    """
+    with pytest.raises(UnsupportedMeshFormatError):
+        Mesh1d.read_file(str(_HASKONING), driver="delft3d-1d")
+
+
+def test_result_values_stay_lazy_on_the_dataset():
+    """A lazy dataset read defers each result until its values are touched (issue #134)."""
+    ds = _read_dataset(_HASKONING, lazy=True)
+    s1 = ds["mesh1d_s1"]
+    # the values load on demand and have the documented shape
+    assert np.asarray(s1.data).shape == (97, 344)
 
 
 def test_can_open_claims_a_1d_file_and_declines_2d_and_junk(tmp_path):

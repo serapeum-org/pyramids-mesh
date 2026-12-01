@@ -7,9 +7,14 @@ and a ``mesh1d`` discretisation of computational nodes along those branches
 (``mesh1d_node_x``/``mesh1d_node_y``, ``mesh1d_edge_nodes``, with a branch index and an
 offset per node). A map file adds ``mesh1d_*`` result variables over ``time``.
 
-This reader builds a :class:`~pyramids.netcdf.ugrid.Mesh1d` from the ``mesh1d``
-discretisation -- its nodes and its ``edge_node_connectivity`` -- because that is the
-computational network results live on. Most files store the node geometry as a branch
+This reader builds the ``mesh1d`` discretisation -- its nodes and its
+``edge_node_connectivity`` -- because that is the computational network results live on.
+When the file carries data on that discretisation (a per-node branch index and offset, or
+``mesh1d_*`` results over time) the reader returns a
+:class:`~pyramids.netcdf.ugrid.MeshDataset` wrapping a
+:class:`~pyramids.netcdf.ugrid.Mesh1d`, so the data comes back rather than being dropped
+(issue #134); a purely topological file returns a bare :class:`Mesh1d`. Most files store
+the node geometry as a branch
 index and an along-branch offset rather than explicit x/y; when explicit x/y is absent the
 reader reads the branch geometry (the ``network``'s ``edge_geometry``) and derives the
 node x/y through :func:`pyramids.netcdf.ugrid.place_nodes_on_network` -- the linear-
@@ -119,10 +124,10 @@ def _fill_value(array):
 class DeltaresNetworkDriver(BaseDriver):
     """Reader for Delft3D FM / D-HYDRO 1D network UGRID NetCDF.
 
-    The driver builds a :class:`~pyramids.netcdf.ugrid.Mesh1d` from the ``mesh1d``
-    discretisation: its nodes come from the node x/y coordinates and its edges from the
-    ``edge_node_connectivity`` table (re-based to 0 if the file is 1-based, the base kept
-    for a writer). When the discretisation stores no explicit node x/y -- the common
+    The driver builds the ``mesh1d`` discretisation: its nodes come from the node x/y
+    coordinates and its edges from the ``edge_node_connectivity`` table (re-based to 0 if
+    the file is 1-based, the base kept for a writer). When the discretisation stores no
+    explicit node x/y -- the common
     D-HYDRO shape, where nodes are a branch index plus an along-branch offset -- the driver
     reads the network's branch geometry and derives the x/y through
     :func:`pyramids.netcdf.ugrid.place_nodes_on_network` (the linear-referencing primitive
@@ -135,32 +140,41 @@ class DeltaresNetworkDriver(BaseDriver):
     discretisation is told from the bare network by its ``coordinate_space`` attribute,
     which only the discretisation carries.
 
+    A file that carries data on the discretisation -- the per-node branch index and
+    offset, or ``mesh1d_*`` results over time -- comes back as a
+    :class:`~pyramids.netcdf.ugrid.MeshDataset` wrapping that :class:`Mesh1d`, so the data
+    rides home rather than being dropped (issue #134); it is read through
+    :meth:`~pyramids.netcdf.ugrid.MeshDataset.read_file`. A purely topological file -- node
+    geometry and edges, nothing else -- still reads as a bare :class:`Mesh1d` through
+    :meth:`~pyramids.netcdf.ugrid.Mesh1d.read_file`.
+
     Documented limitations:
-        - **Only the ``mesh1d`` discretisation is built.** The coarser ``network`` of
-          branch endpoints and its branch geometry are not returned; results live on the
-          discretisation, which is what a :class:`Mesh1d` represents.
-        - **A :class:`Mesh1d` carries a topology and a CRS only.** The branch index,
-          the offset and the result variables are parsed and validated, but
-          :class:`Mesh1d` has nowhere to attach them, so the built network warns that
-          they are not in the result (see :class:`~pyramids_mesh._base.BaseDriver`).
-          Carrying them needs ``Mesh1d`` to grow a home for node data, which is
-          upstream work in ``pyramids-core`` (design section 10).
+        - **Only the ``mesh1d`` discretisation is returned.** The coarser ``network`` of
+          branch polylines (branch IDs, geometry, ``edge_length``) is read to reconstruct
+          node x/y but not returned on its own; returning it as a
+          :class:`~pyramids.netcdf.ugrid.Network` alongside the discretisation needs an
+          upstream read entry point (``Network.read_file``) that ``pyramids-core`` 0.83.0
+          does not expose yet (issue #135).
         - **Edge indices honour the file's ``start_index``.** A 1-based table is re-based
-          to 0 and the base recorded for a writer.
+          to 0 and the base recorded for the writer.
         - **A combined 1D2D file is declined by ``can_open``.** A file that also carries a
           2D ``face_node_connectivity`` is left to the UGRID reader; its 1D half can still
-          be read by calling :meth:`read` directly.
-        - Values are lazy: the loader reopens the file per read, closing over a path.
+          be read by calling :meth:`read` directly. Returning the coupled
+          :class:`~pyramids.netcdf.ugrid.Mesh1d2d` (both meshes plus their 1D-2D contacts)
+          needs an upstream ``Mesh1d2d.read_file`` that 0.83.0 does not expose yet
+          (issue #133).
+        - Result values are lazy: the loader reopens the file per read, closing over a path.
         - The CRS comes from the file's EPSG code when it declares one, else ``None``.
 
     Example:
         Read a Deltares 1D map file (shown, not run as a doctest -- it needs a real
-        NetCDF file), reached through ``read_file``'s NetCDF fallback::
+        NetCDF file). A map file carries results, so it is a dataset::
 
-            from pyramids.netcdf.ugrid import Mesh1d
+            from pyramids.netcdf.ugrid import MeshDataset
 
-            network = Mesh1d.read_file("FlowFM_map.nc")   # mesh1d discretisation
-            print(network.n_node, network.n_edge)
+            ds = MeshDataset.read_file("FlowFM_map.nc", driver="delft3d-1d")
+            print(ds.n_node, ds.n_edge)
+            print(ds["mesh1d_s1"].shape)          # water level over time
     """
 
     name = "delft3d-1d"
