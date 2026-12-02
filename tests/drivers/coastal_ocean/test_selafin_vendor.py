@@ -391,6 +391,30 @@ def test_a_prism_file_whose_counts_do_not_divide_is_refused(tmp_path, sample):
         SelafinDriver().read(path)
 
 
+@pytest.mark.parametrize("planes", [0, 1])
+def test_a_prism_file_claiming_fewer_than_two_planes_is_refused(
+    tmp_path, sample, planes
+):
+    """A prism file cannot declare 0 or 1 planes, and asking is not a division by zero.
+
+    Test scenario:
+        A stacked layout needs at least two planes to hold one prism layer. ``NPLAN=1``
+        is the dangerous value: the prism-layer count is ``NELEM % (NPLAN - 1)``, so a
+        rule that divided before checking the plane count would raise
+        ``ZeroDivisionError`` instead of refusing the file. Both values must come
+        back as an ordinary refusal, from the read and from the sniff alike.
+    """
+    path = _prism_file_with_plane_count(
+        sample("r3d_bump.slf"), tmp_path / f"planes_{planes}.slf", planes
+    )
+
+    with pytest.raises(FileFormatNotSupportedError, match="do not divide"):
+        SelafinDriver().read(path)
+    assert SelafinDriver().can_open(path) is False, (
+        f"the sniff must decline a prism file claiming {planes} plane(s) too"
+    )
+
+
 def test_the_sniff_declines_what_that_read_refuses(tmp_path, sample):
     """``can_open`` must decline the non-dividing prism file the read refuses.
 
@@ -591,6 +615,34 @@ class TestLayered3dRead:
             f"expected (1452, 2620), got {(dataset.n_node, dataset.n_face)}"
         )
         assert dataset.n_layer is None, f"expected no layer axis, got {dataset.n_layer}"
+
+    def test_a_lazy_layered_read_loads_the_shape_it_declared(self, sample):
+        """A deferred layered variable loads exactly the shape its header promised.
+
+        Test scenario:
+            The lazy path declares ``(n_time, nplan, surface_npoin)`` from the header
+            while the loader splits the planes itself, so the two can disagree without
+            anything noticing: a loader left flat would hand back ``(3, 7260)``
+            against a declared ``(3, 5, 1452)``, and every other layered test reads
+            eagerly. Each variable is checked against its own declaration and
+            against the eager read of the same file, value for value.
+        """
+        lazy = MeshDataset.read_file(
+            sample("r3d_bump.slf"), driver="selafin", lazy=True
+        )
+        eager = self._read(sample)
+
+        for name in eager.variable_names:
+            declared = lazy.get(name).shape
+            loaded = np.asarray(lazy.get(name).data)
+            assert loaded.shape == tuple(declared), (
+                f"{name}: declared {tuple(declared)}, loaded {loaded.shape}"
+            )
+            np.testing.assert_allclose(
+                loaded,
+                np.asarray(eager.get(name).data),
+                err_msg=f"{name} differs between the lazy and eager layered reads",
+            )
 
 
 class TestLayered3dWrite:
