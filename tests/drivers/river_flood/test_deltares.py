@@ -271,6 +271,17 @@ def test_combined_1d2d_file_is_now_claimed():
     assert DeltaresNetworkDriver().can_open(str(_UGRID_1D2D)) is True
 
 
+def test_an_unoffered_mesh_name_is_refused_on_a_coupled_file():
+    """An unoffered ``mesh_name`` raises on a coupled file, as it does on a pure-1D one.
+
+    The coupled-file path returns a ``Mesh1d2d`` before the usual name check ran, so a
+    typo'd topology name used to be ignored. ``mesh_name`` is now validated up front, so
+    the ``does not offer`` contract holds uniformly whichever object the file produces.
+    """
+    with pytest.raises(ValueError, match="does not offer a 'bogus' topology"):
+        DeltaresNetworkDriver().read(str(_UGRID_1D2D), mesh_name="bogus")
+
+
 def test_the_driver_declares_a_write_capability():
     """#132: the driver is no longer read-only -- it declares ``write_mesh``."""
     capabilities = DeltaresNetworkDriver().capabilities

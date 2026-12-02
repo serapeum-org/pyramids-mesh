@@ -651,6 +651,12 @@ class BaseDriver:
         node_x = np.asarray(parsed.node_x, dtype=np.float64)
         node_y = np.asarray(parsed.node_y, dtype=np.float64)
         name = mesh_name or parsed.mesh_name
+        # Validate the requested name once, up front, so the "does not offer" contract
+        # holds uniformly -- the Network and Mesh1d2d short-circuits below return before
+        # _wants_network's own check would run, so without this a typo'd mesh_name is
+        # silently ignored on a coupled or branch-layer read.
+        if mesh_name is not None:
+            self._require_offered(mesh_name, path)
         # The 1D branch (network1d) layer is a separate object from the mesh1d
         # discretisation this same parse describes: naming it returns the branches as a
         # Network (issue #135), not the computational Mesh1d. Gated on a parsed branch
@@ -677,6 +683,28 @@ class BaseDriver:
                 )
             return self._construct_network(parsed, node_x, node_y)
         return self._construct_dataset(parsed, node_x, node_y, name=name, path=path)
+
+    def _require_offered(self, mesh_name: str, path: str) -> None:
+        """Raise if ``mesh_name`` is not one of the topologies this file offers.
+
+        The single place the ``mesh_name`` contract is enforced, so every read path --
+        the surface, the 1D discretisation, the ``network1d`` branch layer and a coupled
+        1D2D file -- refuses an unoffered name the same way rather than quietly ignoring
+        it. A ``multi_mesh`` driver names its topologies via :meth:`mesh_names`.
+
+        Args:
+            mesh_name: The topology the caller asked for.
+            path: The file being read, so the offered names can be listed.
+
+        Raises:
+            ValueError: If ``mesh_name`` is not one of :meth:`mesh_names`.
+        """
+        offered = self.mesh_names(path)
+        if mesh_name not in offered:
+            raise ValueError(
+                f"{self.name or type(self).__name__} does not offer a {mesh_name!r} "
+                f"topology in {path!r}; it offers {offered!r}"
+            )
 
     def _wants_network(
         self, parsed: ParsedMesh, mesh_name: str | None, path: str
@@ -705,12 +733,7 @@ class BaseDriver:
         """
         if mesh_name is None:
             return parsed.topology_dimension == 1
-        offered = self.mesh_names(path)
-        if mesh_name not in offered:
-            raise ValueError(
-                f"{self.name or type(self).__name__} does not offer a {mesh_name!r} "
-                f"topology in {path!r}; it offers {offered!r}"
-            )
+        self._require_offered(mesh_name, path)
         if mesh_name == self.network_mesh_name:
             return True
         return parsed.topology_dimension == 1
