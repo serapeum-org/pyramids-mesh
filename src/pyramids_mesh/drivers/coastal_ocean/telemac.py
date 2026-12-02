@@ -1755,7 +1755,7 @@ class _SelafinReader:
         )
 
     def _layer_values(self) -> np.ndarray | None:
-        """The layer coordinate for a layered file, or ``None`` for a 2D one.
+        """Return the layer coordinate for a layered file, or ``None`` for a 2D one.
 
         The plane **index**, not a depth. Selafin's vertical coordinate is the
         ``ELEVATION Z`` variable, which varies per node and per timestep, so no single
