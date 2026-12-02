@@ -25,6 +25,8 @@ from osgeo import gdal
 from pyramids.base._errors import FileFormatNotSupportedError
 from pyramids.netcdf.ugrid import (
     Mesh1d,
+    Mesh1d2d,
+    Mesh2d,
     MeshDataset,
     Network,
     UnsupportedMeshFormatError,
@@ -170,20 +172,22 @@ def test_pure_1d_network_reads_node_and_edge_counts():
     assert int(data.max()) == 85
 
 
-def test_both_sample_topologies_read_to_a_mesh1d_dataset():
-    """Both the pure-1D and the combined-1D2D samples yield a mesh1d ``MeshDataset``.
+def test_pure_1d_reads_a_mesh1d_dataset_combined_reads_a_mesh1d2d():
+    """A pure-1D file is a mesh1d ``MeshDataset``; a combined file is a ``Mesh1d2d``.
 
-    The two topologies are found by cf_role, so a file is read the same regardless of
-    how it spells its topologies; the combined 1D2D file's 1D half reads via a direct
-    ``read`` even though ``can_open`` leaves it to the UGRID reader.
+    The topologies are found by cf_role. A pure-1D file (korte) reads its mesh1d
+    discretisation into a ``MeshDataset`` (issue #134). A combined 1D2D file now reads
+    whole as a ``Mesh1d2d`` (issue #133), whose 1D half is ``model.mesh1d``; the same four
+    nodes / three edges are reached there rather than as the top-level result.
     """
     korte = _read(_KORTE)
-    combined = _read(_UGRID_1D2D)
     assert isinstance(korte, MeshDataset)
-    assert isinstance(combined, MeshDataset)
     assert isinstance(korte.mesh, Mesh1d)
-    assert isinstance(combined.mesh, Mesh1d)
-    assert (combined.n_node, combined.n_edge) == (4, 3)
+
+    combined = _read(_UGRID_1D2D)
+    assert isinstance(combined, Mesh1d2d)
+    assert isinstance(combined.mesh1d, Mesh1d)
+    assert (combined.mesh1d.n_node, combined.mesh1d.n_edge) == (4, 3)
 
 
 def test_crs_comes_from_the_declared_epsg():
@@ -220,6 +224,31 @@ def test_network1d_is_offered_and_the_discretisation_still_reads():
     driver = DeltaresNetworkDriver()
     assert "network1d" in driver.mesh_names(str(_KORTE))
     assert isinstance(_read(_KORTE), MeshDataset)
+
+
+def test_combined_1d2d_reads_as_a_mesh1d2d():
+    """#133: a coupled 1D2D file reads as a ``Mesh1d2d`` with both meshes and contacts.
+
+    The ``UGrid_1D2D`` sample couples a mesh1d channel to a nine-face Mesh2d surface with
+    three ``link1d2d`` contacts. The driver now returns the coupled model whole, reached
+    through ``Mesh1d2d.read_file``; the contacts map each 1D node to its 2D face. The
+    ``links`` contact attribute (``"mesh1d: node Mesh2d: face"``) orders the two columns,
+    so the 1D-node and 2D-face indices are not swapped.
+    """
+    model = Mesh1d2d.read_file(str(_UGRID_1D2D), driver="delft3d-1d")
+    assert isinstance(model, Mesh1d2d)
+    assert isinstance(model.mesh1d, Mesh1d)
+    assert isinstance(model.mesh2d, Mesh2d)
+    assert (model.mesh1d.n_node, model.mesh1d.n_edge) == (4, 3)
+    assert model.mesh2d.n_face == 9
+    assert model.n_contact == 3
+    assert model.contact_1d_node.tolist() == [3, 2, 1]
+    assert model.contact_2d_face.tolist() == [0, 3, 6]
+
+
+def test_combined_1d2d_file_is_now_claimed():
+    """#133: ``can_open`` claims a coupled 1D2D file (it used to decline it)."""
+    assert DeltaresNetworkDriver().can_open(str(_UGRID_1D2D)) is True
 
 
 def test_one_based_edges_are_rebased_and_the_base_recorded():
@@ -409,14 +438,15 @@ def test_result_values_stay_lazy_on_the_dataset():
     assert np.asarray(s1.data).shape == (97, 344)
 
 
-def test_can_open_claims_a_1d_file_and_declines_2d_and_junk(tmp_path):
-    """can_open claims a pure-1D file but declines 2D-bearing, other-model and junk."""
+def test_can_open_claims_1d_and_coupled_1d2d_and_declines_other_and_junk(tmp_path):
+    """can_open claims pure-1D and coupled 1D2D files, declines other-model and junk."""
     driver = DeltaresNetworkDriver()
     # pure-1D topology and a pure-1D map file are claimed
     assert driver.can_open(str(_KORTE)) is True
     assert driver.can_open(str(_HASKONING)) is True
-    # a file that also carries a 2D face_node_connectivity is left to the UGRID reader
-    assert driver.can_open(str(_UGRID_1D2D)) is False
+    # a coupled 1D2D file (a 1D topology, a 2D mesh and link1d2d contacts) is claimed too,
+    # read as a Mesh1d2d (issue #133); a plain 2D file with no contacts is still declined
+    assert driver.can_open(str(_UGRID_1D2D)) is True
     # a 3Di result .nc has no mesh_topology at all, so it is declined
     assert driver.can_open(str(_THREEDI)) is False
     # non-NetCDF junk and a directory are declined without raising

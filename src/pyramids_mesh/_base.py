@@ -25,6 +25,7 @@ from pyramids.netcdf.ugrid import (
     MESH_DRIVER_API_VERSION,
     Connectivity,
     Mesh1d,
+    Mesh1d2d,
     Mesh2d,
     MeshDataset,
     MeshTopologyInfo,
@@ -192,6 +193,42 @@ class NetworkBranches:
     edge_length: np.ndarray | None = None
 
 
+@dataclass(frozen=True)
+class CoupledSurface:
+    """The 2D surface and 1D-2D contacts of a combined 1D2D model (issue #133).
+
+    A coupled D-Flow FM model is a 1D channel network, a 2D surface mesh, and the
+    ``link1d2d`` contacts that tie 1D nodes to 2D faces. The 1D half rides on the
+    :class:`ParsedMesh` itself (its ``node_x``/``node_y``/``edges``); this carries the 2D
+    half and the contacts, so :meth:`BaseDriver._construct_mesh1d2d` can build a
+    :class:`~pyramids.netcdf.ugrid.Mesh1d2d`. The 2D mesh and the coupling are pyramids-core's
+    data model (ADR-0005); these are only the parsed arrays.
+
+    Attributes:
+        node_x: 2D node x-coordinates, shape ``(n_2d_node,)``.
+        node_y: 2D node y-coordinates, shape ``(n_2d_node,)``.
+        faces: 2D face-node connectivity, ``(n_face, max_nodes)``, fill-padded, using the
+            file's own ``start_index``.
+        contact_1d_node: Per-contact 1D node index, shape ``(n_contact,)``, into the 1D
+            mesh's nodes.
+        contact_2d_face: Per-contact 2D face index, shape ``(n_contact,)``, into the 2D
+            mesh's faces, aligned with ``contact_1d_node``.
+        fill_value: The pad value the file used for short 2D face rows.
+        start_index: The base of ``faces``, subtracted to make it 0-based.
+        contact_ids: Optional per-contact identifiers, shape ``(n_contact,)``; ``None``
+            when the file declares none.
+    """
+
+    node_x: np.ndarray
+    node_y: np.ndarray
+    faces: np.ndarray
+    contact_1d_node: np.ndarray
+    contact_2d_face: np.ndarray
+    fill_value: int = -1
+    start_index: int = 0
+    contact_ids: np.ndarray | None = None
+
+
 @dataclass
 class ParsedMesh:
     """A mesh as a driver's ``_parse`` produced it, before validation and construction.
@@ -244,6 +281,10 @@ class ParsedMesh:
             otherwise. Selected by ``mesh_name`` into a
             :class:`~pyramids.netcdf.ugrid.Network` (issue #135), separately from the
             ``mesh1d`` discretisation this same parse also describes.
+        coupled: The 2D surface and 1D-2D contacts of a combined 1D2D model, when the file
+            is one; ``None`` otherwise. When set, the parse's own ``node_x``/``edges`` are
+            the 1D half and this is the 2D half, built together into a
+            :class:`~pyramids.netcdf.ugrid.Mesh1d2d` (issue #133).
     """
 
     node_x: np.ndarray
@@ -252,6 +293,7 @@ class ParsedMesh:
     edges: np.ndarray | None = None
     network_edges: np.ndarray | None = None
     network_branches: NetworkBranches | None = None
+    coupled: CoupledSurface | None = None
     fill_value: int = -1
     start_index: int = 0
     original_start_index: int | None = None
@@ -410,7 +452,7 @@ class BaseDriver:
 
     def read(
         self, path: str, *, mesh_name: str | None = None, lazy: bool = True
-    ) -> MeshDataset | Mesh1d | Network:
+    ) -> MeshDataset | Mesh1d | Network | Mesh1d2d:
         """Read the file into a fully-built pyramids object.
 
         Template method: ``_parse`` turns the file into a :class:`ParsedMesh`,
@@ -595,7 +637,7 @@ class BaseDriver:
 
     def _construct(
         self, parsed: ParsedMesh, *, path: str, mesh_name: str | None
-    ) -> MeshDataset | Mesh1d | Network:
+    ) -> MeshDataset | Mesh1d | Network | Mesh1d2d:
         """Build pyramids objects from a validated :class:`ParsedMesh`.
 
         Args:
@@ -615,6 +657,12 @@ class BaseDriver:
         # layer so a driver that offers network1d as a bare Mesh1d (SMS) is unaffected.
         if mesh_name == self.network_mesh_name and parsed.network_branches is not None:
             return self._construct_network_layer(parsed)
+        # A combined 1D2D file is one coupled object -- a 1D network, a 2D surface and the
+        # contacts between them -- so it comes back whole as a Mesh1d2d (issue #133),
+        # reached through Mesh1d2d.read_file. Its halves are then mesh1d2d.mesh1d /
+        # .mesh2d. Gated on a parsed 2D half so a pure-1D file is unaffected.
+        if parsed.coupled is not None:
+            return self._construct_mesh1d2d(parsed, node_x, node_y)
         if self._wants_network(parsed, mesh_name, path):
             # A purely 1D parse that carries data (a per-node branch index and offset, or
             # results over time) rides home on a MeshDataset wrapping the Mesh1d; a purely
@@ -721,6 +769,53 @@ class BaseDriver:
             original_start_index=_recorded_start_index(parsed),
         )
         return Mesh1d(node_x, node_y, edge_node_connectivity=edge_conn, crs=parsed.crs)
+
+    def _construct_mesh1d2d(
+        self, parsed: ParsedMesh, node_x: np.ndarray, node_y: np.ndarray
+    ) -> Mesh1d2d:
+        """Build a coupled :class:`~pyramids.netcdf.ugrid.Mesh1d2d` (issue #133).
+
+        The 1D half is built from the parse's own 1D topology (via :meth:`_build_mesh1d`);
+        the 2D half and the 1D-2D contacts come from :attr:`ParsedMesh.coupled`. The 2D
+        faces are re-based to 0 with the file's recorded base kept on the
+        :class:`~pyramids.netcdf.ugrid.Connectivity` for a writer, mirroring the 1D edge
+        handling. The two meshes and their coupling are pyramids-core's data model
+        (ADR-0005); this only assembles the parsed arrays into the containers.
+
+        Args:
+            parsed: The validated mesh whose :attr:`~ParsedMesh.coupled` is set; its own
+                1D topology is the channel network.
+            node_x: The 1D node x-coordinates as float64.
+            node_y: The 1D node y-coordinates as float64.
+
+        Returns:
+            Mesh1d2d: The coupled model -- the 1D ``mesh1d``, the 2D ``mesh2d``, and the
+                per-contact 1D-node / 2D-face indices, all sharing the parse's CRS.
+        """
+        coupled = parsed.coupled
+        mesh1d = self._build_mesh1d(parsed, node_x, node_y)
+        faces = np.asarray(coupled.faces)
+        rebased = np.where(faces == coupled.fill_value, -1, faces - coupled.start_index)
+        face_conn = Connectivity(
+            data=rebased,
+            fill_value=-1,
+            cf_role="face_node_connectivity",
+            original_start_index=coupled.start_index,
+        )
+        mesh2d = Mesh2d(
+            node_x=np.asarray(coupled.node_x, dtype=np.float64),
+            node_y=np.asarray(coupled.node_y, dtype=np.float64),
+            face_node_connectivity=face_conn,
+            crs=parsed.crs,
+        )
+        return Mesh1d2d(
+            mesh1d=mesh1d,
+            mesh2d=mesh2d,
+            contact_1d_node=np.asarray(coupled.contact_1d_node),
+            contact_2d_face=np.asarray(coupled.contact_2d_face),
+            contact_ids=coupled.contact_ids,
+            crs=parsed.crs,
+        )
 
     def _construct_network_layer(self, parsed: ParsedMesh) -> Network:
         """Build the 1D branch network from the parsed branch layer (issue #135).

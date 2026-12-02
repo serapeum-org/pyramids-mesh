@@ -45,6 +45,7 @@ from pyramids.netcdf.ugrid import MESH_DRIVER_API_VERSION, place_nodes_on_networ
 
 from pyramids_mesh._base import (
     BaseDriver,
+    CoupledSurface,
     NetworkBranches,
     ParsedMesh,
     ParsedVariable,
@@ -55,6 +56,7 @@ from pyramids_mesh.drivers.river_flood.threedi import (
 
 # The cf_role tokens that identify the pieces of a UGRID topology.
 _MESH_TOPOLOGY = "mesh_topology"
+_MESH_TOPOLOGY_CONTACT = "mesh_topology_contact"
 _FACE_NODE = "face_node_connectivity"
 
 # The standard_name a UGRID node-coordinate carries, used to tell the x and y
@@ -214,18 +216,21 @@ class DeltaresNetworkDriver(BaseDriver):
     def _sniff(self, path: str) -> bool:
         """Report whether the file is a Deltares 1D network, by its cf_role topologies.
 
-        Claims a file carrying a one-dimensional ``mesh_topology`` but no 2D
-        ``face_node_connectivity``: the 1D topology is what distinguishes it from a plain
-        2D UGRID file, and the absence of 2D faces keeps it from stealing one (or a
-        combined 1D2D file, left to the UGRID reader). A 3Di or TUFLOW FV ``.nc`` has no
-        ``mesh_topology`` variable at all and so is declined. Opening a non-NetCDF file
-        raises inside GDAL and is reported as "not Deltares 1D" rather than propagated.
+        Claims a file carrying a one-dimensional ``mesh_topology`` in two cases: a pure-1D
+        file (a 1D topology and no 2D ``face_node_connectivity``), and a coupled **1D2D**
+        file (a 1D topology, a 2D mesh, and a ``mesh_topology_contact`` linking them -- read
+        as a ``Mesh1d2d``, issue #133). A plain 2D UGRID file (2D faces, no 1D topology) is
+        still declined to the built-in reader, as is a 2D file with no contacts. A 3Di or
+        TUFLOW FV ``.nc`` has no ``mesh_topology`` variable at all and so is declined.
+        Opening a non-NetCDF file raises inside GDAL and is reported as "not Deltares 1D"
+        rather than propagated.
 
         Args:
             path: The file to inspect.
 
         Returns:
-            bool: ``True`` when a 1D topology is present and no 2D faces are.
+            bool: ``True`` for a pure-1D file, or a 1D topology coupled to a 2D mesh by
+                contacts; ``False`` for a plain 2D file or one with no 1D topology.
         """
         with gdal.ExceptionMgr(useExceptions=True):
             try:
@@ -233,7 +238,9 @@ class DeltaresNetworkDriver(BaseDriver):
             except RuntimeError:
                 return False
             try:
-                topologies = _topology_variables(dataset.GetRootGroup())
+                root = dataset.GetRootGroup()
+                topologies = _topology_variables(root)
+                has_contacts = _contact_topology(root) is not None
             finally:
                 dataset.Close()
         has_1d = any(_topology_dimension(attrs) == 1 for attrs in topologies.values())
@@ -241,7 +248,9 @@ class DeltaresNetworkDriver(BaseDriver):
             _topology_dimension(attrs) == 2 and _FACE_NODE in attrs
             for attrs in topologies.values()
         )
-        return has_1d and not has_2d_faces
+        # A 1D file is claimed; a 2D file is claimed only when contacts couple it to the
+        # 1D topology (a 1D2D model). A plain 2D file (2D faces, no contacts) is declined.
+        return has_1d and (not has_2d_faces or has_contacts)
 
     def _parse(self, path: str, *, lazy: bool) -> ParsedMesh:
         """Read a Deltares 1D file's ``mesh1d`` discretisation into a :class:`ParsedMesh`.
@@ -279,6 +288,47 @@ def _topology_variables(group) -> dict:
         if _as_str(attributes.get("cf_role")) == _MESH_TOPOLOGY:
             topologies[name] = attributes
     return topologies
+
+
+def _contact_topology(group) -> tuple[str, dict] | None:
+    """Return the ``mesh_topology_contact`` variable's name and attributes, or ``None``.
+
+    A coupled 1D2D model carries a ``link1d2d`` / ``contacts`` variable whose ``cf_role``
+    is ``mesh_topology_contact``; its data is the ``(n_contact, 2)`` index table linking
+    1D nodes to 2D faces, and its ``contact`` attribute orders the two columns. A file
+    with no such variable is not a coupled model.
+
+    Args:
+        group: The NetCDF root group.
+
+    Returns:
+        tuple[str, dict] | None: The contact variable's name and attribute mapping, or
+            ``None`` when the file declares no contact topology.
+    """
+    for name in group.GetMDArrayNames(_SHOW_ALL):
+        attributes = _attr_map(group.OpenMDArray(name))
+        if _as_str(attributes.get("cf_role")) == _MESH_TOPOLOGY_CONTACT:
+            return name, attributes
+    return None
+
+
+def _contact_mesh_order(spec) -> list:
+    """Return the mesh names a contact's ``contact`` attribute lists, in column order.
+
+    A ``mesh_topology_contact`` orders its two index columns by its ``contact`` attribute,
+    for example ``"mesh1d: node Mesh2d: face"`` -> ``["mesh1d", "Mesh2d"]``. The mesh names
+    are the tokens ending in a colon, in the order they appear.
+
+    Args:
+        spec: The ``contact`` attribute value, or ``None``.
+
+    Returns:
+        list: The mesh names in column order, or an empty list when the attribute is
+            absent.
+    """
+    if spec is None:
+        return []
+    return [token[:-1] for token in str(spec).split() if token.endswith(":")]
 
 
 def _topology_dimension(attributes: dict) -> int:
@@ -346,6 +396,7 @@ class _DeltaresReader:
                 variables.update(self._result_variables(group, topo_name))
                 crs = self._crs(group)
                 network_branches = self._network_layer(group, topo)
+                coupled = self._coupled_surface(group, topo_name)
                 source = _string_attr(group, "source") or "Deltares 1D network"
             except FileFormatNotSupportedError:
                 raise
@@ -369,6 +420,7 @@ class _DeltaresReader:
             topology_dimension=1,
             mesh_name=topo_name,
             network_branches=network_branches,
+            coupled=coupled,
         )
 
     def _discretisation(self, group) -> tuple[str, dict]:
@@ -627,6 +679,135 @@ class _DeltaresReader:
             if values is not None and len(values) == branch_count:
                 return np.array([str(value).strip() for value in values])
         return np.array([str(index) for index in range(branch_count)])
+
+    def _coupled_surface(self, group, topo_name: str) -> CoupledSurface | None:
+        """Read the 2D surface and 1D-2D contacts of a coupled model, or ``None`` (#133).
+
+        A coupled 1D2D file carries a 2D ``mesh_topology`` and a
+        ``mesh_topology_contact`` linking 1D nodes to 2D faces. Both are read -- the 2D
+        node geometry and face-node connectivity, and the contact index table -- and
+        returned on a :class:`~pyramids_mesh._base.CoupledSurface` so
+        :meth:`~pyramids_mesh._base.BaseDriver._construct_mesh1d2d` can build the
+        :class:`~pyramids.netcdf.ugrid.Mesh1d2d`. A pure-1D file (no contact topology or
+        no 2D mesh) returns ``None`` and reads as a 1D network as before.
+
+        Args:
+            group: The NetCDF root group.
+            topo_name: The 1D discretisation topology's name, used to decide which contact
+                column indexes the 1D mesh.
+
+        Returns:
+            CoupledSurface | None: The 2D half and contacts, or ``None`` for a pure-1D
+                file.
+        """
+        contact = _contact_topology(group)
+        if contact is None:
+            return None
+        surface = self._two_d_mesh(group)
+        if surface is None:
+            return None
+        node_x, node_y, faces, fill_value, start_index = surface
+        contact_1d_node, contact_2d_face, contact_ids = self._contacts(
+            group, contact, topo_name
+        )
+        return CoupledSurface(
+            node_x=node_x,
+            node_y=node_y,
+            faces=faces,
+            contact_1d_node=contact_1d_node,
+            contact_2d_face=contact_2d_face,
+            fill_value=fill_value,
+            start_index=start_index,
+            contact_ids=contact_ids,
+        )
+
+    def _two_d_mesh(self, group):
+        """Return the 2D mesh's node x/y, face connectivity, fill value and start index.
+
+        Picks the 2D ``mesh_topology`` carrying a ``face_node_connectivity``. Its node x
+        and y are taken by their ``projection_x``/``projection_y`` standard name, falling
+        back to the first two ``node_coordinates`` entries in declared order.
+
+        Args:
+            group: The NetCDF root group.
+
+        Returns:
+            tuple | None: ``(node_x, node_y, faces, fill_value, start_index)``, or ``None``
+                when no 2D face topology is present.
+        """
+        for attrs in _topology_variables(group).values():
+            if _topology_dimension(attrs) != 2 or _FACE_NODE not in attrs:
+                continue
+            coordinate_names = _split(attrs.get("node_coordinates"))
+            node_x, node_y = _xy_by_standard_name(group, coordinate_names)
+            if (node_x is None or node_y is None) and len(coordinate_names) >= 2:
+                node_x = np.asarray(
+                    group.OpenMDArray(coordinate_names[0]).ReadAsArray(), np.float64
+                )
+                node_y = np.asarray(
+                    group.OpenMDArray(coordinate_names[1]).ReadAsArray(), np.float64
+                )
+            face_array = group.OpenMDArray(_as_str(attrs.get(_FACE_NODE)))
+            faces = np.asarray(face_array.ReadAsArray())
+            fill = _fill_value(face_array)
+            fill_value = -1 if fill is None else int(fill)
+            return node_x, node_y, faces, fill_value, self._start_index(face_array)
+        return None
+
+    def _contacts(self, group, contact: tuple[str, dict], topo_name: str):
+        """Return the per-contact 1D-node and 2D-face indices and optional ids (#133).
+
+        The contact variable's ``(n_contact, 2)`` index table has one column per mesh; its
+        ``contact`` attribute (for example ``"mesh1d: node Mesh2d: face"``) names the two
+        meshes in column order. The column naming the 1D discretisation (``topo_name``)
+        becomes the 1D-node index and the other the 2D-face index, so the two are never
+        swapped; when the attribute names neither, the UGRID convention of 1D-first is
+        used.
+
+        Args:
+            group: The NetCDF root group.
+            contact: The contact variable's name and attribute mapping.
+            topo_name: The 1D discretisation topology's name.
+
+        Returns:
+            tuple[np.ndarray, np.ndarray, np.ndarray | None]: The 1D-node indices, the
+                2D-face indices, and per-contact ids (or ``None`` when none are declared).
+        """
+        name, attributes = contact
+        data = np.asarray(group.OpenMDArray(name).ReadAsArray())
+        meshes = _contact_mesh_order(_as_str(attributes.get("contact")))
+        one_d_column = meshes.index(topo_name) if topo_name in meshes else 0
+        contact_1d_node = np.asarray(data[:, one_d_column])
+        contact_2d_face = np.asarray(data[:, 1 - one_d_column])
+        contact_ids = self._contact_ids(group, attributes, data.shape[0])
+        return contact_1d_node, contact_2d_face, contact_ids
+
+    def _contact_ids(self, group, attributes: dict, count: int) -> np.ndarray | None:
+        """Return per-contact identifiers, or ``None`` when absent or unreadable.
+
+        The contact topology's ``contact_id`` attribute names a string array of one id per
+        contact. It is carried only when present, readable and one-per-contact; anything
+        else yields ``None`` (the positional index is then used in exports). Ids are
+        labels, so a missing or odd array never fails the read.
+
+        Args:
+            group: The NetCDF root group.
+            attributes: The contact variable's attribute mapping.
+            count: The number of contacts the index table holds.
+
+        Returns:
+            np.ndarray | None: One id per contact, or ``None``.
+        """
+        id_name = _as_str(attributes.get("contact_id"))
+        if id_name is None:
+            return None
+        try:
+            values = group.OpenMDArray(id_name).Read()
+        except RuntimeError:
+            return None
+        if values is None or len(values) != count:
+            return None
+        return np.array([str(value).strip() for value in values])
 
     def _edges(self, group, topo: dict) -> tuple[np.ndarray, int]:
         """Return the discretisation's edge-node connectivity and its start index.
