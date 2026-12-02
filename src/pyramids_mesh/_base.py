@@ -472,7 +472,9 @@ class BaseDriver:
                 honour it.
 
         Returns:
-            MeshDataset | Mesh1d: The built mesh, or a network for a 1D topology.
+            MeshDataset | Mesh1d | Network | Mesh1d2d: The built object -- a dataset or a
+                bare 1D mesh for a single topology, a ``Network`` for the ``network1d``
+                branch layer, or a ``Mesh1d2d`` for a coupled 1D2D file.
 
         Raises:
             ValueError: If ``mesh_name`` is not one of the topologies ``mesh_names``
@@ -646,7 +648,9 @@ class BaseDriver:
             mesh_name: The topology name to build under; defaults to the parsed name.
 
         Returns:
-            MeshDataset | Mesh1d: A network for a 1D topology, else a dataset.
+            MeshDataset | Mesh1d | Network | Mesh1d2d: A ``Network`` for the ``network1d``
+                branch layer, a ``Mesh1d2d`` for a coupled 1D2D file, a bare ``Mesh1d`` or
+                a ``MeshDataset`` for a 1D topology, else a ``MeshDataset`` surface.
         """
         node_x = np.asarray(parsed.node_x, dtype=np.float64)
         node_y = np.asarray(parsed.node_y, dtype=np.float64)
