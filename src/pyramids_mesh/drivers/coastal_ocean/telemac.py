@@ -149,7 +149,9 @@ def _peek_header(path: str, endian: str) -> tuple[np.ndarray, int, int, int]:
     return iparam, int(dims[2]), int(dims[0]), int(dims[1])
 
 
-def _layering(iparam: np.ndarray, ndp: int, nelem: int, npoin: int) -> tuple[int, int, int] | None:
+def _layering(
+    iparam: np.ndarray, ndp: int, nelem: int, npoin: int
+) -> tuple[int, int, int] | None:
     """Resolve a file's layering, or ``None`` when its geometry cannot be read.
 
     The single rule both the sniff and the read apply, so they cannot drift about which
@@ -794,7 +796,9 @@ class SelafinDriver(BaseDriver):
         ]
 
     @staticmethod
-    def _extrude_prisms(ikle: list[list[int]], planes: int, n_surface: int) -> list[list[int]]:
+    def _extrude_prisms(
+        ikle: list[list[int]], planes: int, n_surface: int
+    ) -> list[list[int]]:
         """Stack a surface triangulation into the prism connectivity Selafin stores.
 
         The inverse of the read's derivation: prism layer ``L`` is the surface

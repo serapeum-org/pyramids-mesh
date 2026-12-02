@@ -540,9 +540,7 @@ class TestLayered3dRead:
         """
         variable = self._read(sample).get("boundary_node_number")
 
-        assert variable.shape == (5, 1452), (
-            f"expected (5, 1452), got {variable.shape}"
-        )
+        assert variable.shape == (5, 1452), f"expected (5, 1452), got {variable.shape}"
         values = np.asarray(variable.data)
         assert int((values != 0).sum()) == 1410, (
             f"expected 1410 non-zero boundary numbers, got {int((values != 0).sum())}"
@@ -614,8 +612,7 @@ class TestLayered3dWrite:
         back = MeshDataset.read_file(str(out), driver="selafin")
 
         assert (back.n_node, back.n_face, back.n_layer) == (1452, 2620, 5), (
-            f"expected (1452, 2620, 5), got "
-            f"{(back.n_node, back.n_face, back.n_layer)}"
+            f"expected (1452, 2620, 5), got {(back.n_node, back.n_face, back.n_layer)}"
         )
         for name in source.variable_names:
             np.testing.assert_allclose(
