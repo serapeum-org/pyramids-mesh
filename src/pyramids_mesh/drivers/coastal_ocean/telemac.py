@@ -168,6 +168,35 @@ def _layering(
         tuple[int, int, int] | None: ``(nplan, surface_npoin, surface_nelem)`` -- with
             ``nplan == 0`` for a 2D file -- or ``None`` when the width is not one this
             driver reads, or the 3D counts do not divide by the plane count.
+
+    Examples:
+        - A surface mesh is 2D whatever the header's plane count says, so the counts
+          pass straight through and there is no layer axis:
+
+            >>> import numpy as np
+            >>> from pyramids_mesh.drivers.coastal_ocean.telemac import _layering
+            >>> _layering(np.zeros(10, dtype=int), 3, 1030, 648)
+            (0, 648, 1030)
+
+        - 6-node prisms over 5 planes divide into the surface mesh -- 7260 nodes over
+          5 planes is 1452 per plane, and 10480 prisms over 4 layers is 2620 triangles:
+
+            >>> import numpy as np
+            >>> from pyramids_mesh.drivers.coastal_ocean.telemac import _layering
+            >>> iparam = np.zeros(10, dtype=int)
+            >>> iparam[6] = 5
+            >>> _layering(iparam, 6, 10480, 7260)
+            (5, 1452, 2620)
+
+        - Prisms whose counts do not divide by the plane count have no stacked layout,
+          so there is nothing to read:
+
+            >>> import numpy as np
+            >>> from pyramids_mesh.drivers.coastal_ocean.telemac import _layering
+            >>> seven = np.zeros(10, dtype=int)
+            >>> seven[6] = 7
+            >>> _layering(seven, 6, 10480, 7260) is None
+            True
     """
     if ndp in _SURFACE_ELEMENT_WIDTHS:
         return 0, npoin, nelem
@@ -1181,6 +1210,10 @@ def write_selafin(
         date: ``[year, month, day, hour, minute, second]`` for the date record. Written
             only when the effective ``IPARAM[9]`` is 1, and required when an explicit
             ``iparam`` sets that flag -- the two may not disagree.
+        planes: The plane count for a layered 3D file, 0 for a 2D one. Written to
+            ``IPARAM[6]``, which is what tells a reader how to split the node axis into
+            planes. The caller supplies connectivity that is already prisms; this only
+            declares the count.
         origin: The ``(x, y)`` origin to declare in ``IPARAM[2]``/``IPARAM[3]``. The node
             coordinates passed here are the offsets from it, already relative, so this
             function neither adds nor subtracts it. Keeping a large constant in the origin
@@ -1468,10 +1501,14 @@ class _SelafinReader:
         Returns:
             tuple: ``(node_x, node_y, faces)`` -- coordinates with the IPARAM origin
                 applied, and the 1-based connectivity reshaped to ``(NELEM, NDP)``.
+                For a layered 3D file these are the *surface* mesh: the first plane's
+                coordinates and the bottom prism layer's lower triangle, so
+                ``(surface_nelem, 3)``.
 
         Raises:
-            FileFormatNotSupportedError: If the file declares a parallel sub-domain, if it
-                is a layered 3D mesh, or if a header record is missing.
+            FileFormatNotSupportedError: If the file declares a parallel sub-domain,
+                if a prism file's counts do not divide by its plane count, or if a
+                header record is missing.
         """
         with open(self.path, "rb") as handle:
             title_bytes = self._read_raw(handle)
@@ -1557,24 +1594,31 @@ class _SelafinReader:
             )
 
     def _guard_3d(self) -> None:
-        """Refuse a layered 3D file rather than return a malformed pseudo-2D mesh.
+        """Resolve the file's layering, or refuse a prism file that cannot be read.
 
         Keyed on ``NDP``, the element width, which says what the elements in *this* file
         are: 3-node triangles or 4-node quadrilaterals are a 2D surface mesh, and 6-node
         prisms are a layered 3D mesh whose ``NPOIN`` is the full 3D node count. Reading a
-        prism file as flat 2D yields every plane's nodes under 6-node "faces" -- plausible
-        and wrong -- so it is refused. A full 3D read needs the layered mesh model pyramids
-        does not have yet (design section 21.1), and extracting one plane out of a layered
-        mesh is a mesh operation, which belongs upstream rather than in a format driver
-        (ADR-0005).
+        prism file as flat 2D would yield every plane's nodes under 6-node "faces" --
+        plausible and wrong -- so instead the planes are resolved into a layer axis and
+        the surface mesh is divided out of the 3D counts (issue #153). Extracting one
+        plane out of the result is still a mesh operation and belongs upstream rather
+        than in a format driver (ADR-0005).
 
-        The plane count ``IPARAM[6]`` is deliberately *not* the test, only part of the
-        message. A file holding a single layer extracted from a 3D run inherits its
-        parent's plane count while its elements are plain triangles: keying on the count
-        refused a mesh that reads perfectly well.
+        Sets ``nplan``, ``surface_npoin`` and ``surface_nelem`` on the reader: zero
+        planes and the file's own counts for a 2D mesh, the plane count and the
+        per-plane quotients for a 3D one. Only a prism file whose counts do not divide
+        by its plane count is refused, because no stacked layout could hold.
+
+        The plane count ``IPARAM[6]`` is deliberately *not* the test for whether a file
+        is 3D, only for how many planes a prism file has. A file holding a single layer
+        extracted from a 3D run inherits its parent's plane count while its elements are
+        plain triangles: keying on the count would read a 2D mesh as layered.
 
         Raises:
-            FileFormatNotSupportedError: If ``NDP`` is not a 2D surface element width.
+            FileFormatNotSupportedError: If ``NDP`` is 6 but ``NPOIN`` and ``NELEM`` do
+                not divide by the plane count, or if ``NDP`` is a width this driver does
+                not read at all.
         """
         # One rule, shared with the sniff: a 2D width gives `nplan == 0`, prisms give the
         # plane count and the surface quotients. The planes are stacked -- node `i` of
@@ -1651,9 +1695,16 @@ class _SelafinReader:
         It is always eager: one int per node is already in hand from the header, so there
         is nothing to defer.
 
+        On a layered 3D file it is published layered too, shaped
+        ``(nplan, surface_npoin)``, because such a file numbers its boundary nodes
+        across the whole 3D node set rather than per plane -- the planes are not
+        copies of each other, so slicing it to the surface would discard most of the
+        ordering.
+
         Returns:
             ParsedVariable | None: the node-located boundary numbering, when the file
-                declares one.
+                declares one -- shaped ``(npoin,)`` in 2D and
+                ``(nplan, surface_npoin)`` for a layered 3D file.
         """
         if self.ipobo is None or not np.count_nonzero(self.ipobo):
             return None
@@ -1720,7 +1771,12 @@ class _SelafinReader:
         per_step: int,
         times: np.ndarray,
     ) -> ParsedVariable:
-        """Build one node-located variable, lazy or eager per the read mode."""
+        """Build one node-located variable, lazy or eager per the read mode.
+
+        On a layered 3D file the variable declares the layer axis -- shape
+        ``(n_time, nplan, surface_npoin)`` with the plane index as its ``layer_values``
+        -- and the loader does the split, so the extra axis costs no extra read.
+        """
         _label, unit = self._split_name(self.names[index])
         record_indices = [
             self.header_records + step * per_step + 1 + index for step in range(n_time)

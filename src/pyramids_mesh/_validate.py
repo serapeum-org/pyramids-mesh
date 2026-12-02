@@ -626,7 +626,7 @@ def _signed_area_2(xs: np.ndarray, ys: np.ndarray) -> float:
 
 
 def check_shapes(parsed: ParsedMesh) -> None:
-    """Check every variable's declared shape against its element and time counts.
+    """Check every variable's declared shape against its element, time and layer counts.
 
     Reads ``shape`` only -- never ``values`` or ``loader`` -- so a lazy variable is
     validated without forcing a read. It also checks everything else that would
@@ -644,9 +644,10 @@ def check_shapes(parsed: ParsedMesh) -> None:
     Raises:
         ValueError: If a per-node or per-face array length disagrees with the topology,
             a variable carries both or neither of ``values``/``loader``, its location is
-            unknown, its shape does not equal ``(element_count,)`` (static) or
-            ``(len(time_values), element_count)`` (temporal), or its active mask does
-            not have that same shape.
+            unknown, its shape does not equal the axes its coordinates imply --
+            ``(time?, layer?, element_count)``, each leading axis present only when the
+            variable declares ``time_values``/``layer_values`` -- or its active mask
+            does not have that same shape.
 
     Examples:
         - A sound mesh passes silently; the check returns nothing and reads no values,
