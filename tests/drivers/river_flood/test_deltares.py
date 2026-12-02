@@ -23,7 +23,12 @@ import numpy as np
 import pytest
 from osgeo import gdal
 from pyramids.base._errors import FileFormatNotSupportedError
-from pyramids.netcdf.ugrid import Mesh1d, MeshDataset, UnsupportedMeshFormatError
+from pyramids.netcdf.ugrid import (
+    Mesh1d,
+    MeshDataset,
+    Network,
+    UnsupportedMeshFormatError,
+)
 
 from pyramids_mesh.drivers.river_flood.delft3d import (
     DeltaresNetworkDriver,
@@ -184,6 +189,37 @@ def test_both_sample_topologies_read_to_a_mesh1d_dataset():
 def test_crs_comes_from_the_declared_epsg():
     """The dataset carries the file's EPSG code (Amersfoort / RD New, 28992)."""
     assert _read(_KORTE).epsg == 28992
+
+
+def test_network_layer_is_reachable_as_a_network():
+    """#135: the ``network1d`` branch layer reads as a pyramids-core ``Network``.
+
+    The discretisation still reads as a mesh1d dataset; selecting the ``network1d``
+    topology returns the branch layer -- the polyline geometry, branch ids and declared
+    per-branch lengths -- as a ``Network`` through ``Network.read_file``. The korte sample
+    has 91 branches, each a two-vertex straight line (182 vertices total).
+    """
+    net = Network.read_file(str(_KORTE), driver="delft3d-1d", mesh_name="network1d")
+    assert isinstance(net, Network)
+    assert net.n_branch == 91
+    assert net.n_vertex == 182
+    assert net.branch_ids[0] == "Lei1"
+    assert net.edge_length is not None
+    assert net.edge_length.shape == (91,)
+    assert net.crs is not None
+    assert net.crs.to_epsg() == 28992
+
+
+def test_network1d_is_offered_and_the_discretisation_still_reads():
+    """The driver offers ``network1d`` beside the discretisation, which is unchanged.
+
+    Naming ``network1d`` selects the branch layer; the default read (no ``mesh_name``)
+    still returns the mesh1d discretisation as a ``MeshDataset`` (issue #134), so the
+    branch-layer addition does not disturb the discretisation path.
+    """
+    driver = DeltaresNetworkDriver()
+    assert "network1d" in driver.mesh_names(str(_KORTE))
+    assert isinstance(_read(_KORTE), MeshDataset)
 
 
 def test_one_based_edges_are_rebased_and_the_base_recorded():

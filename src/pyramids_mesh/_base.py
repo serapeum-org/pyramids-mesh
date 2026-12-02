@@ -29,6 +29,7 @@ from pyramids.netcdf.ugrid import (
     MeshDataset,
     MeshTopologyInfo,
     MeshVariable,
+    Network,
 )
 
 from pyramids_mesh._validate import validate_and_normalise
@@ -163,6 +164,34 @@ class ParsedVariable:
     attributes: dict[str, Any] = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class NetworkBranches:
+    """A 1D branch network's raw layer, as a driver parsed it (issue #135).
+
+    The branch (``network1d``) layer of a Deltares 1D model: the branches as polylines,
+    their identifiers, and an optional per-branch declared length. A driver reads these
+    raw arrays and this carries them to :meth:`BaseDriver._construct_network_layer`, which
+    builds a :class:`~pyramids.netcdf.ugrid.Network`. The coordinate derivation and the
+    network data model are pyramids-core's (ADR-0005); this is only the parsed arrays.
+
+    Attributes:
+        branch_ids: Branch identifiers in branch order, shape ``(n_branch,)``.
+        geom_x: Flat branch-vertex x-coordinates, the branches concatenated in order,
+            shape ``(n_vertex,)``.
+        geom_y: Flat branch-vertex y-coordinates, shape ``(n_vertex,)``.
+        vertices_per_branch: Vertex count of each branch, shape ``(n_branch,)``, summing
+            to ``n_vertex``.
+        edge_length: Optional per-branch declared length, shape ``(n_branch,)``, or
+            ``None`` when the file declares none.
+    """
+
+    branch_ids: np.ndarray
+    geom_x: np.ndarray
+    geom_y: np.ndarray
+    vertices_per_branch: np.ndarray
+    edge_length: np.ndarray | None = None
+
+
 @dataclass
 class ParsedMesh:
     """A mesh as a driver's ``_parse`` produced it, before validation and construction.
@@ -210,6 +239,11 @@ class ParsedMesh:
         global_attributes: File-level attributes to carry onto the dataset.
         topology_dimension: ``2`` for a mesh, ``1`` for a network.
         mesh_name: The topology name to build under.
+        network_branches: The 1D branch (``network1d``) layer, when the file carries one
+            and the driver offers it under :attr:`BaseDriver.network_mesh_name`; ``None``
+            otherwise. Selected by ``mesh_name`` into a
+            :class:`~pyramids.netcdf.ugrid.Network` (issue #135), separately from the
+            ``mesh1d`` discretisation this same parse also describes.
     """
 
     node_x: np.ndarray
@@ -217,6 +251,7 @@ class ParsedMesh:
     faces: np.ndarray | None = None
     edges: np.ndarray | None = None
     network_edges: np.ndarray | None = None
+    network_branches: NetworkBranches | None = None
     fill_value: int = -1
     start_index: int = 0
     original_start_index: int | None = None
@@ -375,7 +410,7 @@ class BaseDriver:
 
     def read(
         self, path: str, *, mesh_name: str | None = None, lazy: bool = True
-    ) -> MeshDataset | Mesh1d:
+    ) -> MeshDataset | Mesh1d | Network:
         """Read the file into a fully-built pyramids object.
 
         Template method: ``_parse`` turns the file into a :class:`ParsedMesh`,
@@ -560,7 +595,7 @@ class BaseDriver:
 
     def _construct(
         self, parsed: ParsedMesh, *, path: str, mesh_name: str | None
-    ) -> MeshDataset | Mesh1d:
+    ) -> MeshDataset | Mesh1d | Network:
         """Build pyramids objects from a validated :class:`ParsedMesh`.
 
         Args:
@@ -574,6 +609,12 @@ class BaseDriver:
         node_x = np.asarray(parsed.node_x, dtype=np.float64)
         node_y = np.asarray(parsed.node_y, dtype=np.float64)
         name = mesh_name or parsed.mesh_name
+        # The 1D branch (network1d) layer is a separate object from the mesh1d
+        # discretisation this same parse describes: naming it returns the branches as a
+        # Network (issue #135), not the computational Mesh1d. Gated on a parsed branch
+        # layer so a driver that offers network1d as a bare Mesh1d (SMS) is unaffected.
+        if mesh_name == self.network_mesh_name and parsed.network_branches is not None:
+            return self._construct_network_layer(parsed)
         if self._wants_network(parsed, mesh_name, path):
             # A purely 1D parse that carries data (a per-node branch index and offset, or
             # results over time) rides home on a MeshDataset wrapping the Mesh1d; a purely
@@ -680,6 +721,34 @@ class BaseDriver:
             original_start_index=_recorded_start_index(parsed),
         )
         return Mesh1d(node_x, node_y, edge_node_connectivity=edge_conn, crs=parsed.crs)
+
+    def _construct_network_layer(self, parsed: ParsedMesh) -> Network:
+        """Build the 1D branch network from the parsed branch layer (issue #135).
+
+        The ``network1d`` layer -- the branches as polylines, their identifiers and an
+        optional per-branch declared length -- becomes a
+        :class:`~pyramids.netcdf.ugrid.Network`. The driver only parsed the raw arrays
+        onto :attr:`ParsedMesh.network_branches`; the branch data model and every
+        geometry operation on it are pyramids-core's (ADR-0005), so this hands the arrays
+        straight to the ``Network`` constructor and nothing else. The CRS comes from the
+        same parse that fed the discretisation, so the two topologies agree on projection.
+
+        Args:
+            parsed: The validated mesh whose :attr:`~ParsedMesh.network_branches` is set.
+
+        Returns:
+            Network: The branch network -- ``n_branch`` branches over ``n_vertex`` flat
+                vertices, with branch ids, optional per-branch length, and the parse's CRS.
+        """
+        branches = parsed.network_branches
+        return Network(
+            branch_ids=branches.branch_ids,
+            geom_x=branches.geom_x,
+            geom_y=branches.geom_y,
+            vertices_per_branch=branches.vertices_per_branch,
+            edge_length=branches.edge_length,
+            crs=parsed.crs,
+        )
 
     def _construct_network(
         self, parsed: ParsedMesh, node_x: np.ndarray, node_y: np.ndarray

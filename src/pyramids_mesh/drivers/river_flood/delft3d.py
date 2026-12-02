@@ -43,7 +43,12 @@ from osgeo import gdal
 from pyramids.base._errors import FileFormatNotSupportedError
 from pyramids.netcdf.ugrid import MESH_DRIVER_API_VERSION, place_nodes_on_network
 
-from pyramids_mesh._base import BaseDriver, ParsedMesh, ParsedVariable
+from pyramids_mesh._base import (
+    BaseDriver,
+    NetworkBranches,
+    ParsedMesh,
+    ParsedVariable,
+)
 from pyramids_mesh.drivers.river_flood.threedi import (
     _ThreeDiLoader,  # reopen-per-read lazy loader
 )
@@ -181,7 +186,30 @@ class DeltaresNetworkDriver(BaseDriver):
     long_name = "Delft3D FM / D-HYDRO 1D network"
     suffixes = (".nc",)
     api_version = MESH_DRIVER_API_VERSION
-    capabilities = frozenset({"read_mesh", "read_data", "lazy_data"})
+    capabilities = frozenset({"read_mesh", "read_data", "lazy_data", "multi_mesh"})
+
+    @property
+    def _default_mesh_name(self) -> str:
+        """The discretisation topology, read when no ``mesh_name`` is given."""
+        return "mesh1d"
+
+    def mesh_names(self, path: str) -> list[str]:
+        """List the topologies a caller may select with ``mesh_name``.
+
+        A Deltares 1D file carries two 1D topologies: the ``mesh1d`` discretisation (the
+        computational nodes, read by default into a ``Mesh1d`` / ``MeshDataset``) and the
+        ``network1d`` branch layer (the branches as polylines, read into a
+        :class:`~pyramids.netcdf.ugrid.Network` through ``Network.read_file`` -- issue
+        #135). Both are offered so either is reachable through its own read entry point.
+
+        Args:
+            path: The file; the two topologies are a fixed property of the format.
+
+        Returns:
+            list[str]: ``["mesh1d", "network1d"]`` -- the discretisation and the branch
+                layer, the names ``read``'s ``mesh_name`` accepts.
+        """
+        return [self._default_mesh_name, self.network_mesh_name]
 
     def _sniff(self, path: str) -> bool:
         """Report whether the file is a Deltares 1D network, by its cf_role topologies.
@@ -317,6 +345,7 @@ class _DeltaresReader:
                 variables = self._node_attribute_variables(group, topo)
                 variables.update(self._result_variables(group, topo_name))
                 crs = self._crs(group)
+                network_branches = self._network_layer(group, topo)
                 source = _string_attr(group, "source") or "Deltares 1D network"
             except FileFormatNotSupportedError:
                 raise
@@ -339,6 +368,7 @@ class _DeltaresReader:
             global_attributes={"source": source},
             topology_dimension=1,
             mesh_name=topo_name,
+            network_branches=network_branches,
         )
 
     def _discretisation(self, group) -> tuple[str, dict]:
@@ -529,6 +559,74 @@ class _DeltaresReader:
                 f"{self.path!r} has branch+offset mesh1d geometry that could not be "
                 f"resolved to coordinates: {error}"
             ) from error
+
+    def _network_layer(self, group, topo: dict) -> NetworkBranches | None:
+        """Read the ``network1d`` branch layer, or ``None`` when the file has none.
+
+        The discretisation's ``coordinate_space`` names the branch network. Its branch
+        polylines, per-branch vertex count and declared length come from
+        :func:`_network_branch_geometry` -- the same raw arrays the node-coordinate
+        reconstruction reads -- and the branch identifiers from the network topology's
+        ``branch_id``. These are carried on a
+        :class:`~pyramids_mesh._base.NetworkBranches` so
+        :meth:`~pyramids_mesh._base.BaseDriver._construct_network_layer` can build a
+        :class:`~pyramids.netcdf.ugrid.Network` (issue #135); the branch data model itself
+        is pyramids-core's (ADR-0005). A read that raises inside GDAL for a dangling
+        reference is left to :meth:`build`, which translates it into a decline.
+
+        Args:
+            group: The NetCDF root group.
+            topo: The discretisation topology's attribute mapping.
+
+        Returns:
+            NetworkBranches | None: The parsed branch layer, or ``None`` when the file
+                declares no coordinate-space network or no usable branch geometry.
+        """
+        coordinate_space = _as_str(topo.get("coordinate_space"))
+        if coordinate_space is None:
+            return None
+        geometry = _network_branch_geometry(group, coordinate_space)
+        if geometry is None:
+            return None
+        geom_x, geom_y, vertices_per_branch, edge_length = geometry
+        branch_ids = self._branch_ids(
+            group, coordinate_space, vertices_per_branch.shape[0]
+        )
+        return NetworkBranches(
+            branch_ids=branch_ids,
+            geom_x=geom_x,
+            geom_y=geom_y,
+            vertices_per_branch=vertices_per_branch,
+            edge_length=edge_length,
+        )
+
+    def _branch_ids(self, group, network_name: str, branch_count: int) -> np.ndarray:
+        """Return the network's branch identifiers, or positional ids as a fallback.
+
+        The network topology's ``branch_id`` attribute names a string array of one
+        identifier per branch, defining branch order. When it is absent, unreadable, or
+        does not have one entry per branch, positional ids ``"0"`` .. ``"n-1"`` are
+        synthesised so a :class:`~pyramids.netcdf.ugrid.Network` can still be built -- the
+        identifiers are labels, not geometry.
+
+        Args:
+            group: The NetCDF root group.
+            network_name: The branch-network topology's name.
+            branch_count: The number of branches the geometry describes.
+
+        Returns:
+            np.ndarray: One identifier per branch, shape ``(branch_count,)``.
+        """
+        network = _topology_variables(group).get(network_name)
+        name = _as_str(network.get("branch_id")) if network else None
+        if name is not None:
+            try:
+                values = group.OpenMDArray(name).Read()
+            except RuntimeError:
+                values = None
+            if values is not None and len(values) == branch_count:
+                return np.array([str(value).strip() for value in values])
+        return np.array([str(index) for index in range(branch_count)])
 
     def _edges(self, group, topo: dict) -> tuple[np.ndarray, int]:
         """Return the discretisation's edge-node connectivity and its start index.
