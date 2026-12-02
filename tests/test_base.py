@@ -721,3 +721,114 @@ def test_build_variable_rejects_reserved_time_values_attribute():
     )
     with pytest.raises(ValueError, match="reserved"):
         BaseDriver()._build_data_variables({"depth": parsed}, "mesh2d")
+
+
+def test_layered_variable_names_a_layer_dimension():
+    """A variable carrying layer values is labelled ``(n_layer, <location>)``.
+
+    Test scenario:
+        A static 3-layer face variable of shape ``(3, 2)`` must be labelled
+        ``("n_layer", "n_face")``. Without the layer dimension the same shape reads as
+        ``("n_face",)`` -- one name for a two-axis array -- and pyramids then takes the
+        leading axis for time.
+    """
+    parsed = _unit_square(
+        variables={
+            "u": ParsedVariable(
+                location="face",
+                shape=(3, 2),
+                values=np.arange(6, dtype=float).reshape(3, 2),
+                layer_values=np.array([0.0, 1.0, 2.0]),
+            )
+        }
+    )
+
+    variable = _StubDriver(parsed).read("mesh.stub").get("u")
+
+    assert variable.dimensions == ("n_layer", "n_face"), (
+        f"expected ('n_layer', 'n_face'), got {variable.dimensions}"
+    )
+
+
+def test_layered_temporal_variable_names_time_then_layer():
+    """Time comes first, then the layer axis, then the element axis.
+
+    Test scenario:
+        ``(2, 3, 2)`` with both a time and a layer coordinate must be labelled
+        ``("time", "n_layer", "n_face")``, the order pyramids' ``_layer_axis`` expects:
+        element last, time wherever it is named, layer the remaining middle axis.
+    """
+    parsed = _unit_square(
+        variables={
+            "u": ParsedVariable(
+                location="face",
+                shape=(2, 3, 2),
+                values=np.zeros((2, 3, 2)),
+                time_values=np.array([0.0, 1.0]),
+                layer_values=np.array([0.0, 1.0, 2.0]),
+            )
+        }
+    )
+
+    variable = _StubDriver(parsed).read("mesh.stub").get("u")
+
+    assert variable.dimensions == ("time", "n_layer", "n_face"), (
+        f"expected ('time', 'n_layer', 'n_face'), got {variable.dimensions}"
+    )
+
+
+def test_a_layered_variable_is_selectable_by_layer():
+    """The layer axis a driver declares is the one pyramids indexes (issue #153).
+
+    Test scenario:
+        This is the end-to-end contract the layer plumbing exists for: after a driver
+        publishes ``layer_values``, ``n_layer`` counts the layers, ``layer_values``
+        returns the coordinate, and ``selection.isel_layer(1)`` yields that layer's row
+        rather than a time step.
+    """
+    values = np.arange(6, dtype=float).reshape(3, 2)
+    parsed = _unit_square(
+        variables={
+            "u": ParsedVariable(
+                location="face",
+                shape=(3, 2),
+                values=values,
+                layer_values=np.array([-0.5, -1.5, -2.5]),
+            )
+        }
+    )
+
+    dataset = _StubDriver(parsed).read("mesh.stub")
+
+    assert dataset.n_layer == 3, f"expected 3 layers, got {dataset.n_layer}"
+    assert dataset.layer_values == [-0.5, -1.5, -2.5], (
+        f"expected [-0.5, -1.5, -2.5], got {dataset.layer_values}"
+    )
+    selected = np.asarray(dataset.selection.isel_layer(1).get("u").data)
+    assert np.array_equal(selected, values[1]), (
+        f"expected layer 1 to be {values[1]}, got {selected}"
+    )
+
+
+def test_layer_values_in_attributes_is_reserved():
+    """``layer_values`` cannot also be set through ``attributes``.
+
+    Test scenario:
+        The coordinate is written from ``ParsedVariable.layer_values``, so a driver
+        setting the same key in ``attributes`` would publish two layer coordinates that
+        can disagree -- rejected, exactly as ``time_values`` is.
+    """
+    parsed = _unit_square(
+        variables={
+            "u": ParsedVariable(
+                location="face",
+                shape=(3, 2),
+                values=np.zeros((3, 2)),
+                layer_values=np.array([0.0, 1.0, 2.0]),
+                attributes={"layer_values": np.array([9.0])},
+            )
+        }
+    )
+
+    with pytest.raises(ValueError, match="reserved"):
+        _StubDriver(parsed).read("mesh.stub")

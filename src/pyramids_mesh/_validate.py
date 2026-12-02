@@ -775,11 +775,16 @@ def check_shapes(parsed: ParsedMesh) -> None:
                 f"loader (lazy); it carries {carried}"
             )
         element_count = counts[var.location]
-        expected: tuple[int, ...]
+        # `(time?, layer?, element)` -- the axis order `_dimensions_for` labels and that
+        # pyramids reads. The layer axis is only legal when the variable declares the
+        # coordinate for it: an unlabelled middle axis is read as a time axis, so
+        # accepting one here would publish layers that index as time steps.
+        axes: list[int] = [element_count]
+        if var.layer_values is not None:
+            axes.insert(0, int(np.asarray(var.layer_values).shape[0]))
         if var.time_values is not None:
-            expected = (int(np.asarray(var.time_values).shape[0]), element_count)
-        else:
-            expected = (element_count,)
+            axes.insert(0, int(np.asarray(var.time_values).shape[0]))
+        expected: tuple[int, ...] = tuple(axes)
         if tuple(var.shape) != expected:
             raise ValueError(
                 f"variable {var_name!r} shape {tuple(var.shape)} does not match its "
