@@ -786,14 +786,15 @@ class _DeltaresReader:
             if _topology_dimension(attrs) != 2 or _FACE_NODE not in attrs:
                 continue
             coordinate_names = _split(attrs.get("node_coordinates"))
-            node_x, node_y = _xy_by_standard_name(group, coordinate_names)
-            if (node_x is None or node_y is None) and len(coordinate_names) >= 2:
-                node_x = np.asarray(
-                    group.OpenMDArray(coordinate_names[0]).ReadAsArray(), np.float64
-                )
-                node_y = np.asarray(
-                    group.OpenMDArray(coordinate_names[1]).ReadAsArray(), np.float64
-                )
+            if len(coordinate_names) < 2:
+                return None
+            # The guarded picker returns None on a partial standard-name match rather
+            # than risk swapping x and y (the same guard _geometry_vertex_xy applies to
+            # branch vertices); a 2D mesh we cannot orient confidently is left unread.
+            node_xy = _geometry_vertex_xy(group, coordinate_names)
+            if node_xy is None:
+                return None
+            node_x, node_y = node_xy
             face_array = group.OpenMDArray(_as_str(attrs.get(_FACE_NODE)))
             faces = np.asarray(face_array.ReadAsArray())
             fill = _fill_value(face_array)

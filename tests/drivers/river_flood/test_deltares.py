@@ -604,6 +604,36 @@ def test_attr_map_skips_an_unreadable_attribute():
     assert _attr_map(array) == {"good": 1}
 
 
+def test_two_d_mesh_declines_a_partial_standard_name_coordinate_set():
+    """A 2D mesh with only one axis tagged is declined, not axis-swapped (#133).
+
+    ``_two_d_mesh`` uses the guarded x/y picker, so a partial ``projection_x``/
+    ``projection_y`` standard-name match returns ``None`` (the 2D half is unreadable)
+    rather than guessing declared order and risking an x/y swap -- the same guard the
+    branch-geometry reader applies.
+    """
+    topo = _Array(
+        attrs=[
+            _Attr("cf_role", "mesh_topology"),
+            _Attr("topology_dimension", 2),
+            _Attr("face_node_connectivity", "faces"),
+            _Attr("node_coordinates", "nx ny"),
+        ]
+    )
+    group = _Group(
+        {
+            "Mesh2d": topo,
+            "nx": _Array(
+                attrs=[_Attr("standard_name", "projection_x_coordinate")],
+                value=np.array([0.0, 1.0]),
+            ),
+            "ny": _Array(attrs=[], value=np.array([0.0, 1.0])),
+            "faces": _Array(value=np.array([[0, 1]])),
+        }
+    )
+    assert _reader()._two_d_mesh(group) is None
+
+
 def test_fill_value_reads_a_declared_fill_value():
     """``_fill_value`` returns a declared ``_FillValue`` as a float."""
     array = _Array(attrs=[_Attr("_FillValue", -999.0)])
