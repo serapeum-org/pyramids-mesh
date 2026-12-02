@@ -24,6 +24,14 @@ attributes (``mesh_topology`` on the dummy topology variable, ``edge_node_connec
 on the edge table), never by a hard-coded name, so the two spelling conventions in the
 wild (``network``/``mesh1d`` and ``network1d``/``mesh1d``) read the same way.
 
+The same file's ``network`` branch layer reads as a
+:class:`~pyramids.netcdf.ugrid.Network` when selected with ``mesh_name="network1d"``
+(issue #135); a coupled 1D2D file reads whole as a
+:class:`~pyramids.netcdf.ugrid.Mesh1d2d` (issue #133); and a 1D mesh writes back to
+UGRID-1.0 NetCDF through ``MeshDataset.io.to_file(path, driver="delft3d-1d")`` (issue
+#132). Each uses ``pyramids-core`` 0.84.0's own 1D read/write entry points -- the data
+model and serialisation stay upstream (ADR-0005).
+
 It is a hydrodynamic model's native format, so it belongs here (design section 1), read
 through the NetCDF substrate the vendored GDAL already provides -- the same
 multidimensional route the other NetCDF drivers use, with no declared ``netCDF4`` or
@@ -159,21 +167,27 @@ class DeltaresNetworkDriver(BaseDriver):
     geometry and edges, nothing else -- still reads as a bare :class:`Mesh1d` through
     :meth:`~pyramids.netcdf.ugrid.Mesh1d.read_file`.
 
-    Documented limitations:
-        - **Only the ``mesh1d`` discretisation is returned.** The coarser ``network`` of
-          branch polylines (branch IDs, geometry, ``edge_length``) is read to reconstruct
-          node x/y but not returned on its own; returning it as a
-          :class:`~pyramids.netcdf.ugrid.Network` alongside the discretisation needs an
-          upstream read entry point (``Network.read_file``) that ``pyramids-core`` 0.83.0
-          does not expose yet (issue #135).
+    Beyond the discretisation, three topologies/directions are reachable (each delegating
+    its data model and serialisation to ``pyramids-core`` 0.84.0, ADR-0005):
+
+        - **The ``network1d`` branch layer** -- the branches as polylines, their ids and
+          declared per-branch lengths -- reads as a :class:`~pyramids.netcdf.ugrid.Network`
+          by selecting it: ``Network.read_file(path, driver="delft3d-1d",
+          mesh_name="network1d")`` (issue #135).
+        - **A combined 1D2D file** -- a 1D network, a 2D surface and the ``link1d2d``
+          contacts coupling them -- is claimed by ``can_open`` and reads whole as a
+          :class:`~pyramids.netcdf.ugrid.Mesh1d2d` through
+          :meth:`~pyramids.netcdf.ugrid.Mesh1d2d.read_file` (issue #133).
+        - **Writing**: ``MeshDataset.io.to_file(path, driver="delft3d-1d")`` writes the 1D
+          mesh back to UGRID-1.0 NetCDF through pyramids-core's own 1D writer (issue #132).
+
+    Documented behaviour:
         - **Edge indices honour the file's ``start_index``.** A 1-based table is re-based
           to 0 and the base recorded for the writer.
-        - **A combined 1D2D file is declined by ``can_open``.** A file that also carries a
-          2D ``face_node_connectivity`` is left to the UGRID reader; its 1D half can still
-          be read by calling :meth:`read` directly. Returning the coupled
-          :class:`~pyramids.netcdf.ugrid.Mesh1d2d` (both meshes plus their 1D-2D contacts)
-          needs an upstream ``Mesh1d2d.read_file`` that 0.83.0 does not expose yet
-          (issue #133).
+        - A combined 1D2D file reads as a :class:`~pyramids.netcdf.ugrid.Mesh1d2d`, so
+          ``MeshDataset.read_file`` / ``Mesh1d.read_file`` on it report the mismatch and
+          point at ``Mesh1d2d.read_file``; its halves are then ``mesh1d2d.mesh1d`` /
+          ``.mesh2d``.
         - Result values are lazy: the loader reopens the file per read, closing over a path.
         - The CRS comes from the file's EPSG code when it declares one, else ``None``.
 
