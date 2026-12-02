@@ -521,6 +521,17 @@ class SelafinDriver(BaseDriver):
                 f"cannot write {path!r} to Selafin: every element must have the same node "
                 f"count, but the mesh mixes widths {sorted(widths)}"
             )
+        # A layered dataset is written back as the 3D file it came from: the surface
+        # triangulation extrudes into prisms, the coordinates repeat per plane, and the
+        # variables' layer axis folds back into the single node axis. Each step is the
+        # inverse of what the read derived, so a 3D file round-trips.
+        # `getattr`, as with the connectivity above: the write accepts anything that
+        # quacks like a dataset, and the geometry-only stubs the writer tests use carry
+        # no layer axis at all.
+        planes = int(getattr(dataset, "n_layer", None) or 0)
+        n_surface = len(np.asarray(mesh.node_x))
+        if planes > 1:
+            ikle = self._extrude_prisms(ikle, planes, n_surface)
         # The reader added the origin, so writing absolute coordinates against a zero
         # origin preserves the values -- but only at float64. At float32 the whole mantissa
         # goes on the large constant: a projected mesh loses decimetres. Subtracting the
@@ -529,6 +540,11 @@ class SelafinDriver(BaseDriver):
         origin = self._coordinate_origin(dataset)
         node_x = (np.asarray(mesh.node_x, dtype=np.float64) - origin[0]).tolist()
         node_y = (np.asarray(mesh.node_y, dtype=np.float64) - origin[1]).tolist()
+        if planes > 1:
+            # Every plane carries the same x/y -- which is what the read relied on to
+            # take the surface from the first plane.
+            node_x = node_x * planes
+            node_y = node_y * planes
         if "node_z" in dataset.variable_names:
             z = dataset.get("node_z")
             if z is not None and z.location == "node":
@@ -559,7 +575,7 @@ class SelafinDriver(BaseDriver):
             )
         else:
             times = []
-        values = self._node_series(node_pairs, len(times))
+        values = self._node_series(node_pairs, len(times), planes)
         # Resolved before the boundary check, which warns: an invalid precision must not
         # first emit an IPOBO warning about a file that is never written.
         double = self._resolve_precision(options.get("precision"))
@@ -577,6 +593,7 @@ class SelafinDriver(BaseDriver):
             origin=origin,
             ipobo=ipobo,
             date=self._date_fields(dataset.global_attributes.get("start_date"), path),
+            planes=planes,
         )
 
     @staticmethod
@@ -736,16 +753,21 @@ class SelafinDriver(BaseDriver):
         ]
 
     @staticmethod
-    def _node_series(node_pairs, n_times: int) -> list:
+    def _node_series(node_pairs, n_times: int, planes: int = 0) -> list:
         """Build the per-step value blocks for the node variables.
 
         Each 2-D (time-varying) variable must share the dataset's time axis; a static
         (1-D) field is repeated on every step. A variable whose own time axis differs is
         refused with a clear error rather than being silently truncated or index-erroring.
 
+        On a layered dataset the layer axis is flattened back into the single node axis
+        Selafin stores, plane-major -- the exact inverse of the read's reshape -- so a
+        ``(time, nplan, surface_npoin)`` variable becomes ``(time, npoin)``.
+
         Args:
             node_pairs: ``(name, variable)`` pairs of the node-located variables to write.
             n_times: The dataset's time-step count (the shared Selafin time axis).
+            planes: The plane count for a layered dataset, 0 for a 2D one.
 
         Returns:
             list: One block per time step, each a list of per-variable node value lists.
@@ -757,6 +779,9 @@ class SelafinDriver(BaseDriver):
         prepared = []
         for name, var in node_pairs:
             array = np.asarray(var.data, dtype=np.float64)
+            if planes and array.ndim >= 2 and array.shape[-2] == planes:
+                # Collapse `(..., nplan, surface_npoin)` into `(..., npoin)`.
+                array = array.reshape(*array.shape[:-2], -1)
             if array.ndim == 2 and array.shape[0] != n_times:
                 raise FileFormatNotSupportedError(
                     f"cannot write node variable {name!r} to Selafin: its time axis has "
@@ -766,6 +791,29 @@ class SelafinDriver(BaseDriver):
         return [
             [(array[step] if array.ndim == 2 else array).tolist() for array in prepared]
             for step in range(n_times)
+        ]
+
+    @staticmethod
+    def _extrude_prisms(ikle: list[list[int]], planes: int, n_surface: int) -> list[list[int]]:
+        """Stack a surface triangulation into the prism connectivity Selafin stores.
+
+        The inverse of the read's derivation: prism layer ``L`` is the surface
+        triangulation shifted by ``L * n_surface``, with each element's upper face the
+        same triangle one plane higher. Node ids are 1-based, as ``IKLE`` is.
+
+        Args:
+            ikle: The surface connectivity, one 1-based row per element.
+            planes: The plane count; ``planes - 1`` prism layers are produced.
+            n_surface: The surface node count, the shift between consecutive planes.
+
+        Returns:
+            list[list[int]]: ``(nelem * (planes - 1))`` rows of ``2 * len(row)`` ids.
+        """
+        return [
+            [node + layer * n_surface for node in row]
+            + [node + (layer + 1) * n_surface for node in row]
+            for layer in range(planes - 1)
+            for row in ikle
         ]
 
     @staticmethod
@@ -1029,7 +1077,10 @@ def _title_record(title: object, marker: str, path: str) -> bytes:
 
 
 def _derive_iparam(
-    boundary: np.ndarray, has_date: bool, origin: tuple[int, int] = (0, 0)
+    boundary: np.ndarray,
+    has_date: bool,
+    origin: tuple[int, int] = (0, 0),
+    planes: int = 0,
 ) -> list[int]:
     """Build the ``IPARAM`` array a written file's own records imply.
 
@@ -1048,6 +1099,8 @@ def _derive_iparam(
         boundary: The ``IPOBO`` numbering about to be written.
         has_date: Whether a date record follows ``IPARAM``.
         origin: The ``(x, y)`` origin the node coordinates are offsets from.
+        planes: The plane count for a layered 3D file, 0 for a 2D one. Written to
+            ``IPARAM[6]``, which is what tells a reader how to split the node axis.
 
     Returns:
         list[int]: the ten-entry ``IPARAM`` array.
@@ -1059,12 +1112,18 @@ def _derive_iparam(
             >>> from pyramids_mesh.drivers.coastal_ocean.telemac import _derive_iparam
             >>> _derive_iparam(np.array([1, 0, 2, 0]), False)
             [1, 0, 0, 0, 0, 0, 0, 2, 0, 0]
+
+        - A layered file declares its plane count in ``IPARAM[6]``:
+
+            >>> _derive_iparam(np.array([1, 0, 2, 0]), False, planes=5)
+            [1, 0, 0, 0, 0, 0, 5, 2, 0, 0]
     """
     params = [0] * _IPARAM_COUNT
     params[0] = 1
     params[_IPARAM_BOUNDARY_POINTS] = int(np.count_nonzero(boundary))
     params[_IPARAM_DATE_FLAG] = 1 if has_date else 0
     params[_IPARAM_X_ORIGIN], params[_IPARAM_Y_ORIGIN] = int(origin[0]), int(origin[1])
+    params[_IPARAM_PLANES] = int(planes)
     return params
 
 
@@ -1084,6 +1143,7 @@ def write_selafin(
     ipobo: list[int] | None = None,
     date: list[int] | None = None,
     origin: tuple[int, int] = (0, 0),
+    planes: int = 0,
 ) -> None:
     """Write a Selafin file, with every variant the driver and its tests need.
 
@@ -1206,7 +1266,7 @@ def write_selafin(
     params = (
         list(iparam)
         if iparam is not None
-        else _derive_iparam(boundary, date is not None, origin)
+        else _derive_iparam(boundary, date is not None, origin, planes)
     )
 
     def record(payload: bytes) -> bytes:

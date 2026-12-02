@@ -593,3 +593,91 @@ class TestLayered3dRead:
             f"expected (1452, 2620), got {(dataset.n_node, dataset.n_face)}"
         )
         assert dataset.n_layer is None, f"expected no layer axis, got {dataset.n_layer}"
+
+
+class TestLayered3dWrite:
+    """Writing a layered 3D Selafin back out (issue #153)."""
+
+    def test_a_3d_file_round_trips(self, tmp_path, sample):
+        """Read a real 3D file, write it, read it back: every count and value survives.
+
+        Test scenario:
+            ``r3d_bump.slf`` is 1452 surface nodes over 5 planes with 2620 surface
+            triangles. The written file must declare the 3D counts again -- NDP=6,
+            NPOIN=7260, NELEM=10480, NPLAN=5 -- so that reading it back gives the same
+            layered mesh, not a 2D one.
+        """
+        source = MeshDataset.read_file(sample("r3d_bump.slf"), driver="selafin")
+        out = tmp_path / "round_trip_3d.slf"
+
+        source.io.to_file(str(out), driver="selafin")
+        back = MeshDataset.read_file(str(out), driver="selafin")
+
+        assert (back.n_node, back.n_face, back.n_layer) == (1452, 2620, 5), (
+            f"expected (1452, 2620, 5), got "
+            f"{(back.n_node, back.n_face, back.n_layer)}"
+        )
+        for name in source.variable_names:
+            np.testing.assert_allclose(
+                np.asarray(source.get(name).data),
+                np.asarray(back.get(name).data),
+                err_msg=f"{name} changed across the 3D round trip",
+            )
+
+    def test_the_written_header_declares_the_3d_counts(self, tmp_path, sample):
+        """The written file's own header says 6-node prisms over 5 planes.
+
+        Test scenario:
+            Read back through the independent header walker rather than the driver, so a
+            writer that stamped the surface counts instead of the 3D ones is caught here
+            rather than hidden by a reader that agrees with it.
+        """
+        source = MeshDataset.read_file(sample("r3d_bump.slf"), driver="selafin")
+        out = tmp_path / "round_trip_3d.slf"
+
+        source.io.to_file(str(out), driver="selafin")
+        header = read_header(str(out))
+
+        assert header["ndp"] == 6, f"expected NDP=6, got {header['ndp']}"
+        assert header["npoin"] == 7260, f"expected NPOIN=7260, got {header['npoin']}"
+        assert header["nelem"] == 10480, f"expected NELEM=10480, got {header['nelem']}"
+        assert header["iparam"][6] == 5, (
+            f"expected NPLAN=5 in IPARAM[6], got {header['iparam'][6]}"
+        )
+
+    def test_the_boundary_numbering_survives_the_round_trip(self, tmp_path, sample):
+        """All 1410 non-zero IPOBO entries come back, not just the surface plane's 282.
+
+        Test scenario:
+            The layered IPOBO is flattened back into the record plane-major. Writing only
+            the surface plane would return 282 non-zero entries out of 7260.
+        """
+        source = MeshDataset.read_file(sample("r3d_bump.slf"), driver="selafin")
+        out = tmp_path / "round_trip_3d.slf"
+
+        source.io.to_file(str(out), driver="selafin")
+        header = read_header(str(out))
+
+        nonzero = sum(1 for value in header["ipobo"] if value)
+        assert nonzero == 1410, f"expected 1410 non-zero IPOBO entries, got {nonzero}"
+
+    def test_a_2d_write_is_unchanged(self, tmp_path, sample):
+        """The 2D write path keeps its exact previous behaviour.
+
+        Test scenario:
+            ``r2d_tidal_flats.slf`` round-trips to NDP=3, NPOIN=648, NELEM=1030 and a
+            zero plane count -- the regression guard for the extrusion work.
+        """
+        source = MeshDataset.read_file(sample("r2d_tidal_flats.slf"), driver="selafin")
+        out = tmp_path / "round_trip_2d.slf"
+
+        source.io.to_file(str(out), driver="selafin")
+        header = read_header(str(out))
+
+        assert (header["ndp"], header["npoin"], header["nelem"]) == (3, 648, 1030), (
+            f"expected (3, 648, 1030), got "
+            f"{(header['ndp'], header['npoin'], header['nelem'])}"
+        )
+        assert header["iparam"][6] == 0, (
+            f"a 2D file must declare no planes, got {header['iparam'][6]}"
+        )
