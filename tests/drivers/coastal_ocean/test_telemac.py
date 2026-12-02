@@ -138,16 +138,19 @@ def test_selafin_plane_count_zero_or_one_is_2d(tmp_path, planes):
     assert dataset.mesh.n_node == 4
 
 
-def test_selafin_layered_3d_file_is_refused(tmp_path):
-    """A genuine 3D file (planes > 1) is refused, not read as a malformed 2D mesh.
+def test_selafin_layered_3d_file_reads_as_layers(tmp_path):
+    """A genuine 3D file (planes > 1) reads as a layered mesh, not a malformed 2D one.
 
-    The fixture is a real layered file: three planes over a 4-node surface give 12 nodes
-    and prism (6-node) connectivity. The earlier cut returned that 12-node, 6-vertex mesh
-    while claiming "surface only"; this pins the refusal instead.
+    The fixture is a correctly stacked layered file: three planes over the 4-node unit
+    square, so 12 nodes, and two prism layers of the square's two triangles, so 4 prisms
+    whose upper layer is the lower one shifted by the 4-node surface. Reading it as flat
+    2D would return all 12 nodes under 6-vertex faces; reading it as layers returns the
+    4-node, 2-triangle surface with a 3-layer axis.
     """
     nx = [0.0, 1.0, 1.0, 0.0] * 3
     ny = [0.0, 0.0, 1.0, 1.0] * 3
-    prisms = [[1, 2, 3, 5, 6, 7], [1, 3, 4, 5, 7, 8]]
+    bottom = [[1, 2, 3, 5, 6, 7], [1, 3, 4, 5, 7, 8]]
+    prisms = bottom + [[node + 4 for node in row] for row in bottom]
     iparam = [1, 0, 0, 0, 0, 0, 3, 0, 0, 0]
     path = _write(
         tmp_path,
@@ -159,8 +162,20 @@ def test_selafin_layered_3d_file_is_refused(tmp_path):
         values=[[list(range(12))]],
         iparam=iparam,
     )
-    with pytest.raises(FileFormatNotSupportedError, match="layered 3D Selafin file"):
-        SelafinDriver().read(path)
+
+    dataset = SelafinDriver().read(path)
+
+    assert (dataset.n_node, dataset.n_face, dataset.n_layer) == (4, 2, 3), (
+        f"expected (4, 2, 3), got {(dataset.n_node, dataset.n_face, dataset.n_layer)}"
+    )
+    assert dataset.get("Z").shape == (1, 3, 4), (
+        f"expected (1, 3, 4), got {dataset.get('Z').shape}"
+    )
+    # The slab is stacked plane-major, so plane p holds nodes 4p..4p+3.
+    np.testing.assert_allclose(
+        np.asarray(dataset.get("Z").data)[0],
+        np.arange(12, dtype=float).reshape(3, 4),
+    )
 
 
 def test_selafin_parallel_subdomain_file_refused(tmp_path):
