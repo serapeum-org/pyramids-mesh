@@ -37,6 +37,7 @@ from pyramids_mesh.drivers.river_flood.delft3d import (
     _as_str,
     _attr_map,
     _branch_offset_names,
+    _contact_mesh_order,
     _DeltaresReader,
     _fill_value,
     _network_branch_geometry,
@@ -244,6 +245,25 @@ def test_combined_1d2d_reads_as_a_mesh1d2d():
     assert model.n_contact == 3
     assert model.contact_1d_node.tolist() == [3, 2, 1]
     assert model.contact_2d_face.tolist() == [0, 3, 6]
+    # the per-contact identifiers ride along too
+    assert model.contact_ids is not None
+    assert [str(cid) for cid in model.contact_ids] == [
+        "1D2Dlink_3_0",
+        "1D2Dlink_2_3",
+        "1D2Dlink_1_6",
+    ]
+
+
+def test_contact_mesh_order_parses_and_orders_the_contact_spec():
+    """The contact's ``contact`` attribute decides which column is the 1D mesh (#133).
+
+    The column order is read from the attribute, not assumed, so a spec that lists the 2D
+    mesh first is handled correctly and the 1D-node / 2D-face indices are never swapped. A
+    missing attribute yields an empty list (the read then falls back to 1D-first).
+    """
+    assert _contact_mesh_order("mesh1d: node Mesh2d: face") == ["mesh1d", "Mesh2d"]
+    assert _contact_mesh_order("Mesh2d: face mesh1d: node") == ["Mesh2d", "mesh1d"]
+    assert _contact_mesh_order(None) == []
 
 
 def test_combined_1d2d_file_is_now_claimed():
