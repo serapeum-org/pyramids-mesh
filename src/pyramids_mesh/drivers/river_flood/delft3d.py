@@ -237,10 +237,11 @@ class DeltaresNetworkDriver(BaseDriver):
         Args:
             dataset: The 1D :class:`~pyramids.netcdf.ugrid.MeshDataset` to write.
             path: The output ``.nc`` path.
-            **options: Accepted for the driver-write signature; the built-in 1D writer
-                needs none, so they are not forwarded.
+            **options: Forwarded verbatim to pyramids-core's writer
+                (:meth:`~pyramids.netcdf.ugrid.MeshDataset.io.to_file`), so a caller's
+                write options reach it unchanged.
         """
-        dataset.io.to_file(str(path))
+        dataset.io.to_file(str(path), **options)
 
     def mesh_names(self, path: str) -> list[str]:
         """List the topologies a caller may select with ``mesh_name``.

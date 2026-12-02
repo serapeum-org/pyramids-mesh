@@ -673,7 +673,7 @@ class BaseDriver:
         # .mesh2d. Gated on a parsed 2D half so a pure-1D file is unaffected.
         if parsed.coupled is not None:
             return self._construct_mesh1d2d(parsed, node_x, node_y)
-        if self._wants_network(parsed, mesh_name, path):
+        if self._wants_network(parsed, mesh_name):
             # A purely 1D parse that carries data (a per-node branch index and offset, or
             # results over time) rides home on a MeshDataset wrapping the Mesh1d; a purely
             # topological one stays a bare Mesh1d (issue #134). "Purely 1D" excludes a 1D
@@ -710,9 +710,7 @@ class BaseDriver:
                 f"topology in {path!r}; it offers {offered!r}"
             )
 
-    def _wants_network(
-        self, parsed: ParsedMesh, mesh_name: str | None, path: str
-    ) -> bool:
+    def _wants_network(self, parsed: ParsedMesh, mesh_name: str | None) -> bool:
         """Decide whether this read builds the 1D topology rather than the surface.
 
         A purely one-dimensional parse always does. A file holding both offers the
@@ -720,15 +718,14 @@ class BaseDriver:
 
         The name is taken as already validated: :meth:`_construct`, this method's only
         caller, runs :meth:`_require_offered` up front, so an unoffered name has already
-        raised before this runs. This method therefore does not re-check it -- re-checking
-        here evaluated :meth:`mesh_names` a second time, which does file I/O for some
-        drivers.
+        raised before this runs. This method therefore does not re-check it (and needs no
+        ``path``) -- re-checking here evaluated :meth:`mesh_names` a second time, which
+        does file I/O for some drivers.
 
         Args:
             parsed: The validated mesh.
             mesh_name: The topology the caller asked for, if any; pre-validated by
                 :meth:`_construct`.
-            path: The file being read.
 
         Returns:
             bool: ``True`` to build a ``Mesh1d``.
