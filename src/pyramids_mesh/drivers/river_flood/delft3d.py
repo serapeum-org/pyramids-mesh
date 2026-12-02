@@ -41,7 +41,11 @@ import pyramids  # noqa: F401  # isort:skip
 import numpy as np
 from osgeo import gdal
 from pyramids.base._errors import FileFormatNotSupportedError
-from pyramids.netcdf.ugrid import MESH_DRIVER_API_VERSION, place_nodes_on_network
+from pyramids.netcdf.ugrid import (
+    MESH_DRIVER_API_VERSION,
+    MeshDataset,
+    place_nodes_on_network,
+)
 
 from pyramids_mesh._base import (
     BaseDriver,
@@ -188,12 +192,41 @@ class DeltaresNetworkDriver(BaseDriver):
     long_name = "Delft3D FM / D-HYDRO 1D network"
     suffixes = (".nc",)
     api_version = MESH_DRIVER_API_VERSION
-    capabilities = frozenset({"read_mesh", "read_data", "lazy_data", "multi_mesh"})
+    capabilities = frozenset(
+        {
+            "read_mesh",
+            "read_data",
+            "lazy_data",
+            "multi_mesh",
+            "write_mesh",
+            "write_data",
+        }
+    )
 
     @property
     def _default_mesh_name(self) -> str:
         """The discretisation topology, read when no ``mesh_name`` is given."""
         return "mesh1d"
+
+    def write(self, dataset: MeshDataset, path: str, **options: object) -> None:
+        """Write a 1D mesh back to UGRID-1.0 NetCDF (issue #132).
+
+        The driver is no longer read-only: it declares ``write_mesh`` / ``write_data`` and
+        ``MeshDataset.io.to_file(path, driver="delft3d-1d")`` reaches here. Serialising a 1D
+        topology -- the node geometry, the ``edge_node_connectivity`` and the CRS, with the
+        per-node branch index/offset and any ``mesh1d_*`` results carried as node/edge
+        variables -- is pyramids-core's own UGRID-1.0 writer (pyramids-core 0.84.0 #1700).
+        Per ADR-0005 this delegates to that writer rather than emitting NetCDF itself. A
+        file written here re-reads through the driver with its topology and CRS intact --
+        :meth:`_crs` recognises the ``crs_wkt`` the writer records.
+
+        Args:
+            dataset: The 1D :class:`~pyramids.netcdf.ugrid.MeshDataset` to write.
+            path: The output ``.nc`` path.
+            **options: Accepted for the driver-write signature; the built-in 1D writer
+                needs none, so they are not forwarded.
+        """
+        dataset.io.to_file(str(path))
 
     def mesh_names(self, path: str) -> list[str]:
         """List the topologies a caller may select with ``mesh_name``.
@@ -949,29 +982,37 @@ class _DeltaresReader:
         return np.asarray(array.ReadAsArray(), np.float64)
 
     def _crs(self, group):
-        """Return the file's EPSG code as an int, or ``None`` when none is declared.
+        """Return the file's CRS as an EPSG code, a WKT string, or ``None``.
 
         Delft3D FM records its CRS on a grid-mapping variable carrying an ``epsg``
-        attribute; the first such code found is used. No code means no CRS rather than a
-        guessed one.
+        attribute; that integer code is preferred. A file this driver *wrote* records the
+        CRS the way pyramids-core's UGRID writer does -- a ``crs`` variable carrying a
+        ``crs_wkt`` attribute and no ``epsg`` -- so that spelling is read too, and the WKT
+        is returned when no ``epsg`` is found. This is what lets a written file round-trip
+        its projection (issue #132); it is reading, not a guessed CRS. No code and no WKT
+        means no CRS.
 
         Args:
             group: The NetCDF root group.
 
         Returns:
-            int | None: The EPSG code, or ``None``.
+            int | str | None: An EPSG code, a WKT string, or ``None``.
         """
+        wkt = None
         for name in group.GetMDArrayNames(_SHOW_ALL):
             attributes = _attr_map(group.OpenMDArray(name))
-            if "epsg" not in attributes:
-                continue
-            try:
-                code = int(np.asarray(attributes["epsg"]).ravel()[0])
-            except (ValueError, TypeError, IndexError):
-                continue
-            if code > 0:
-                return code
-        return None
+            if "epsg" in attributes:
+                try:
+                    code = int(np.asarray(attributes["epsg"]).ravel()[0])
+                except (ValueError, TypeError, IndexError):
+                    code = 0
+                if code > 0:
+                    return code
+            if wkt is None and "crs_wkt" in attributes:
+                text = _as_str(attributes["crs_wkt"])
+                if text:
+                    wkt = text
+        return wkt
 
 
 def _xy_by_standard_name(group, names: list):

@@ -251,6 +251,36 @@ def test_combined_1d2d_file_is_now_claimed():
     assert DeltaresNetworkDriver().can_open(str(_UGRID_1D2D)) is True
 
 
+def test_the_driver_declares_a_write_capability():
+    """#132: the driver is no longer read-only -- it declares ``write_mesh``."""
+    capabilities = DeltaresNetworkDriver().capabilities
+    assert "write_mesh" in capabilities
+    assert "write_data" in capabilities
+
+
+def test_a_1d_network_round_trips_through_the_driver_writer(tmp_path):
+    """#132: a 1D dataset writes back to UGRID NetCDF and re-reads equal.
+
+    ``MeshDataset.io.to_file(path, driver="delft3d-1d")`` now serialises the mesh1d
+    discretisation through pyramids-core's 1D UGRID writer (ADR-0005 -- the driver
+    delegates, it does not hand-roll NetCDF). The node geometry, the edge connectivity and
+    the CRS all survive the round trip.
+    """
+    ds = _read_dataset(_KORTE)
+    out = tmp_path / "round_trip_net.nc"
+    ds.io.to_file(str(out), driver="delft3d-1d")
+    assert out.exists()
+
+    back = MeshDataset.read_file(str(out), driver="delft3d-1d")
+    assert (back.n_node, back.n_edge) == (ds.n_node, ds.n_edge)
+    assert np.array_equal(
+        back.mesh.edge_node_connectivity.data, ds.mesh.edge_node_connectivity.data
+    )
+    assert np.allclose(back.mesh.node_x, ds.mesh.node_x)
+    assert np.allclose(back.mesh.node_y, ds.mesh.node_y)
+    assert back.epsg == 28992
+
+
 def test_one_based_edges_are_rebased_and_the_base_recorded():
     """The Haskoning map file is 1-based; edges re-base to 0 and the base is kept."""
     ds = _read(_HASKONING)
