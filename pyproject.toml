@@ -50,8 +50,14 @@ dependencies = [
     # `mesh.to_file` -> `mesh.io.to_file`, and `mesh.attach_data` / `mesh.with_variable` /
     # `mesh.drop_variables` -> `mesh.variables.*`. The old names still work but emit a
     # `DeprecationWarning` (removal in 0.90.0); this package's tests and notebooks use the
-    # accessor form, so the floor is 0.83.0.
-    "pyramids-core >=0.83.0",
+    # accessor form. 0.84.0 (#1700/#1701/#1702) added the 1D-mesh read/write ENTRY POINTS the
+    # delft3d-1d driver needs to stop dropping data: `Mesh1d.to_file` plus the 1D
+    # `write_ugrid_topology` counterpart (write), and `Mesh1d2d.read_file` / `Network.read_file`
+    # routed through the shared driver dispatch so a driver can return a `Mesh1d2d` or a
+    # standalone `Network` (0.83.0 shipped the TYPES but no entry point that returned them). The
+    # driver's 1D2D read, network-layer return and 1D write all require these, so the floor is
+    # 0.84.0.
+    "pyramids-core >=0.84.0",
     "numpy >=2.0.0",
 ]
 # scipy, shapely and geopandas are deliberately NOT declared yet. The UGRID
@@ -141,7 +147,7 @@ notebook = [
     # pulls no plotting stack (ADR-0005), so the notebook runtime adds it here rather than
     # the package declaring a plotting dependency. This replaces the standalone
     # `xyzservices` pin — `cleopatra[tiles]` already carries it.
-    "pyramids-core[viz]>=0.83.0",
+    "pyramids-core[viz]>=0.84.0",
 ]
 # Local-only group for exercising the example notebooks against digitalearth's optional
 # plotting backends (interactive / 3d / web) through `ds.plot(..., backend=...)`. This is a
