@@ -584,10 +584,12 @@ class _Dim:
 class _Array:
     """A stand-in GDAL MD-array with attributes, dimensions and a read value."""
 
-    def __init__(self, attrs=None, value=None, dims=None):
+    def __init__(self, attrs=None, value=None, dims=None, read=None, read_raises=False):
         self._attrs = attrs or []
         self._value = value
         self._dims = dims or []
+        self._read = read
+        self._read_raises = read_raises
 
     def GetAttributes(self):
         """Return the array's attribute handles."""
@@ -596,6 +598,12 @@ class _Array:
     def ReadAsArray(self):
         """Return the array's stored value."""
         return self._value
+
+    def Read(self):
+        """Return the string-array read value, or raise ``RuntimeError`` when configured."""
+        if self._read_raises:
+            raise RuntimeError("unreadable string array")
+        return self._read
 
     def GetDimensions(self):
         """Return the array's dimension handles."""
@@ -676,6 +684,73 @@ def test_fill_value_reads_a_declared_fill_value():
     """``_fill_value`` returns a declared ``_FillValue`` as a float."""
     array = _Array(attrs=[_Attr("_FillValue", -999.0)])
     assert _fill_value(array) == -999.0
+
+
+def test_branch_ids_fall_back_to_positional_when_absent_or_unreadable():
+    """``_branch_ids`` synthesises positional ids when the array is absent, unreadable, or
+    miscounted -- the identifiers are labels, so a Network is still built (#135)."""
+    reader = _reader()
+    net = _Array(attrs=[_Attr("cf_role", "mesh_topology"), _Attr("topology_dimension", 1)])
+    assert reader._branch_ids(_Group({"net": net}), "net", 3).tolist() == ["0", "1", "2"]
+    with_id = _Array(
+        attrs=[
+            _Attr("cf_role", "mesh_topology"),
+            _Attr("topology_dimension", 1),
+            _Attr("branch_id", "bids"),
+        ]
+    )
+    raises = _Group({"net": with_id, "bids": _Array(read_raises=True)})
+    assert reader._branch_ids(raises, "net", 2).tolist() == ["0", "1"]
+    mismatch = _Group({"net": with_id, "bids": _Array(read=["only-one"])})
+    assert reader._branch_ids(mismatch, "net", 2).tolist() == ["0", "1"]
+
+
+def test_network_layer_returns_none_without_usable_branch_geometry():
+    """``_network_layer`` returns ``None`` when the coordinate-space network declares no
+    branch geometry (#135)."""
+    network = _Array(attrs=[_Attr("cf_role", "mesh_topology"), _Attr("topology_dimension", 1)])
+    assert _reader()._network_layer(_Group({"network": network}), {"coordinate_space": "network"}) is None
+
+
+def test_coupled_surface_returns_none_without_a_2d_mesh():
+    """``_coupled_surface`` declines when a contact topology exists but no 2D mesh does (#133)."""
+    links = _Array(
+        attrs=[
+            _Attr("cf_role", "mesh_topology_contact"),
+            _Attr("contact", "mesh1d: node Mesh2d: face"),
+        ]
+    )
+    assert _reader()._coupled_surface(_Group({"links": links}), "mesh1d") is None
+
+
+def test_two_d_mesh_declines_fewer_than_two_node_coordinates():
+    """``_two_d_mesh`` declines a 2D topology naming fewer than two node coordinates (#133)."""
+    topo = _Array(
+        attrs=[
+            _Attr("cf_role", "mesh_topology"),
+            _Attr("topology_dimension", 2),
+            _Attr("face_node_connectivity", "faces"),
+            _Attr("node_coordinates", "only_x"),
+        ]
+    )
+    assert _reader()._two_d_mesh(_Group({"Mesh2d": topo})) is None
+
+
+def test_contact_ids_returns_none_when_absent_unreadable_or_miscounted():
+    """``_contact_ids`` yields ``None`` when ``contact_id`` is missing, unreadable, or has
+    the wrong length -- ids are optional labels (#133)."""
+    reader = _reader()
+    assert reader._contact_ids(_Group({}), {}, 2) is None
+    raises = _Group({"cids": _Array(read_raises=True)})
+    assert reader._contact_ids(raises, {"contact_id": "cids"}, 2) is None
+    mismatch = _Group({"cids": _Array(read=["only-one"])})
+    assert reader._contact_ids(mismatch, {"contact_id": "cids"}, 2) is None
+
+
+def test_crs_ignores_an_empty_crs_wkt():
+    """``_crs`` returns ``None`` when the only CRS variable carries an empty ``crs_wkt`` (#132)."""
+    crs = _Array(attrs=[_Attr("crs_wkt", "")])
+    assert _reader()._crs(_Group({"crs": crs})) is None
 
 
 def test_fill_value_none_when_the_sentinel_is_unparseable():
