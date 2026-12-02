@@ -282,6 +282,33 @@ def test_an_unoffered_mesh_name_is_refused_on_a_coupled_file():
         DeltaresNetworkDriver().read(str(_UGRID_1D2D), mesh_name="bogus")
 
 
+def test_an_explicit_mesh_name_evaluates_mesh_names_once():
+    """An explicit ``mesh_name`` validates once, not twice (no doubled ``mesh_names`` I/O).
+
+    ``_construct`` validates the name up front and ``_wants_network`` trusts that, so a read
+    with an explicit name evaluates ``mesh_names()`` a single time -- which matters for a
+    driver whose ``mesh_names`` reads the file (SMS parses its element table there).
+    """
+
+    class _CountingDriver(DeltaresNetworkDriver):
+        """A driver counting how often ``mesh_names`` is evaluated during a read."""
+
+        def __init__(self):
+            super().__init__()
+            self.name_calls = 0
+
+        def mesh_names(self, path):
+            """Count the call, then defer to the base list."""
+            self.name_calls += 1
+            return super().mesh_names(path)
+
+    driver = _CountingDriver()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        driver.read(str(_KORTE), mesh_name="mesh1d")
+    assert driver.name_calls == 1
+
+
 def test_the_driver_declares_a_write_capability():
     """#132: the driver is no longer read-only -- it declares ``write_mesh``."""
     capabilities = DeltaresNetworkDriver().capabilities

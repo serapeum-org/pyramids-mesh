@@ -718,26 +718,23 @@ class BaseDriver:
         A purely one-dimensional parse always does. A file holding both offers the
         network under :attr:`network_mesh_name`, so the caller selects it explicitly.
 
-        A name the driver does not offer is refused rather than ignored. For a
-        ``multi_mesh`` driver ``mesh_name`` is the only way to choose a half, so
-        quietly returning a different topology than the one asked for is the single
-        failure the naming scheme exists to prevent -- and asking for a network that is
-        not there already raised, so ignoring a typo was the asymmetry.
+        The name is taken as already validated: :meth:`_construct`, this method's only
+        caller, runs :meth:`_require_offered` up front, so an unoffered name has already
+        raised before this runs. This method therefore does not re-check it -- re-checking
+        here evaluated :meth:`mesh_names` a second time, which does file I/O for some
+        drivers.
 
         Args:
             parsed: The validated mesh.
-            mesh_name: The topology the caller asked for, if any.
-            path: The file being read, so the offered names can be listed.
+            mesh_name: The topology the caller asked for, if any; pre-validated by
+                :meth:`_construct`.
+            path: The file being read.
 
         Returns:
             bool: ``True`` to build a ``Mesh1d``.
-
-        Raises:
-            ValueError: If ``mesh_name`` is not one of the topologies this file offers.
         """
         if mesh_name is None:
             return parsed.topology_dimension == 1
-        self._require_offered(mesh_name, path)
         if mesh_name == self.network_mesh_name:
             return True
         return parsed.topology_dimension == 1
