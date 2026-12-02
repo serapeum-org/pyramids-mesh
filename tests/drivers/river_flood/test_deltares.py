@@ -690,8 +690,14 @@ def test_branch_ids_fall_back_to_positional_when_absent_or_unreadable():
     """``_branch_ids`` synthesises positional ids when the array is absent, unreadable, or
     miscounted -- the identifiers are labels, so a Network is still built (#135)."""
     reader = _reader()
-    net = _Array(attrs=[_Attr("cf_role", "mesh_topology"), _Attr("topology_dimension", 1)])
-    assert reader._branch_ids(_Group({"net": net}), "net", 3).tolist() == ["0", "1", "2"]
+    net = _Array(
+        attrs=[_Attr("cf_role", "mesh_topology"), _Attr("topology_dimension", 1)]
+    )
+    assert reader._branch_ids(_Group({"net": net}), "net", 3).tolist() == [
+        "0",
+        "1",
+        "2",
+    ]
     with_id = _Array(
         attrs=[
             _Attr("cf_role", "mesh_topology"),
@@ -708,8 +714,15 @@ def test_branch_ids_fall_back_to_positional_when_absent_or_unreadable():
 def test_network_layer_returns_none_without_usable_branch_geometry():
     """``_network_layer`` returns ``None`` when the coordinate-space network declares no
     branch geometry (#135)."""
-    network = _Array(attrs=[_Attr("cf_role", "mesh_topology"), _Attr("topology_dimension", 1)])
-    assert _reader()._network_layer(_Group({"network": network}), {"coordinate_space": "network"}) is None
+    network = _Array(
+        attrs=[_Attr("cf_role", "mesh_topology"), _Attr("topology_dimension", 1)]
+    )
+    assert (
+        _reader()._network_layer(
+            _Group({"network": network}), {"coordinate_space": "network"}
+        )
+        is None
+    )
 
 
 def test_coupled_surface_returns_none_without_a_2d_mesh():
