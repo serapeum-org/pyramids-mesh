@@ -257,3 +257,17 @@ def test_plain_node_file_has_no_marker_or_attribute_variables(tmp_path):
     dataset = _read(_tri_pair(tmp_path, node))
     assert "node_marker" not in dataset.variable_names
     assert not any(n.startswith("node_attribute_") for n in dataset.variable_names)
+
+
+def test_header_declaring_more_columns_than_rows_hold_is_declined(tmp_path):
+    """A .node header declaring an attribute the rows lack is declined (S3 branch)."""
+    node = "3 2 1 0\n0 0.0 0.0\n1 1.0 0.0\n2 0.0 1.0\n"
+    with pytest.raises(FileFormatNotSupportedError, match="too few columns"):
+        _read(_tri_pair(tmp_path, node))
+
+
+def test_non_numeric_attribute_value_is_declined(tmp_path):
+    """A non-numeric attribute column is declined, not silently read (S3 branch)."""
+    node = "3 2 1 0\n0 0.0 0.0 x\n1 1.0 0.0 y\n2 0.0 1.0 z\n"
+    with pytest.raises(FileFormatNotSupportedError, match="non-numeric"):
+        _read(_tri_pair(tmp_path, node))

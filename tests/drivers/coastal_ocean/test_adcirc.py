@@ -233,3 +233,43 @@ def test_grid_without_boundary_sections_has_no_boundary_marker(tmp_path):
     dataset = AdcircDriver().read(str(tmp_path / "fort.14"))
     assert "boundary_marker" not in dataset.variable_names
     assert dataset.get("node_z") is not None
+
+
+def _mini_grid():
+    """A minimal valid 3-node/1-triangle fort.14 body (title, counts, nodes, element)."""
+    return "mini\n1 3\n1 0.0 0.0 1.0\n2 1.0 0.0 2.0\n3 0.0 1.0 3.0\n1 3 1 2 3\n"
+
+
+def test_open_boundary_without_a_land_section_flags_only_open(tmp_path):
+    """A grid whose boundary section ends after the open nodes flags open only (S4)."""
+    (tmp_path / "fort.14").write_text(
+        _mini_grid() + "1 ! NOPE\n2 ! NETA\n2 ! NVDLL\n1\n2\n"
+    )
+    marker = AdcircDriver().read(str(tmp_path / "fort.14")).get("boundary_marker")
+    assert marker is not None
+    assert int((marker.data == 1).sum()) == 2
+    assert int((marker.data == 2).sum()) == 0
+
+
+def test_malformed_boundary_tail_never_invalidates_the_grid(tmp_path):
+    """A non-integer boundary-node line is tolerated; the grid still reads (S4)."""
+    (tmp_path / "fort.14").write_text(_mini_grid() + "1\n2\n2\nbogus\n")
+    dataset = AdcircDriver().read(str(tmp_path / "fort.14"))
+    assert dataset.mesh.n_node == 3
+    assert "boundary_marker" not in dataset.variable_names
+
+
+def test_truncated_open_segment_is_tolerated(tmp_path):
+    """An open segment declaring more nodes than it holds stops cleanly (S4)."""
+    # NOPE=1, NETA=2, NVDLL=2, but only one node id before EOF.
+    (tmp_path / "fort.14").write_text(_mini_grid() + "1\n2\n2\n1\n")
+    marker = AdcircDriver().read(str(tmp_path / "fort.14")).get("boundary_marker")
+    assert marker is not None
+    assert int((marker.data == 1).sum()) == 1
+
+
+def test_boundary_header_without_counts_is_tolerated(tmp_path):
+    """A boundary section that ends right after NOPE adds no marker (S4)."""
+    (tmp_path / "fort.14").write_text(_mini_grid() + "1\n")
+    dataset = AdcircDriver().read(str(tmp_path / "fort.14"))
+    assert "boundary_marker" not in dataset.variable_names

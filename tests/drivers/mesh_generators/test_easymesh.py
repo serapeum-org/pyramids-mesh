@@ -393,3 +393,20 @@ def test_markerless_node_file_has_no_node_marker_variable(tmp_path):
         dataset = EasymeshDriver().read(path)
     assert "node_marker" not in dataset.variable_names
     assert dataset.mesh.n_node == 3
+
+
+def test_non_integer_node_marker_yields_no_marker_variable(tmp_path):
+    """A non-integer marker column is ignored rather than attached (S2 branch)."""
+    node = (
+        "3\n"
+        "   0:  0.0 0.0  a\n"
+        "   1:  1.0 0.0  b\n"
+        "   2:  0.0 1.0  c\n"
+        "-----------------\n"
+        "   n:  x    y   mark\n"
+    )
+    path = _pair(tmp_path, node, _ONE_E)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        dataset = EasymeshDriver().read(path)
+    assert "node_marker" not in dataset.variable_names
