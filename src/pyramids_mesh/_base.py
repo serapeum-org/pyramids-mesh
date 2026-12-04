@@ -31,6 +31,7 @@ from pyramids.netcdf.ugrid import (
     MeshTopologyInfo,
     MeshVariable,
     Network,
+    VolumeTopology,
 )
 
 from pyramids_mesh._validate import validate_and_normalise
@@ -229,6 +230,35 @@ class CoupledSurface:
     contact_ids: np.ndarray | None = None
 
 
+@dataclass(frozen=True)
+class VolumeLayers:
+    """Ragged vertical layering of a layered 3-D mesh, as a driver parsed it.
+
+    A layered finite-element mesh -- e.g. a FEFLOW groundwater deck, a 2-D slice extruded
+    through several layers -- rides on the :class:`ParsedMesh` as a 2-D footprint mesh
+    (its ``node_x``/``node_y``/``faces``) plus this per-column layer structure, which
+    :meth:`BaseDriver._construct_dataset` builds into a
+    :class:`~pyramids.netcdf.ugrid.VolumeTopology`. The vertical data model is
+    pyramids-core's (ADR-0005); these are only the parsed arrays, in the CSR layout
+    ``VolumeTopology`` expects.
+
+    Attributes:
+        layer_count: Active layers per column (2-D face), shape ``(n_face,)``, each
+            non-negative.
+        volume_offset: CSR offsets into the flat volume axis, shape ``(n_face + 1,)``;
+            ``layer_count[f] == volume_offset[f + 1] - volume_offset[f]`` and the last
+            entry is ``n_volume``.
+        layer_z: Optional vertical coordinate per volume, shape ``(n_volume,)``.
+        interface_z: Optional vertical coordinate per layer interface, shape
+            ``(n_volume + n_face,)``.
+    """
+
+    layer_count: np.ndarray
+    volume_offset: np.ndarray
+    layer_z: np.ndarray | None = None
+    interface_z: np.ndarray | None = None
+
+
 @dataclass
 class ParsedMesh:
     """A mesh as a driver's ``_parse`` produced it, before validation and construction.
@@ -294,6 +324,7 @@ class ParsedMesh:
     network_edges: np.ndarray | None = None
     network_branches: NetworkBranches | None = None
     coupled: CoupledSurface | None = None
+    volume: VolumeLayers | None = None
     fill_value: int = -1
     start_index: int = 0
     original_start_index: int | None = None
@@ -1001,6 +1032,14 @@ class BaseDriver:
         )
         data_variables = self._build_variables(parsed, name)
         crs_wkt = parsed.crs if isinstance(parsed.crs, str) else None
+        volume_topology = None
+        if parsed.volume is not None:
+            volume_topology = VolumeTopology(
+                layer_count=np.asarray(parsed.volume.layer_count),
+                volume_offset=np.asarray(parsed.volume.volume_offset),
+                layer_z=_as_float_array(parsed.volume.layer_z),
+                interface_z=_as_float_array(parsed.volume.interface_z),
+            )
         return MeshDataset(
             mesh=mesh,
             data_variables=data_variables,
@@ -1008,6 +1047,7 @@ class BaseDriver:
             topology_info=None,
             crs_wkt=crs_wkt,
             file_name=str(path),
+            volume_topology=volume_topology,
         )
 
     def _warn_network_drops(self, parsed: ParsedMesh) -> None:
