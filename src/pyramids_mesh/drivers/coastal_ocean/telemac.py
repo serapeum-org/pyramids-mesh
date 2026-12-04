@@ -242,9 +242,12 @@ class SelafinDriver(BaseDriver):
           (issue #153). The planes are stacked: node ``i`` of plane ``p`` sits at
           ``p * surface_npoin + i``, and prism layer ``L`` is layer 0 shifted by
           ``L * surface_npoin``, so the surface triangulation is the bottom layer's lower
-          triangle and the per-step slab reshapes to ``(nplan, surface_npoin)``. Both
-          divisions must be whole; a prism file whose counts disagree with its plane
-          count is still refused, because no stacked layout can hold. The plane count
+          triangle and the per-step slab reshapes to ``(nplan, surface_npoin)``. A prism
+          file whose planes cannot stack is still refused -- fewer than two of them, or
+          counts that do not divide by them -- because no stacked layout can hold, and
+          the two faults are reported apart rather than both as non-division
+          (``NPOIN % 1`` divides, and neither modulus is defined at ``NPLAN`` 0). The
+          plane count
           ``IPARAM[6]`` is **not** the test for whether a file is 3D: a file holding one
           layer extracted from a 3D run inherits its parent's plane count while its
           elements are plain triangles, and keying on the count would read a 2D mesh as
@@ -257,7 +260,7 @@ class SelafinDriver(BaseDriver):
         - **``can_open`` resolves the layering through the same rule.** Auto-detection
           trusts it, so the sniff and the read share :func:`_layering` rather than
           repeating the test: whatever the read accepts, the sniff claims, and the
-          non-dividing prism file both refuse. An explicit
+          prism file whose planes cannot stack both refuse. An explicit
           ``driver="selafin"`` still gets the guard's explanation.
         - **The title, start date and boundary numbering are kept.** The title record and
           the ``IPARAM[9]`` date record arrive as the ``title`` and ``start_date`` global
@@ -375,10 +378,11 @@ class SelafinDriver(BaseDriver):
         The endianness probe settles whether the file is Selafin at all: the first record
         must declare an 80-byte title in one byte order or the other. It is not the whole
         sniff, because a file can be unmistakably Selafin and still be one :meth:`read`
-        refuses -- a parallel sub-domain, or a prism file whose planes cannot stack.
-        Answering ``True`` for those would have auto-detection hand the file to a driver
-        that then throws, so the header fields the read-time guards use are read here
-        too and the file is declined.
+        refuses -- a parallel sub-domain, a prism file whose planes cannot stack, or an
+        element width this driver does not read at all. Answering ``True`` for those
+        would have auto-detection hand the file to a driver that then throws, so the
+        header fields the read-time guards use are read here too and the file is
+        declined.
 
         The sniff reads the header prefix and stops at the dimensions record, so it rules
         out the *variants* this driver will not read -- not every way a file can fail. A
@@ -390,7 +394,9 @@ class SelafinDriver(BaseDriver):
             path: The file to inspect.
 
         Returns:
-            bool: ``True`` when the header declares a serial 2D Selafin mesh.
+            bool: ``True`` when the header declares a serial mesh whose layering
+                resolves -- a 2D surface mesh, or a prism file whose planes stack into
+                one.
         """
         try:
             endian = detect_endianness(path, expect_first_record=_TITLE_LENGTH)
@@ -405,7 +411,7 @@ class SelafinDriver(BaseDriver):
         if iparam[_IPARAM_INTERFACE_POINTS]:
             return False
         # The same rule the read applies, so the two cannot disagree: a 2D width, or
-        # prisms whose counts divide by the plane count.
+        # prisms over at least two planes that their counts divide by.
         return _layering(iparam, ndp, nelem, npoin) is not None
 
     def _parse(self, path: str, *, lazy: bool) -> ParsedMesh:
@@ -1381,9 +1387,10 @@ class _SelafinReader:
             ParsedMesh: The topology and the node-located variables.
 
         Raises:
-            FileFormatNotSupportedError: On a parallel sub-domain file, a layered 3D
-                file, or a file truncated or corrupt against the counts its header
-                promises -- the last translated from the Fortran-record helpers' bare
+            FileFormatNotSupportedError: On a parallel sub-domain file, a prism file
+                whose planes cannot stack, an element width this driver does not read,
+                or a file truncated or corrupt against the counts its header promises --
+                the last translated from the Fortran-record helpers' bare
                 ``ValueError``.
         """
         try:
@@ -1512,8 +1519,12 @@ class _SelafinReader:
                 ``(surface_nelem, 3)``.
 
         Raises:
-            FileFormatNotSupportedError: If the file declares a parallel sub-domain,
-                if a prism file's planes cannot stack, or if a header record is missing.
+            FileFormatNotSupportedError: If the file declares a parallel sub-domain, if
+                a prism file's planes cannot stack, or if ``NDP`` is a width this driver
+                does not read.
+            ValueError: If a header record is missing or the file ends inside the
+                header -- the bare error the Fortran-record helpers raise, which
+                :meth:`build` translates into the format error.
         """
         with open(self.path, "rb") as handle:
             title_bytes = self._read_raw(handle)
@@ -1612,9 +1623,10 @@ class _SelafinReader:
 
         Sets ``nplan``, ``surface_npoin`` and ``surface_nelem`` on the reader: zero
         planes and the file's own counts for a 2D mesh, the plane count and the
-        per-plane quotients for a 3D one. Only a prism file whose planes cannot stack is
-        refused -- fewer than two planes, or counts that do not divide by them --
-        because no stacked layout could hold.
+        per-plane quotients for a 3D one. Among prism files, only one whose planes
+        cannot stack is refused -- fewer than two planes, or counts that do not divide
+        by them -- because no stacked layout could hold; a width that is neither 2D nor
+        a prism is refused on the width alone.
 
         The plane count ``IPARAM[6]`` is deliberately *not* the test for whether a file
         is 3D, only for how many planes a prism file has. A file holding a single layer
