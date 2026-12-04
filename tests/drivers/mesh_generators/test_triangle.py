@@ -327,8 +327,9 @@ def test_write_round_trips_nodes_faces_attr_and_marker(tmp_path):
 
 def test_write_rejects_a_non_pair_path(tmp_path):
     """Writing to a path that is not .node/.ele is declined (S6)."""
+    dataset = _read(_NODE)
     with pytest.raises(FileFormatNotSupportedError, match="must end in"):
-        TriangleDriver().write(_read(_NODE), str(tmp_path / "mesh.txt"))
+        TriangleDriver().write(dataset, str(tmp_path / "mesh.txt"))
 
 
 def test_write_round_trips_a_plain_2d_triangle_mesh(tmp_path):

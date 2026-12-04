@@ -436,5 +436,6 @@ def test_write_round_trips_nodes_faces_and_marker(tmp_path):
 
 def test_write_rejects_a_non_pair_path(tmp_path):
     """Writing to a path that is not .n/.e is declined (S5)."""
+    dataset = _read(_NODE)
     with pytest.raises(FileFormatNotSupportedError, match="must end in"):
-        EasymeshDriver().write(_read(_NODE), str(tmp_path / "mesh.txt"))
+        EasymeshDriver().write(dataset, str(tmp_path / "mesh.txt"))

@@ -307,7 +307,8 @@ def test_write_to_a_directory_creates_fort14(tmp_path):
 
 def test_write_rejects_a_non_grid_path(tmp_path):
     """Writing to a path that is neither .14 nor a directory is declined (S7)."""
+    dataset = _read()
     with pytest.raises(
         FileFormatNotSupportedError, match="fort.14 file or a directory"
     ):
-        AdcircDriver().write(_read(), str(tmp_path / "grid.txt"))
+        AdcircDriver().write(dataset, str(tmp_path / "grid.txt"))
