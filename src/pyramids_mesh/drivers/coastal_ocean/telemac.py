@@ -452,8 +452,9 @@ class SelafinDriver(BaseDriver):
         dataset built in memory has no boundary numbering to restore -- a boundary
         *ordering* cannot be derived from the node set -- so zeros are written and a
         warning says the output is geometry only; and the plane count ``IPARAM[6]`` is
-        **not** carried forward, because what is written is a single 2D layer whatever it
-        was extracted from.
+        written from ``dataset.n_layer``, so a layered dataset is written back as a
+        layered 3D file, while a dataset with no layer axis -- including what
+        ``isel_layer`` returns -- writes a zero there and a plain 2D file.
 
         Args:
             dataset: The :class:`~pyramids.netcdf.ugrid.MeshDataset` to write.
