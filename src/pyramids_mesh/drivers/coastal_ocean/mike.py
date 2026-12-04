@@ -222,7 +222,7 @@ class _DfsuReader:
         node_x = coordinates[:, 0]
         node_y = coordinates[:, 1]
         node_z = coordinates[:, 2] if coordinates.shape[1] > 2 else None
-        faces = self._faces(geometry.element_table)
+        faces = self._faces(geometry.element_table, self.path)
         face_x, face_y = self._face_centres(geometry)
         times = self._times(opened)
         variables = self._variables(opened, times)
@@ -245,13 +245,26 @@ class _DfsuReader:
         )
 
     @staticmethod
-    def _faces(element_table) -> np.ndarray:
+    def _faces(element_table, path: str) -> np.ndarray:
         """Pad the (0-based) element table to a rectangular ``-1``-filled array.
 
         DFSU mixes triangles and quads; each row is padded to the widest element with
         ``-1`` so the connectivity is rectangular.
+
+        Args:
+            element_table: mikeio's per-element node lists.
+            path: The source path, named if the table is empty.
+
+        Raises:
+            FileFormatNotSupportedError: If the element table is empty -- a mesh with no
+                elements, which would otherwise let ``max()`` raise a bare ``ValueError``.
         """
         rows = [np.asarray(element, dtype=np.int64) for element in element_table]
+        if not rows:
+            raise FileFormatNotSupportedError(
+                f"{path!r} has an empty element table: a DFSU mesh needs at least one "
+                f"element"
+            )
         width = max(len(row) for row in rows)
         faces = np.full((len(rows), width), -1, dtype=np.int64)
         for index, row in enumerate(rows):

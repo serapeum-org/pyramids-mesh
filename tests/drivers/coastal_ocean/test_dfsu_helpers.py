@@ -13,7 +13,10 @@ import types
 import pytest
 from pyramids.base._errors import FileFormatNotSupportedError
 
+import numpy as np
+
 from pyramids_mesh.drivers.coastal_ocean.mike import (
+    _DfsuReader,
     _geometry_crs,
     _require_horizontal_2d,
 )
@@ -86,3 +89,20 @@ class TestRequireHorizontal2d:
         geometry = type(geometry_class_name, (), {})()
         with pytest.raises(FileFormatNotSupportedError, match=geometry_class_name):
             _require_horizontal_2d(geometry, "domain.dfsu")
+
+
+class TestFaces:
+    """D6 -- an empty element table is a clear format error, not a bare ValueError."""
+
+    def test_empty_element_table_is_refused(self):
+        """An empty element table raises FileFormatNotSupportedError, not ValueError."""
+        with pytest.raises(FileFormatNotSupportedError, match="empty element table"):
+            _DfsuReader._faces([], "empty.dfsu")
+
+    def test_mixed_triangles_and_quads_pad_to_fill(self):
+        """A mixed table pads triangles to the widest row with -1."""
+        faces = _DfsuReader._faces([[0, 1, 2], [0, 1, 2, 3]], "domain.dfsu")
+        assert faces.shape == (2, 4)
+        assert faces[0].tolist() == [0, 1, 2, -1]
+        assert faces[1].tolist() == [0, 1, 2, 3]
+        assert faces.dtype == np.int64
