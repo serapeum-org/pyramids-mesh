@@ -254,12 +254,15 @@ def test_the_boundary_record_is_read_even_when_iparam_claims_none(sample):
     assert dataset.global_attributes["n_boundary_nodes"] == 619
 
 
-def test_can_open_accepts_what_read_accepts_and_declines_what_it_refuses(sample):
+def test_can_open_accepts_every_file_the_read_handles(sample):
     """``can_open`` answers for readability, not merely for the format.
 
     Auto-detection trusts it, so the sniff and the read must agree about every file.
     Both now resolve the layering through one shared rule, so the layered 3D file is
-    accepted here exactly because the read handles it.
+    accepted here exactly because the read handles it. The refusals this sniff must
+    decline are pinned separately, by
+    ``test_the_sniff_declines_what_the_read_refuses`` and the parallel and
+    plane-count cases beside it.
     """
     driver = SelafinDriver()
 
@@ -424,7 +427,7 @@ def test_a_prism_file_claiming_fewer_than_two_planes_is_refused(
     )
 
 
-def test_the_sniff_declines_what_that_read_refuses(tmp_path, sample):
+def test_the_sniff_declines_what_the_read_refuses(tmp_path, sample):
     """``can_open`` must decline the non-dividing prism file the read refuses.
 
     The sniff and the read share one layering rule precisely so this cannot drift.

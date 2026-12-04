@@ -158,8 +158,9 @@ def _layering(
     """Resolve a file's layering, or ``None`` when its geometry cannot be read.
 
     The single rule both the sniff and the read apply, so they cannot drift about which
-    files are acceptable -- the invariant
-    ``test_can_open_accepts_what_read_accepts_and_declines_what_it_refuses`` pins.
+    files are acceptable. Two tests pin that invariant between them:
+    ``test_can_open_accepts_every_file_the_read_handles`` and
+    ``test_the_sniff_declines_what_the_read_refuses``.
 
     Args:
         iparam: The ten-entry ``IPARAM`` array.
