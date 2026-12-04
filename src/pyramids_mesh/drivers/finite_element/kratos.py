@@ -1,4 +1,4 @@
-"""Kratos Multiphysics ``.mdpa`` reader.
+"""Kratos Multiphysics ``.mdpa`` reader and writer.
 
 An ``.mdpa`` is Kratos' flat, block-keyed ASCII model part: ``//`` comments (whole-line
 or inline -- GiD glues an inline ``// GUI group ...`` onto the element-type token) and
@@ -9,17 +9,25 @@ paired ``Begin <Block> ... End <Block>`` sections. ``Begin Nodes`` holds
 when it does not (``VMS3D``, ``MonolithicPFEM22D``) the count is taken from the width of
 the first row. ``Begin Conditions`` is read only when the file has no ``Begin Elements``
 with connectivity -- a condition-only mesh (IGA, some shape-optimisation cases) builds
-from its conditions; ``Begin Properties`` and ``Begin SubModelPart`` are always read past.
+from its conditions. ``Begin NodalData`` and ``Begin ElementalData`` become node- and
+face-located data variables, and the per-element property id is kept as a ``property_id``
+variable; ``Begin Properties`` and ``Begin SubModelPart`` are read past.
 
-Each element (or, in the fallback, each condition) is mapped straight to a fill-padded
-face row -- following the Exodus precedent (``exodus.py``) -- rather than expanded into
-bounding polygons: boundary extraction is pyramids' job, not a driver's (ADR-0005). When
-the file carries 2D surface elements (``Element2D3N``/``Element2D4N``) those become the
-faces; otherwise the 3D volume elements are mapped verbatim, a tetrahedron's four node ids
-read as a four-node face. Point elements (one node per row -- DEM particles) are refused:
-a point cloud is not a mesh. Node ids are 1-based and resolved through
-:func:`~pyramids_mesh._text.native_id_map`. The coordinates carry no datum, so ``crs`` is
+Connectivity drives the topology. A file of three-or-more-node elements becomes a 2D face
+mesh -- each element a fill-padded face row, the Exodus precedent (``exodus.py``), not
+expanded into bounding polygons, because boundary extraction is pyramids' job, not a
+driver's (ADR-0005); when it carries 2D surface elements (``Element2D3N``/``Element2D4N``)
+those become the faces, else the 3D volume elements are mapped verbatim (a tetrahedron's
+four node ids a four-node face). A file of only two-node elements (truss/beam/line) becomes
+a 1D ``Mesh1d``; one-node point elements (DEM particles) are refused -- a point cloud is
+not a mesh. Node ids are 1-based and resolved through
+:func:`~pyramids_mesh._text.native_id_map`; the coordinates carry no datum, so ``crs`` is
 ``None``.
+
+Writing (:meth:`KratosDriver.write`) emits a geometry model part -- nodes and one
+``Begin Elements`` block per face width -- round-tripping a mesh this driver read. Named
+``SubModelPart`` groups need the upstream pyramids-core named-set primitive and are not
+yet carried.
 """
 
 from __future__ import annotations
@@ -60,19 +68,22 @@ _MIN_FACE_NODES = 3
 
 
 class KratosDriver(BaseDriver):
-    """Reader for the Kratos Multiphysics model part (``.mdpa``).
+    """Reader and writer for the Kratos Multiphysics model part (``.mdpa``).
 
     ``Begin Nodes`` rows become ``node_x``/``node_y`` and, when any is non-zero,
-    ``node_z``; the elements become the fill-padded ``face_node_connectivity``, one face
-    row per element with its leading element and property ids dropped. A file mixing
-    element widths pads the short rows to the widest with ``-1``.
+    ``node_z``; three-or-more-node elements become the fill-padded
+    ``face_node_connectivity`` (one face row per element, the leading element id dropped),
+    while a file of only two-node elements becomes a 1D ``Mesh1d``. A file mixing face
+    widths pads the short rows to the widest with ``-1``. The per-element property id and
+    any ``NodalData``/``ElementalData`` ride along as data variables.
 
-    Documented limitations:
-        - **2D surface elements are preferred, else 3D volume elements become faces.**
-          When the file declares any ``Element2D*`` type those build the mesh; otherwise
-          the 3D elements are mapped verbatim -- a ``Element3D4N`` tetrahedron's four node
-          ids read as a four-node face (the Exodus precedent), not expanded into its
-          bounding triangles. Winding is judged in the ``xy`` plane like any other face.
+    Documented behaviour:
+        - **Faces beat edges; 2D surface faces beat 3D volumes.** Any element with three or
+          more nodes builds a 2D mesh and wins over two-node line elements (which, alone,
+          build a 1D ``Mesh1d``). Among faces, an ``Element2D*`` surface is preferred to a
+          3D volume, which is otherwise mapped verbatim -- a ``Element3D4N`` tetrahedron's
+          four node ids a four-node face (the Exodus precedent), not expanded into bounding
+          triangles. Winding is judged in the ``xy`` plane.
         - **The element type usually names the node count, else the row width gives it.**
           ``Element2D3N`` is three nodes; a name without a trailing ``<count>N``
           (``VMS3D``, ``MonolithicPFEM22D``) takes its node count from the first row. One
@@ -80,11 +91,17 @@ class KratosDriver(BaseDriver):
           is refused.
         - **Node ids are resolved through an id map.** Kratos numbers from 1 and may gap
           or reorder ids, so connectivity is resolved by position; the ``1`` base is
-          recorded for a writer.
+          recorded for the writer.
         - **Elements build the mesh; Conditions are a fallback.** A file with no
           ``Begin Elements`` connectivity builds from its ``Begin Conditions`` instead
-          (IGA / shape-optimisation surface meshes). ``Properties``, ``ModelPartData``
-          and ``SubModelPart`` blocks are read past.
+          (IGA / shape-optimisation surface meshes). ``Properties`` and ``SubModelPart``
+          are read past.
+        - **Data rides along as variables.** The property id is a ``property_id``
+          variable; ``NodalData``/``ElementalData`` become node/face variables (a vector
+          block split into per-component scalars). The ``NodalData`` fixity flag is dropped.
+        - **Writing emits a geometry model part.** :meth:`write` round-trips nodes and
+          elements; ``SubModelPart`` groups (need upstream pyramids-core#1740) are not yet
+          written.
         - The format carries no datum, so ``crs`` is ``None``.
 
     Example:
@@ -145,9 +162,11 @@ class KratosDriver(BaseDriver):
             lazy: Ignored -- an ``.mdpa`` is plain text and read eagerly.
 
         Returns:
-            ParsedMesh: Nodes, the fill-padded face connectivity built from the preferred
-                element set (or the conditions, when no elements carry connectivity), and
-                the element type recorded as metadata.
+            ParsedMesh: Nodes, plus either the fill-padded face connectivity (a 2D mesh) or
+                the edge connectivity (a 1D ``Mesh1d``), built from the preferred element
+                set -- or the conditions, when no elements carry connectivity. Element
+                types ride as metadata; the property id and any ``NodalData``/
+                ``ElementalData`` ride as data variables.
 
         Raises:
             FileFormatNotSupportedError: If the file declares no nodes, or no elements or
