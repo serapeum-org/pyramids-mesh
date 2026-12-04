@@ -59,6 +59,39 @@ def _geometry_crs(geometry) -> str | int | None:
     return _projection_to_crs(getattr(geometry, "projection", None))
 
 
+def _require_horizontal_2d(geometry, path: str) -> None:
+    """Refuse a DFSU whose geometry is not the horizontal 2-D flexible mesh.
+
+    mikeio returns a distinct geometry class for each DFSU kind. This driver builds only
+    the horizontal 2-D flexible mesh (``GeometryFM2D``); a layered 3-D mesh
+    (``GeometryFM3D``), a vertical profile/column, or any of the spectral geometries has a
+    different topology that this reader would otherwise pad into a flat 2-D mesh and return
+    as structurally wrong data with no error. Those are refused with a clear message naming
+    the geometry.
+
+    The check matches the exact class name rather than ``isinstance``: ``mikeio``'s
+    ``GeometryFMAreaSpectrum`` subclasses ``GeometryFM2D``, so an ``isinstance`` test would
+    wrongly accept a spectral file.
+
+    Reading layered 3-D DFSU is tracked separately -- it needs the layered-variable
+    machinery the Selafin 3-D work introduces, not a driver-local hack.
+
+    Args:
+        geometry: The mikeio geometry read from the opened file.
+        path: The source path, named in the error.
+
+    Raises:
+        FileFormatNotSupportedError: If the geometry is not a plain ``GeometryFM2D``.
+    """
+    name = type(geometry).__name__
+    if name != _HORIZONTAL_2D_GEOMETRY:
+        raise FileFormatNotSupportedError(
+            f"{path!r} is a {name} DFSU, which this driver cannot read: only the "
+            f"horizontal 2-D flexible mesh (GeometryFM2D) is supported. Layered 3-D, "
+            f"vertical-profile/column and spectral DFSU files are not handled yet."
+        )
+
+
 def _mikeio():
     """Import and return ``mikeio`` on demand, pinning matplotlib's backend first.
 
@@ -184,6 +217,7 @@ class _DfsuReader:
                 f"{self.path!r} could not be opened as a DFSU mesh: {error}"
             ) from error
         geometry = opened.geometry
+        _require_horizontal_2d(geometry, self.path)
         coordinates = np.asarray(geometry.node_coordinates, dtype=np.float64)
         node_x = coordinates[:, 0]
         node_y = coordinates[:, 1]

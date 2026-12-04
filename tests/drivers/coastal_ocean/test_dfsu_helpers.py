@@ -11,8 +11,12 @@ import pyramids  # noqa: F401  # isort:skip
 import types
 
 import pytest
+from pyramids.base._errors import FileFormatNotSupportedError
 
-from pyramids_mesh.drivers.coastal_ocean.mike import _geometry_crs
+from pyramids_mesh.drivers.coastal_ocean.mike import (
+    _geometry_crs,
+    _require_horizontal_2d,
+)
 
 
 def _geometry(projection):
@@ -48,3 +52,37 @@ class TestGeometryCrs:
         reference.ImportFromEPSG(32633)
         wkt = reference.ExportToWkt()
         assert _geometry_crs(_geometry(wkt)) == wkt
+
+
+class TestRequireHorizontal2d:
+    """D2/D3 -- only the horizontal 2-D flexible mesh is read; other kinds are refused.
+
+    The guard keys on the geometry's exact class name, which is what ``mikeio`` names each
+    kind, so a double named after the real mikeio class exercises the real behaviour
+    without the backend. ``GeometryFM2D`` is the one accepted name.
+    """
+
+    def test_accepts_plain_fm2d(self):
+        """A plain horizontal 2-D flexible-mesh geometry is accepted (no raise)."""
+
+        class GeometryFM2D:  # noqa: D401 - name is the signal the guard checks
+            pass
+
+        _require_horizontal_2d(GeometryFM2D(), "domain.dfsu")
+
+    @pytest.mark.parametrize(
+        "geometry_class_name",
+        [
+            "GeometryFM3D",
+            "GeometryFMVerticalProfile",
+            "GeometryFMVerticalColumn",
+            "GeometryFMAreaSpectrum",
+            "GeometryFMLineSpectrum",
+            "GeometryFMPointSpectrum",
+        ],
+    )
+    def test_refuses_non_horizontal_geometries(self, geometry_class_name):
+        """Layered 3-D, vertical and spectral DFSU geometries are refused by name."""
+        geometry = type(geometry_class_name, (), {})()
+        with pytest.raises(FileFormatNotSupportedError, match=geometry_class_name):
+            _require_horizontal_2d(geometry, "domain.dfsu")
