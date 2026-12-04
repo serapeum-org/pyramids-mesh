@@ -40,14 +40,15 @@ e28102245f84bdf4c63c5cf4132bc3614e529b1a4a6ca2329a6238b122bd9edc  r3d_bump_extra
 - **`qgismesh.slf`** — geometry written by **BlueKenue/QGIS** rather than by TELEMAC: 12,814 nodes, 25,007
   triangles, one `BOTTOM` field, projected UTM coordinates. A second, independent writer, and the file that shows
   `IPOBO` must be read from its own record — it carries 619 boundary nodes while leaving `IPARAM[7]` at zero.
-- **`r3d_bump.slf`** — a genuine layered 3D file: `NDP=6` prisms, 10,480 elements over 5 planes. The refusal path.
+- **`r3d_bump.slf`** — a genuine layered 3D file: `NDP=6` prisms, 10,480 elements over 5 planes. It reads as a
+  1,452-node, 2,620-triangle surface with a 5-layer axis; its bottom plane matches the extracted layer beside it.
 - **`r3d_bump_extracted_bottom_layer.slf`** — one layer extracted from that same run by TELEMAC itself: `NDP=3`
   triangles that inherit the parent's `IPARAM[6] = 5`. The file that forced the 3D guard onto `NDP`, since the
   plane count refuses a mesh that reads perfectly well. Keeping both halves of one run is deliberate: the pair is
   what shows that the plane count cannot be the test.
 
 The 3D file is the smaller `r3d_bump.slf` rather than the 5.0 MB `r3d_tidal_flats.slf` from the same source. Both
-are `NDP=6` prisms and exercise exactly the same refusal, so the larger one bought nothing but bytes in the
+are `NDP=6` prisms and exercise exactly the same layered read, so the larger one bought nothing but bytes in the
 history — and `r3d_bump.slf` has the advantage of being the parent of the extracted layer beside it.
 
 ## BSD-3-Clause notice for `qgismesh.slf`

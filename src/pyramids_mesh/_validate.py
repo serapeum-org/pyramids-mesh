@@ -626,7 +626,7 @@ def _signed_area_2(xs: np.ndarray, ys: np.ndarray) -> float:
 
 
 def check_shapes(parsed: ParsedMesh) -> None:
-    """Check every variable's declared shape against its element and time counts.
+    """Check every variable's declared shape against its element, time and layer counts.
 
     Reads ``shape`` only -- never ``values`` or ``loader`` -- so a lazy variable is
     validated without forcing a read. It also checks everything else that would
@@ -644,9 +644,10 @@ def check_shapes(parsed: ParsedMesh) -> None:
     Raises:
         ValueError: If a per-node or per-face array length disagrees with the topology,
             a variable carries both or neither of ``values``/``loader``, its location is
-            unknown, its shape does not equal ``(element_count,)`` (static) or
-            ``(len(time_values), element_count)`` (temporal), or its active mask does
-            not have that same shape.
+            unknown, its shape does not equal the axes its coordinates imply --
+            ``(time?, layer?, element_count)``, each leading axis present only when the
+            variable declares ``time_values``/``layer_values`` -- or its active mask
+            does not have that same shape.
 
     Examples:
         - A sound mesh passes silently; the check returns nothing and reads no values,
@@ -775,11 +776,16 @@ def check_shapes(parsed: ParsedMesh) -> None:
                 f"loader (lazy); it carries {carried}"
             )
         element_count = counts[var.location]
-        expected: tuple[int, ...]
+        # `(time?, layer?, element)` -- the axis order `_dimensions_for` labels and that
+        # pyramids reads. The layer axis is only legal when the variable declares the
+        # coordinate for it: an unlabelled middle axis is read as a time axis, so
+        # accepting one here would publish layers that index as time steps.
+        axes: list[int] = [element_count]
+        if var.layer_values is not None:
+            axes.insert(0, int(np.asarray(var.layer_values).shape[0]))
         if var.time_values is not None:
-            expected = (int(np.asarray(var.time_values).shape[0]), element_count)
-        else:
-            expected = (element_count,)
+            axes.insert(0, int(np.asarray(var.time_values).shape[0]))
+        expected: tuple[int, ...] = tuple(axes)
         if tuple(var.shape) != expected:
             raise ValueError(
                 f"variable {var_name!r} shape {tuple(var.shape)} does not match its "

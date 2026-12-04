@@ -39,6 +39,13 @@ from pyramids_mesh._validate import validate_and_normalise
 # the dataset's dimensions; the element count itself lives in ``shape``.
 _LOCATION_DIMENSION = {"node": "n_node", "face": "n_face", "edge": "n_edge"}
 
+# The axis-name a layered variable carries for its vertical axis. pyramids identifies the
+# layer axis positionally -- element last, time wherever `dimensions` names it, layer the
+# remaining middle axis -- so the only requirement on this name is that it is NOT
+# time-like: `time_axis_index` matches `time`/`t`/`time*`/`*_time`/`*_time_*` by name, and
+# a layer dimension caught by that would be mistaken for the time axis.
+_LAYER_DIMENSION = "n_layer"
+
 
 def _dimensions_for(parsed_var: ParsedVariable) -> tuple[str, ...]:
     """Return the dimension names a variable's shape corresponds to.
@@ -46,18 +53,26 @@ def _dimensions_for(parsed_var: ParsedVariable) -> tuple[str, ...]:
     Shared with the active-mask sibling, which describes the same elements over the same
     time axis and so must be labelled the same way.
 
+    The order is ``(time?, layer?, element)``, which is the layout pyramids reads: the
+    element axis last, the time axis wherever it is named, and the layer axis the one
+    left between them. A layered variable **must** be labelled here -- an unlabelled
+    two-axis array falls back to "the leading axis of a >1-D array is time", so its layer
+    axis would be read as a time axis instead.
+
     Args:
         parsed_var: The parsed variable.
 
     Returns:
-        tuple[str, ...]: ``(location_dim,)``, or ``("time", location_dim)`` when the
-            variable carries a time coordinate.
+        tuple[str, ...]: The dimension names, in array-axis order.
     """
     # `check_shapes` has already rejected any other location, so this cannot miss.
     dimension = _LOCATION_DIMENSION[parsed_var.location]
+    names = [dimension]
+    if parsed_var.layer_values is not None:
+        names.insert(0, _LAYER_DIMENSION)
     if parsed_var.time_values is not None:
-        return ("time", dimension)
-    return (dimension,)
+        names.insert(0, "time")
+    return tuple(names)
 
 
 def _as_float_array(values: np.ndarray | None) -> np.ndarray | None:
@@ -143,14 +158,21 @@ class ParsedVariable:
         standard_name: A CF standard name, if known.
         nodata: The fill/no-data value, if the file declares one.
         time_values: The time coordinate, when the variable varies in time.
+        layer_values: The vertical coordinate, when the variable is layered -- a
+            uniformly layered 3D file such as a TELEMAC 3D Selafin (issue #153). Setting
+            it declares a layer axis, which is what makes ``n_layer``, ``layer_values``
+            and ``selection.isel_layer`` read the array as ``(time?, layer, element)``;
+            leaving it ``None`` keeps the 2D ``(time?, element)`` reading. It is the
+            uniform case only: a **ragged** per-column file still belongs under design
+            section 21.1's rule, and ``VolumeTopology`` is the model for that.
         active: A per-step active (wet/dry) mask, attached as a sibling variable rather
             than folded into the values (see design section 21.2).
         attributes: Extra per-variable metadata to carry onto the built
             ``MeshVariable``. It exists because a format often declares something with
             no field of its own here and no home on the dataset -- DAT's ``RT_JULIAN``
             reference time and ``TIMEUNITS``, or a NetCDF variable's CF attributes.
-            ``time_values`` is reserved: it is set from ``time_values`` and an entry of
-            that name here would contradict it.
+            ``time_values`` and ``layer_values`` are reserved: each is set from the field
+            of that name and an entry here would contradict it.
     """
 
     location: str
@@ -161,6 +183,7 @@ class ParsedVariable:
     standard_name: str | None = None
     nodata: float | None = None
     time_values: np.ndarray | None = None
+    layer_values: np.ndarray | None = None
     active: np.ndarray | None = None
     attributes: dict[str, Any] = field(default_factory=dict)
 
@@ -1146,20 +1169,24 @@ class BaseDriver:
         """Build one ``MeshVariable`` from a :class:`ParsedVariable`.
 
         Raises:
-            ValueError: If ``attributes`` carries a ``time_values`` entry of its own.
-                That key is set from ``time_values``, so accepting both would let a
-                driver silently publish a time axis that contradicts the one the
-                variable's dimensions were labelled from.
+            ValueError: If ``attributes`` carries a ``time_values`` or ``layer_values``
+                entry of its own. Each key is set from the field of that name, so
+                accepting both would let a driver silently publish a time or layer axis
+                that contradicts the one the variable's dimensions were labelled from.
         """
         attributes: dict[str, Any] = dict(parsed_var.attributes)
-        if "time_values" in attributes:
-            raise ValueError(
-                f"variable {var_name!r} sets 'time_values' in attributes, which is "
-                f"reserved: it is written from ParsedVariable.time_values, and two "
-                f"sources for one time axis can disagree"
-            )
-        if parsed_var.time_values is not None:
-            attributes["time_values"] = np.asarray(parsed_var.time_values)
+        for reserved, source in (
+            ("time_values", parsed_var.time_values),
+            ("layer_values", parsed_var.layer_values),
+        ):
+            if reserved in attributes:
+                raise ValueError(
+                    f"variable {var_name!r} sets {reserved!r} in attributes, which is "
+                    f"reserved: it is written from ParsedVariable.{reserved}, and two "
+                    f"sources for one axis can disagree"
+                )
+            if source is not None:
+                attributes[reserved] = np.asarray(source)
         dimensions = _dimensions_for(parsed_var)
         return MeshVariable(
             name=var_name,

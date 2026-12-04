@@ -138,16 +138,19 @@ def test_selafin_plane_count_zero_or_one_is_2d(tmp_path, planes):
     assert dataset.mesh.n_node == 4
 
 
-def test_selafin_layered_3d_file_is_refused(tmp_path):
-    """A genuine 3D file (planes > 1) is refused, not read as a malformed 2D mesh.
+def test_selafin_layered_3d_file_reads_as_layers(tmp_path):
+    """A genuine 3D file (planes > 1) reads as a layered mesh, not a malformed 2D one.
 
-    The fixture is a real layered file: three planes over a 4-node surface give 12 nodes
-    and prism (6-node) connectivity. The earlier cut returned that 12-node, 6-vertex mesh
-    while claiming "surface only"; this pins the refusal instead.
+    The fixture is a correctly stacked layered file: three planes over the 4-node unit
+    square, so 12 nodes, and two prism layers of the square's two triangles, so 4 prisms
+    whose upper layer is the lower one shifted by the 4-node surface. Reading it as flat
+    2D would return all 12 nodes under 6-vertex faces; reading it as layers returns the
+    4-node, 2-triangle surface with a 3-layer axis.
     """
     nx = [0.0, 1.0, 1.0, 0.0] * 3
     ny = [0.0, 0.0, 1.0, 1.0] * 3
-    prisms = [[1, 2, 3, 5, 6, 7], [1, 3, 4, 5, 7, 8]]
+    bottom = [[1, 2, 3, 5, 6, 7], [1, 3, 4, 5, 7, 8]]
+    prisms = bottom + [[node + 4 for node in row] for row in bottom]
     iparam = [1, 0, 0, 0, 0, 0, 3, 0, 0, 0]
     path = _write(
         tmp_path,
@@ -159,8 +162,111 @@ def test_selafin_layered_3d_file_is_refused(tmp_path):
         values=[[list(range(12))]],
         iparam=iparam,
     )
-    with pytest.raises(FileFormatNotSupportedError, match="layered 3D Selafin file"):
-        SelafinDriver().read(path)
+
+    dataset = SelafinDriver().read(path)
+
+    assert (dataset.n_node, dataset.n_face, dataset.n_layer) == (4, 2, 3), (
+        f"expected (4, 2, 3), got {(dataset.n_node, dataset.n_face, dataset.n_layer)}"
+    )
+    assert dataset.get("Z").shape == (1, 3, 4), (
+        f"expected (1, 3, 4), got {dataset.get('Z').shape}"
+    )
+    # The slab is stacked plane-major, so plane p holds nodes 4p..4p+3.
+    np.testing.assert_allclose(
+        np.asarray(dataset.get("Z").data)[0],
+        np.arange(12, dtype=float).reshape(3, 4),
+    )
+
+
+def _layered_fixture(tmp_path, planes, times, name="layered.slf"):
+    """Write a correctly stacked layered 3D fixture over the 4-node unit square.
+
+    Args:
+        tmp_path: The test's temporary directory.
+        planes: The plane count; ``planes - 1`` prism layers are written.
+        times: The time coordinate; one value block is written per entry.
+        name: The file name to write under ``tmp_path``.
+
+    Returns:
+        str: The written file's path.
+    """
+    surface = ([1, 2, 3], [1, 3, 4])
+    prisms = [
+        [node + layer * 4 for node in row] + [node + (layer + 1) * 4 for node in row]
+        for layer in range(planes - 1)
+        for row in surface
+    ]
+    npoin = 4 * planes
+    return _write(
+        tmp_path,
+        name=name,
+        node_x=[0.0, 1.0, 1.0, 0.0] * planes,
+        node_y=[0.0, 0.0, 1.0, 1.0] * planes,
+        ikle=prisms,
+        variable_names=["Z               M               "] if times else [],
+        times=times,
+        values=[
+            [[float(step * 100 + node) for node in range(npoin)]]
+            for step in range(len(times))
+        ],
+        planes=planes,
+    )
+
+
+def test_selafin_layered_write_picks_the_layer_axis_over_an_equal_time_count(tmp_path):
+    """A layered file round-trips when its plane count equals its timestep count.
+
+    Test scenario:
+        The writer folds the layer axis back into the single node axis Selafin stores by
+        matching the array's second-to-last axis against the plane count. With 3 planes
+        and 3 timesteps both axes are 3, so that match is ambiguous on shape alone and a
+        writer that collapsed the wrong one would emit a block of the wrong width or
+        transpose the planes. The values must survive unchanged.
+    """
+    path = _layered_fixture(tmp_path, planes=3, times=[0.0, 3600.0, 7200.0])
+    source = SelafinDriver().read(path)
+    assert (source.n_layer, source.get("Z").shape) == (3, (3, 3, 4)), (
+        f"fixture is not the ambiguous case: n_layer={source.n_layer}, "
+        f"shape={source.get('Z').shape}"
+    )
+
+    out = str(tmp_path / "round_trip.slf")
+    source.io.to_file(out, driver="selafin")
+    back = SelafinDriver().read(out)
+
+    assert (back.n_node, back.n_face, back.n_layer) == (4, 2, 3), (
+        f"expected (4, 2, 3), got {(back.n_node, back.n_face, back.n_layer)}"
+    )
+    np.testing.assert_allclose(
+        np.asarray(back.get("Z").data),
+        np.asarray(source.get("Z").data),
+        err_msg="the layer and time axes were confused across the round trip",
+    )
+
+
+def test_selafin_layered_geometry_only_file_reads_its_surface_mesh(tmp_path):
+    """A 3D file carrying no variables still reads as its surface mesh.
+
+    Test scenario:
+        The layer axis reaches the dataset on the variables, so a prism file with no
+        variable records has nothing to carry it: ``n_layer`` is ``None``. The mesh must
+        still be the divided-out surface -- 4 nodes and 2 triangles, not the 12
+        nodes and 4 prisms the file stores -- because the geometry derivation runs
+        off the header,
+        independently of whether any data follows it.
+    """
+    path = _layered_fixture(tmp_path, planes=3, times=[], name="geometry_3d.slf")
+
+    dataset = SelafinDriver().read(path)
+
+    assert (dataset.n_node, dataset.n_face) == (4, 2), (
+        f"expected the 4-node, 2-triangle surface, got "
+        f"{(dataset.n_node, dataset.n_face)}"
+    )
+    assert dataset.n_layer is None, (
+        f"no variable carries a layer axis, so n_layer must be None, got "
+        f"{dataset.n_layer}"
+    )
 
 
 def test_selafin_parallel_subdomain_file_refused(tmp_path):
@@ -496,11 +602,14 @@ def test_selafin_all_zero_boundary_record_adds_no_variable(tmp_path):
     assert "n_boundary_nodes" not in dataset.global_attributes
 
 
-def test_selafin_can_open_declines_a_layered_3d_file(tmp_path):
+def test_selafin_can_open_declines_a_prism_file_with_no_plane_count(tmp_path):
     """can_open answers for readability: a file the read refuses is not claimed.
 
-    Auto-detection trusts can_open, so claiming a prism file and then throwing from read
-    would turn a clean "no driver" into a hard failure part-way through dispatch.
+    A layered file is now claimed and read (see ``TestLayered3dRead``); what is still
+    refused is a prism file whose plane count cannot divide its counts -- here a
+    declared count of zero, so no stacked layout holds. Auto-detection trusts
+    can_open, so claiming such a file and then throwing from read would turn a clean
+    "no driver" into a hard failure part-way through dispatch.
     """
     nx = [0.0, 1.0, 1.0, 0.0] * 2
     ny = [0.0, 0.0, 1.0, 1.0] * 2
