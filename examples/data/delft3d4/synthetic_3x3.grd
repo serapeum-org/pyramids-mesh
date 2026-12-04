@@ -1,0 +1,12 @@
+* Deltares RGFGRID curvilinear grid (synthetic fixture, authored to the documented format)
+* A regular 3 x 3 grid of points -> 4 quad cells. Cartesian, metres.
+Coordinate System = Cartesian
+Missing Value = -9.9999900000000003E+02
+       3       3
+       0       0       0
+ ETA=    1   0.0000000E+00   1.0000000E+02   2.0000000E+02
+ ETA=    2   0.0000000E+00   1.0000000E+02   2.0000000E+02
+ ETA=    3   0.0000000E+00   1.0000000E+02   2.0000000E+02
+ ETA=    1   0.0000000E+00   0.0000000E+00   0.0000000E+00
+ ETA=    2   1.0000000E+02   1.0000000E+02   1.0000000E+02
+ ETA=    3   2.0000000E+02   2.0000000E+02   2.0000000E+02
