@@ -32,7 +32,7 @@ import numpy as np
 from pyramids.base._errors import FileFormatNotSupportedError
 from pyramids.netcdf.ugrid import MESH_DRIVER_API_VERSION
 
-from pyramids_mesh._base import BaseDriver, ParsedMesh
+from pyramids_mesh._base import BaseDriver, ParsedMesh, ParsedVariable
 from pyramids_mesh._text import iter_records, native_id_map
 
 # Kratos comments open with `//`, C++-style, not `#`.
@@ -172,6 +172,7 @@ class _ElementGroup:
         self.node_count = node_count
         self.two_dimensional = two_dimensional
         self.vertices: list[list[int]] = []
+        self.prop_ids: list[int] = []
 
 
 class _Scan:
@@ -292,6 +293,7 @@ class _Scan:
                 f"{self.path!r} has a short {self._group.element_type} row: expected an "
                 f"element id, a property id and {count} node ids, found {len(tokens)}"
             )
+        self._group.prop_ids.append(_as_int(self.path, self._block, tokens[1]))
         self._group.vertices.append(
             [_as_int(self.path, self._block, tok) for tok in tokens[2 : 2 + count]]
         )
@@ -355,6 +357,7 @@ class _Scan:
             original_start_index=1,
             node_z=node_z if np.any(node_z != 0.0) else None,
             crs=None,
+            variables=self._property_id_variable(chosen, "face"),
             global_attributes={
                 "source": "Kratos",
                 "element_types": types,
@@ -363,6 +366,25 @@ class _Scan:
             topology_dimension=2,
             mesh_name="mesh2d",
         )
+
+    @staticmethod
+    def _property_id_variable(
+        chosen: list[_ElementGroup], location: str
+    ) -> dict[str, ParsedVariable]:
+        """The per-element Kratos property (material) id, as one int variable.
+
+        The second column of every element/condition row is the property id Kratos binds
+        a material/region to; it is kept here as a ``location`` variable (``"face"`` for a
+        2D mesh, ``"edge"`` for a 1D network) in element order.
+        """
+        prop_ids = np.array(
+            [pid for group in chosen for pid in group.prop_ids], dtype=np.int64
+        )
+        return {
+            "property_id": ParsedVariable(
+                location=location, shape=prop_ids.shape, values=prop_ids
+            )
+        }
 
     def _build_network(
         self,
@@ -395,6 +417,7 @@ class _Scan:
             original_start_index=1,
             node_z=node_z if np.any(node_z != 0.0) else None,
             crs=None,
+            variables=self._property_id_variable(chosen, "edge"),
             global_attributes={
                 "source": "Kratos",
                 "element_types": types,

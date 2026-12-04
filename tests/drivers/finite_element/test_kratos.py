@@ -425,6 +425,19 @@ def test_two_node_elements_build_a_one_dimensional_mesh():
     assert result.n_edge == 2
 
 
+def test_property_id_is_kept_as_a_face_variable(tmp_path):
+    """The per-element property/material id survives as a face-located variable."""
+    text = (
+        "Begin Nodes\n1 0 0 0\n2 1 0 0\n3 0 1 0\n4 1 1 0\nEnd Nodes\n"
+        "Begin Elements Element2D3N\n1 7 1 2 3\n2 9 1 3 4\nEnd Elements\n"
+    )
+    ds = _read(_write(tmp_path, "props.mdpa", text))
+
+    var = ds.get("property_id")
+    assert var.location == "face"
+    assert [int(v) for v in var.data] == [7, 9]
+
+
 def test_two_node_element_edges_resolve_through_the_id_map(tmp_path):
     """The 1D edges carry the file's node ids resolved by position, 0-based."""
     text = (
