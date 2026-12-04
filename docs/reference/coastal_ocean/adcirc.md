@@ -41,6 +41,12 @@ bed = mesh.get("node_z")      # ADCIRC bathymetric depth
 - **Results come from `fort.63.nc` only.** A plain ASCII `fort.63` is not read here; without
   a `fort.63.nc` sibling the bare mesh is returned. Each `(time, node)` array in the NetCDF
   becomes a node-located variable over the `time` axis; values are lazy.
+- **Boundary sections become a `boundary_marker` node variable.** The `NOPE`/`NBOU` open-
+  and land-boundary node-strings after the element table are read into a per-node integer
+  flag (`0` interior, `1` open, `2` land; an open node shared with a land segment keeps
+  `1`). A grid with no boundary sections gains no such variable. The per-segment *grouping*
+  is not preserved — that needs a boundary primitive in the mesh model, reported upstream
+  (`pyramids-core#1741`).
 - **No CRS.** `fort.14` carries lon/lat but declares no authority, so `crs` is `None` rather
   than guessed. `depth` is ADCIRC bathymetric depth (positive down), carried verbatim as
   `node_z`.

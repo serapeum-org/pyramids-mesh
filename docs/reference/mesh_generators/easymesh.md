@@ -49,8 +49,10 @@ Easymesh also writes a third `.s` sides file and closes each file with two trail
 - **The index base is read from the first node id** — Easymesh is 0-based; the base is taken
   from the first node (the remaining ids are assumed contiguous from it, see below), resolved
   to 0-based and recorded for a writer.
-- **Node markers, element neighbours, side ids, the circumcentre and the sign are ignored**,
-  and no CRS is declared — the format carries none, so `crs` is `None` rather than guessed.
+- **The node marker is read** into a `node_marker` integer node variable (the third `.n`
+  column); a pair whose nodes stop at `x y` gains no such variable. **The element
+  neighbours, side ids, the circumcentre and the sign are ignored**, and no CRS is declared
+  — the format carries none, so `crs` is `None` rather than guessed.
 - **The `.e` suffix is shared with the [Exodus II](../finite_element/exodus.md) driver.** Dispatch resolves by
   content, not registration order: an Exodus `.e` is binary NetCDF (its sniff declines an ASCII
   file) and this driver requires a sibling `.n`, which an Exodus `.e` never has — so each real
