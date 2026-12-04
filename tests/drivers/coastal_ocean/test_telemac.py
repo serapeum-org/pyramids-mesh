@@ -602,11 +602,14 @@ def test_selafin_all_zero_boundary_record_adds_no_variable(tmp_path):
     assert "n_boundary_nodes" not in dataset.global_attributes
 
 
-def test_selafin_can_open_declines_a_layered_3d_file(tmp_path):
+def test_selafin_can_open_declines_a_prism_file_with_no_plane_count(tmp_path):
     """can_open answers for readability: a file the read refuses is not claimed.
 
-    Auto-detection trusts can_open, so claiming a prism file and then throwing from read
-    would turn a clean "no driver" into a hard failure part-way through dispatch.
+    A layered file is now claimed and read (see ``TestLayered3dRead``); what is still
+    refused is a prism file whose plane count cannot divide its counts -- here a
+    declared count of zero, so no stacked layout holds. Auto-detection trusts
+    can_open, so claiming such a file and then throwing from read would turn a clean
+    "no driver" into a hard failure part-way through dispatch.
     """
     nx = [0.0, 1.0, 1.0, 0.0] * 2
     ny = [0.0, 0.0, 1.0, 1.0] * 2
