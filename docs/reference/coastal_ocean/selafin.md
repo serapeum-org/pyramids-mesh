@@ -78,7 +78,11 @@ date record and the boundary numbering.
   `n_boundary_nodes` on the dataset. It is an ordering TELEMAC uses to attach boundary
   conditions, not a mask, and not recoverable from the topology. It is read from its own
   record rather than trusted to `IPARAM[7]` — BlueKenue writes a populated record while
-  leaving that count at zero — and a record of all zeros adds no variable at all.
+  leaving that count at zero — and a record of all zeros adds no variable at all. On a
+  layered 3D file the variable is shaped `(nplan, surface_npoin)` and `n_boundary_nodes`
+  counts across all planes rather than over the surface mesh the dataset publishes,
+  since that is how such a file numbers its boundary nodes: the 5-plane sample reports
+  1410, where TELEMAC's own extraction of the same surface reports 282.
 - **`can_open` answers for readability, not just for the format.** Auto-detection trusts
   it, so the sniff reads the same header fields the read-time guards use — it shares the
   one `_layering` rule with the read, so it claims a layered 3D file exactly when the read

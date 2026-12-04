@@ -270,7 +270,10 @@ class SelafinDriver(BaseDriver):
           to attach boundary conditions, so it is carried through a read and written back
           into its own record. Each is omitted rather than faked when the file has none,
           and ``IPOBO`` is read from its record rather than trusted to ``IPARAM[7]``:
-          BlueKenue writes a populated record while leaving that count at zero.
+          BlueKenue writes a populated record while leaving that count at zero. On a
+          layered 3D file both the variable and the ``n_boundary_nodes`` count span the
+          whole 3D node set, not the surface mesh the dataset publishes, because such a
+          file numbers its boundary nodes across all planes at once.
         - **Selafin variables are node-located, always.** The location is not inferred
           from an array length.
         - **The IKLE row/column order is row-major**, one element's ``NDP`` node ids
@@ -1443,6 +1446,14 @@ class _SelafinReader:
         # Only when there is a numbering to count. A mesh whose IPOBO is all zeros has no
         # boundary nodes declared, and gets neither this key nor the node variable, so the
         # two cannot disagree.
+        #
+        # On a layered 3D file this counts the whole 3D node set, matching the layered
+        # `boundary_node_number` variable it is paired with rather than the surface mesh
+        # the dataset publishes: 1410 on the 5-plane sample, where TELEMAC's own
+        # extraction of that one surface reports 282. Deliberate -- the count must agree
+        # with the variable beside it, and that variable is layered because the planes
+        # are numbered independently (see `_boundary_variable`). Dividing by nplan would
+        # make the scalar contradict its own array.
         n_boundary = 0 if self.ipobo is None else int(np.count_nonzero(self.ipobo))
         if n_boundary:
             attributes["n_boundary_nodes"] = n_boundary
