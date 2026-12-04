@@ -27,7 +27,7 @@ import numpy as np
 from pyramids.base._errors import FileFormatNotSupportedError
 from pyramids.netcdf.ugrid import MESH_DRIVER_API_VERSION
 
-from pyramids_mesh._base import BaseDriver, ParsedMesh
+from pyramids_mesh._base import BaseDriver, ParsedMesh, ParsedVariable
 from pyramids_mesh._text import iter_records
 
 _NODE = ".node"
@@ -56,9 +56,13 @@ class TriangleDriver(BaseDriver):
         - **TetGen tetrahedra are read as 4-node faces.** The element node list is taken
           verbatim as the face connectivity; no 3-D cell topology is derived here. Faces
           are normalised to counter-clockwise winding on the ``xy`` projection.
-        - **Per-vertex attributes and boundary markers are ignored**, and no CRS is
-          declared -- the format carries none, so ``crs`` is ``None`` rather than guessed.
-          For a 3-D mesh the third coordinate becomes a ``node_z`` variable.
+        - **Per-vertex attributes and the boundary marker are read** into node variables
+          when the ``.node`` header declares them: each of the ``<#attrs>`` columns becomes
+          a float ``node_attribute_<n>`` (1-based) and the ``<#bndmarkers>`` column becomes
+          an integer ``node_marker``. A plain ``id x y`` file (no attribute or marker
+          columns) gains no such variables. No CRS is declared -- the format carries none,
+          so ``crs`` is ``None`` rather than guessed. For a 3-D mesh the third coordinate
+          becomes a ``node_z`` variable.
 
     Example:
         Read a Triangle/TetGen pair by either of its files (shown, not run as a doctest --
@@ -184,8 +188,23 @@ class TriangleDriver(BaseDriver):
                 f"(or the reverse) must both be present"
             )
         node_path, ele_path = pair
-        node_x, node_y, node_z, base = self._read_nodes(node_path)
+        node_x, node_y, node_z, base, attributes, markers = self._read_nodes(node_path)
         faces = self._read_elements(ele_path)
+        variables: dict[str, ParsedVariable] = {}
+        for index, attribute in enumerate(attributes, start=1):
+            variables[f"node_attribute_{index}"] = ParsedVariable(
+                location="node",
+                shape=(int(attribute.shape[0]),),
+                values=attribute,
+                attributes={"long_name": f"Triangle/TetGen vertex attribute {index}"},
+            )
+        if markers is not None:
+            variables["node_marker"] = ParsedVariable(
+                location="node",
+                shape=(int(markers.shape[0]),),
+                values=markers,
+                attributes={"long_name": "Triangle/TetGen node boundary marker"},
+            )
         return ParsedMesh(
             node_x=node_x,
             node_y=node_y,
@@ -196,6 +215,7 @@ class TriangleDriver(BaseDriver):
             original_start_index=base,
             node_z=node_z,
             crs=None,
+            variables=variables,
             global_attributes={"source": "Triangle/TetGen"},
             topology_dimension=2,
             mesh_name="mesh2d",
@@ -203,22 +223,32 @@ class TriangleDriver(BaseDriver):
 
     def _read_nodes(
         self, node_path: str
-    ) -> tuple[np.ndarray, np.ndarray, np.ndarray | None, int]:
-        """Parse the ``.node`` file into coordinates and the detected index base.
+    ) -> tuple[
+        np.ndarray,
+        np.ndarray,
+        np.ndarray | None,
+        int,
+        list[np.ndarray],
+        np.ndarray | None,
+    ]:
+        """Parse the ``.node`` file into coordinates, base, attributes and marker.
 
         Args:
             node_path: The ``.node`` file.
 
         Returns:
-            tuple: ``(node_x, node_y, node_z, base)`` -- the x and y coordinates, the z
-                coordinates when ``dim == 3`` else ``None``, and the vertex id base.
+            tuple: ``(node_x, node_y, node_z, base, attributes, markers)`` -- the x and y
+                coordinates, the z coordinates when ``dim == 3`` else ``None``, the vertex
+                id base, the ``<#attrs>`` per-vertex attribute columns as a list of float64
+                arrays (empty when none), and the ``<#bndmarkers>`` boundary-marker column
+                as an int64 array, or ``None`` when the header declares no marker column.
 
         Raises:
             FileFormatNotSupportedError: On a malformed header, an unsupported
                 dimension, or fewer vertex lines than the header declares.
         """
         records = list(iter_records(node_path))
-        count, dim = self._dimensions(records, node_path)
+        count, dim, n_attrs, n_markers = self._dimensions(records, node_path)
         rows = records[1 : 1 + count]
         if len(rows) < count:
             raise FileFormatNotSupportedError(
@@ -230,10 +260,77 @@ class TriangleDriver(BaseDriver):
             dtype=np.float64,
         )
         node_z = coordinates[:, 2] if dim == 3 else None
-        return coordinates[:, 0], coordinates[:, 1], node_z, base
+        attributes, markers = self._read_attributes_and_marker(
+            rows, node_path, dim=dim, n_attrs=n_attrs, n_markers=n_markers
+        )
+        return coordinates[:, 0], coordinates[:, 1], node_z, base, attributes, markers
 
-    def _dimensions(self, records: list, node_path: str) -> tuple[int, int]:
-        """Return the vertex count and spatial dimension from the ``.node`` header.
+    @staticmethod
+    def _read_attributes_and_marker(
+        rows: list[tuple[str, list[str]]],
+        node_path: str,
+        *,
+        dim: int,
+        n_attrs: int,
+        n_markers: int,
+    ) -> tuple[list[np.ndarray], np.ndarray | None]:
+        """Read the attribute columns and the boundary marker the header declares.
+
+        The columns after the ``dim`` coordinates are, in order, ``n_attrs`` float
+        attribute columns and then the boundary marker (present when ``n_markers >= 1``).
+        Both are read only when every vertex row actually carries them; a header that
+        declares more columns than the rows hold is declined rather than read partially.
+
+        Args:
+            rows: The vertex records, each ``(id, [coords..., attrs..., marker])``.
+            node_path: The ``.node`` path, for error messages.
+            dim: The spatial dimension (how many leading columns are coordinates).
+            n_attrs: The number of per-vertex attribute columns the header declares.
+            n_markers: ``1`` when the header declares a boundary-marker column, else ``0``.
+
+        Returns:
+            tuple: ``(attributes, markers)`` -- a list of ``n_attrs`` float64 arrays and
+                the int64 marker array (or ``None`` when ``n_markers`` is 0).
+
+        Raises:
+            FileFormatNotSupportedError: When a row is missing a declared column, or an
+                attribute/marker value is not numeric.
+        """
+        needed = dim + n_attrs + n_markers
+        if needed <= dim:
+            return [], None
+        if any(len(fields) < needed for _, fields in rows):
+            raise FileFormatNotSupportedError(
+                f"{node_path!r} header declares {n_attrs} attribute(s) and "
+                f"{n_markers} marker(s) but a vertex line holds too few columns"
+            )
+        try:
+            attributes = [
+                np.array(
+                    [float(fields[dim + i]) for _, fields in rows], dtype=np.float64
+                )
+                for i in range(n_attrs)
+            ]
+            markers = (
+                np.array(
+                    [int(fields[dim + n_attrs]) for _, fields in rows], dtype=np.int64
+                )
+                if n_markers
+                else None
+            )
+        except ValueError as error:
+            raise FileFormatNotSupportedError(
+                f"{node_path!r} has a non-numeric attribute or marker value: {error}"
+            ) from error
+        return attributes, markers
+
+    def _dimensions(self, records: list, node_path: str) -> tuple[int, int, int, int]:
+        """Return the vertex count, dimension, attribute count and marker count.
+
+        Returns:
+            tuple: ``(count, dim, n_attrs, n_markers)`` from the ``.node`` header
+                ``<#verts> <dim> [<#attrs> [<#bndmarkers>]]``; the attribute and marker
+                counts default to ``0`` when the header omits them.
 
         Raises:
             FileFormatNotSupportedError: On an empty or non-integer header, or a
@@ -251,7 +348,9 @@ class TriangleDriver(BaseDriver):
             raise FileFormatNotSupportedError(
                 f"{node_path!r} declares dimension {dim}; only 2 or 3 is supported"
             )
-        return count, dim
+        n_attrs = header[2] if len(header) >= 3 and header[2] > 0 else 0
+        n_markers = 1 if len(header) >= 4 and header[3] >= 1 else 0
+        return count, dim, n_attrs, n_markers
 
     def _read_elements(self, ele_path: str) -> np.ndarray:
         """Parse the ``.ele`` file into the element node connectivity.

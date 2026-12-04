@@ -210,3 +210,50 @@ def test_read_rejects_too_few_element_lines(tmp_path):
     )
     with pytest.raises(FileFormatNotSupportedError, match="declares 2 elements"):
         TriangleDriver().read(node)
+
+
+def _tri_pair(tmp_path, node_text):
+    """Write a .node with the given text plus a one-triangle .ele, return the .node path."""
+    (tmp_path / "t.node").write_text(node_text)
+    (tmp_path / "t.ele").write_text("1 3 0\n0 0 1 2\n")
+    return tmp_path / "t.node"
+
+
+def test_boundary_marker_is_read_as_an_integer_node_variable(tmp_path):
+    """The .node boundary-marker column (S3) becomes an int node_marker variable."""
+    node = "3 2 0 1\n0 0.0 0.0 1\n1 1.0 0.0 0\n2 0.0 1.0 1\n"
+    dataset = _read(_tri_pair(tmp_path, node))
+    marker = dataset.get("node_marker")
+    assert marker is not None
+    assert marker.location == "node"
+    assert marker.shape == (3,)
+    assert marker.data.tolist() == [1, 0, 1]
+
+
+def test_vertex_attributes_are_read_as_node_variables(tmp_path):
+    """The .node attribute columns (S3) become float node_attribute_N variables."""
+    node = "3 2 2 0\n0 0.0 0.0 10.5 1.0\n1 1.0 0.0 11.5 2.0\n2 0.0 1.0 12.5 3.0\n"
+    dataset = _read(_tri_pair(tmp_path, node))
+    first = dataset.get("node_attribute_1")
+    second = dataset.get("node_attribute_2")
+    assert first is not None and second is not None
+    assert first.location == "node" and first.shape == (3,)
+    assert first.data.tolist() == pytest.approx([10.5, 11.5, 12.5])
+    assert second.data.tolist() == pytest.approx([1.0, 2.0, 3.0])
+
+
+def test_committed_pair_surfaces_marker_and_attribute():
+    """The committed mesh.node (dim=3, 1 attr, 1 marker) surfaces both (S3)."""
+    dataset = _read(_NODE)
+    assert dataset.get("node_marker") is not None
+    assert dataset.get("node_marker").shape == (89,)
+    assert dataset.get("node_attribute_1") is not None
+    assert dataset.get("node_attribute_1").shape == (89,)
+
+
+def test_plain_node_file_has_no_marker_or_attribute_variables(tmp_path):
+    """A plain 'id x y' .node (0 attrs, 0 markers) is unaffected (S3)."""
+    node = "3 2 0 0\n0 0.0 0.0\n1 1.0 0.0\n2 0.0 1.0\n"
+    dataset = _read(_tri_pair(tmp_path, node))
+    assert "node_marker" not in dataset.variable_names
+    assert not any(n.startswith("node_attribute_") for n in dataset.variable_names)
