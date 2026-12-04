@@ -572,7 +572,7 @@ class SelafinDriver(BaseDriver):
         # no layer axis at all.
         planes = int(getattr(dataset, "n_layer", None) or 0)
         n_surface = len(np.asarray(mesh.node_x))
-        if planes > 1:
+        if planes >= _MIN_STACKED_PLANES:
             ikle = self._extrude_prisms(ikle, planes, n_surface)
         # The reader added the origin, so writing absolute coordinates against a zero
         # origin preserves the values -- but only at float64. At float32 the whole mantissa
@@ -582,7 +582,7 @@ class SelafinDriver(BaseDriver):
         origin = self._coordinate_origin(dataset)
         node_x = (np.asarray(mesh.node_x, dtype=np.float64) - origin[0]).tolist()
         node_y = (np.asarray(mesh.node_y, dtype=np.float64) - origin[1]).tolist()
-        if planes > 1:
+        if planes >= _MIN_STACKED_PLANES:
             # Every plane carries the same x/y -- which is what the read relied on to
             # take the surface from the first plane.
             node_x = node_x * planes
