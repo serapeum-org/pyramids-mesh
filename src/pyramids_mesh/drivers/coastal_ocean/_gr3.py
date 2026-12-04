@@ -115,3 +115,84 @@ def read_gr3_grid(handle: TextIO, *, allow_quads: bool, source: str):
     for index, vertices in enumerate(element_nodes):
         faces[index, : len(vertices)] = vertices
     return nodes[:, 0], nodes[:, 1], nodes[:, 2], faces
+
+
+# Per-node boundary-type flags for the ``NOPE``/``NBOU`` sections.
+_INTERIOR, _OPEN, _LAND = 0, 1, 2
+
+
+def read_gr3_boundaries(handle: TextIO, n_node: int) -> np.ndarray | None:
+    """Read the ``NOPE``/``NBOU`` boundary sections into a per-node boundary-type flag.
+
+    Call it with the handle :func:`read_gr3_grid` left positioned just after the element
+    block. A ``fort.14``/``.gr3`` grid closes with an open-boundary section
+    (``NOPE`` segments, each ``NVDLL`` nodes) and a land-boundary section (``NBOU``
+    segments, each ``NVELL`` nodes with a type), each node given as a 1-based id. This
+    reads them into a flag per node: ``0`` interior, ``1`` open-boundary, ``2`` land.
+
+    It is deliberately lenient — the grid itself is already valid, so a missing, truncated
+    or malformed boundary tail never raises: it returns ``None`` when there is no boundary
+    section at all, or the flags filled so far when a section ends early. Inline ``!``
+    comments (SCHISM writes them) and blank lines are ignored. For a barrier land boundary
+    whose rows carry node pairs, only the leading (front-face) node id is flagged.
+
+    Args:
+        handle: The open text handle, positioned after the element block.
+        n_node: The number of nodes, so the flag array matches the node ordering.
+
+    Returns:
+        np.ndarray | None: An ``int64`` array of shape ``(n_node,)``, or ``None`` when the
+            grid declares no boundary sections.
+    """
+
+    def next_fields() -> list[str] | None:
+        """Return the leading tokens of the next significant line, or ``None`` at EOF."""
+        while True:
+            line = handle.readline()
+            if line == "":
+                return None
+            text = line.split("!", 1)[0].strip()
+            if text:
+                return text.split()
+
+    def mark_segments(count: int, flag: int) -> bool:
+        """Flag ``count`` segments; return ``False`` if the stream ends mid-section.
+
+        A node that appears in both an open and a land segment (the corner where the two
+        meet) keeps its open flag: land never overwrites open, so an open-boundary node
+        stays ``1`` -- it is where SWAN imposes wave boundary conditions.
+        """
+        for _ in range(count):
+            header = next_fields()
+            if header is None:
+                return False
+            for _ in range(int(header[0])):
+                node = next_fields()
+                if node is None:
+                    return False
+                index = int(node[0]) - 1
+                if 0 <= index < n_node and not (
+                    flag == _LAND and flags[index] == _OPEN
+                ):
+                    flags[index] = flag
+        return True
+
+    flags = np.zeros(n_node, dtype=np.int64)
+    try:
+        opening = next_fields()
+        if opening is None:
+            return None  # no boundary sections at all
+        n_open = int(opening[0])
+        if next_fields() is None:  # NETA total-open-nodes line
+            return flags
+        if not mark_segments(n_open, _OPEN):
+            return flags
+        land = next_fields()  # NBOU
+        if land is None:
+            return flags
+        if next_fields() is None:  # NVEL total-land-nodes line
+            return flags
+        mark_segments(int(land[0]), _LAND)
+    except (ValueError, IndexError):
+        return flags  # a malformed tail never invalidates a valid grid
+    return flags

@@ -207,3 +207,29 @@ def test_read_attr_returns_none_on_runtime_error():
             return [_Attr()]
 
     assert _read_attr(_Array(), "units") is None
+
+
+def test_boundary_sections_become_a_per_node_boundary_marker():
+    """fort.14 NOPE/NBOU sections (S4) surface as a per-node boundary_marker."""
+    dataset = _read()
+    marker = dataset.get("boundary_marker")
+    assert marker is not None
+    assert marker.location == "node"
+    assert marker.shape == (3070,)
+    data = marker.data
+    # The fixture declares one open boundary of 75 nodes (flag 1) and land boundaries
+    # (flag 2); interior nodes stay 0.
+    assert int((data == 1).sum()) == 75
+    assert int((data == 2).sum()) > 0
+    assert int((data == 0).sum()) > 0
+    assert set(np.unique(data).tolist()) <= {0, 1, 2}
+
+
+def test_grid_without_boundary_sections_has_no_boundary_marker(tmp_path):
+    """A fort.14 with no NOPE/NBOU sections (S4) gains no boundary_marker variable."""
+    (tmp_path / "fort.14").write_text(
+        "test grid\n1 3\n1 0.0 0.0 1.0\n2 1.0 0.0 2.0\n3 0.0 1.0 3.0\n1 3 1 2 3\n"
+    )
+    dataset = AdcircDriver().read(str(tmp_path / "fort.14"))
+    assert "boundary_marker" not in dataset.variable_names
+    assert dataset.get("node_z") is not None

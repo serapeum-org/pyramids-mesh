@@ -27,7 +27,11 @@ from pyramids.base._errors import FileFormatNotSupportedError
 from pyramids.netcdf.ugrid import MESH_DRIVER_API_VERSION
 
 from pyramids_mesh._base import BaseDriver, ParsedMesh, ParsedVariable
-from pyramids_mesh.drivers.coastal_ocean._gr3 import read_gr3_grid, sniff_gr3
+from pyramids_mesh.drivers.coastal_ocean._gr3 import (
+    read_gr3_boundaries,
+    read_gr3_grid,
+    sniff_gr3,
+)
 
 _GRID_NAME = "fort.14"
 _RESULT_NAMES = ("fort.63.nc",)  # the NetCDF elevation series read here
@@ -57,6 +61,12 @@ class AdcircDriver(BaseDriver):
           for a writer.
         - **Results come from ``fort.63.nc`` only.** A plain ASCII ``fort.63`` is not read
           here; without a ``fort.63.nc`` sibling the bare mesh is returned.
+        - **Boundary sections become a ``boundary_marker`` node variable.** The
+          ``NOPE``/``NBOU`` open- and land-boundary node-strings are read into a per-node
+          integer flag (``0`` interior, ``1`` open, ``2`` land; an open node shared with a
+          land segment keeps ``1``). A grid with no boundary sections gains no such
+          variable. The per-segment *grouping* is not preserved -- that needs a boundary
+          primitive in the mesh model, reported upstream (``pyramids-core#1741``).
         - **No CRS.** ``fort.14`` carries lon/lat but declares no authority, so ``crs`` is
           ``None`` rather than guessed. ``depth`` is ADCIRC bathymetric depth (positive
           down), carried verbatim as ``node_z``.
@@ -147,8 +157,17 @@ class AdcircDriver(BaseDriver):
             raise FileFormatNotSupportedError(
                 f"{path!r} is not an ADCIRC fort.14 grid or a directory holding one"
             )
-        node_x, node_y, node_z, faces = self._read_grid(grid)
+        node_x, node_y, node_z, faces, boundary = self._read_grid(grid)
         variables = self._read_results(os.path.dirname(grid) or ".", lazy=lazy)
+        if boundary is not None and bool(boundary.any()):
+            variables["boundary_marker"] = ParsedVariable(
+                location="node",
+                shape=(int(boundary.shape[0]),),
+                values=boundary,
+                attributes={
+                    "long_name": "ADCIRC boundary type (0 interior, 1 open, 2 land)"
+                },
+            )
         return ParsedMesh(
             node_x=node_x,
             node_y=node_y,
@@ -165,17 +184,29 @@ class AdcircDriver(BaseDriver):
         )
 
     def _read_grid(self, grid: str):
-        """Parse ``fort.14`` into node coordinates, elevation and triangle connectivity.
+        """Parse ``fort.14`` into coordinates, elevation, connectivity and boundaries.
 
         Delegates the node and element blocks to the shared ``fort.14``/``.gr3`` parser
         with ``allow_quads=False``, so a non-triangular element is refused rather than
-        guessed, as ADCIRC grids are triangulations.
+        guessed, as ADCIRC grids are triangulations. The parser leaves the handle just
+        after the element block, so the ``NOPE``/``NBOU`` boundary sections are then read
+        from the same handle into a per-node boundary-type flag (``None`` when the grid
+        declares no boundary sections).
+
+        Returns:
+            tuple: ``(node_x, node_y, node_z, faces, boundary)`` -- the three coordinate
+                arrays, the 1-based triangle table, and the per-node boundary flag or
+                ``None``.
 
         Raises:
             FileFormatNotSupportedError: If an element is not a 3-node triangle.
         """
         with open(grid, encoding="latin-1") as handle:
-            return read_gr3_grid(handle, allow_quads=False, source=grid)
+            node_x, node_y, node_z, faces = read_gr3_grid(
+                handle, allow_quads=False, source=grid
+            )
+            boundary = read_gr3_boundaries(handle, len(node_x))
+        return node_x, node_y, node_z, faces, boundary
 
     def _read_results(self, directory: str, *, lazy: bool) -> dict[str, ParsedVariable]:
         """Read node result series from a sibling ``fort.63.nc``, if present.
