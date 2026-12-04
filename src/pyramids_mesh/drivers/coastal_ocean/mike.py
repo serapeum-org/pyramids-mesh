@@ -27,10 +27,36 @@ from pyramids.base._errors import FileFormatNotSupportedError
 from pyramids.netcdf.ugrid import MESH_DRIVER_API_VERSION
 
 from pyramids_mesh._base import BaseDriver, ParsedMesh, ParsedVariable
+from pyramids_mesh.drivers.coastal_ocean._mike_projection import _projection_to_crs
 
 # DFS binary files open with this ASCII tag; the cheap half of the sniff, so a foreign
 # ``.dfsu`` is declined without paying for a full ``mikeio`` open.
 _DFS_MAGIC = b"DHI_DFS_"
+
+# The only DFSU geometry this driver reads: the horizontal 2-D flexible mesh. mikeio names
+# every other kind (layered 3-D, vertical profile/column, the spectral geometries) with its
+# own class, and -- importantly -- ``GeometryFMAreaSpectrum`` *subclasses* ``GeometryFM2D``,
+# so an ``isinstance`` check would wrongly accept a spectral file. The reader matches the
+# exact class name instead, which is correct for all of mikeio's geometry types.
+_HORIZONTAL_2D_GEOMETRY = "GeometryFM2D"
+
+
+def _geometry_crs(geometry) -> str | int | None:
+    """Return a DFSU geometry's CRS, or ``None`` when it carries no resolvable one.
+
+    mikeio exposes the DFSU projection on the geometry (``geometry.projection`` -- a WKT
+    string, an EPSG code, or a DHI-internal label such as ``UTM-33`` / ``LONG/LAT``). It is
+    routed through the shared :func:`_projection_to_crs`, the same mapper the ``mike21``
+    reader uses, so a real WKT/EPSG is carried and a DHI label is left as ``None`` rather
+    than guessed at. A geometry with no ``projection`` attribute maps to ``None``.
+
+    Args:
+        geometry: The mikeio geometry (duck-typed on a ``projection`` attribute).
+
+    Returns:
+        str | int | None: A validated WKT string, a validated EPSG int, or ``None``.
+    """
+    return _projection_to_crs(getattr(geometry, "projection", None))
 
 
 def _mikeio():
@@ -177,7 +203,7 @@ class _DfsuReader:
             node_z=node_z,
             face_x=face_x,
             face_y=face_y,
-            crs=None,
+            crs=_geometry_crs(geometry),
             variables=variables,
             global_attributes={"source": "DHI MIKE DFSU"},
             topology_dimension=2,
