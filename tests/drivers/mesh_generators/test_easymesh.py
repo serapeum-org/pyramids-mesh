@@ -375,3 +375,21 @@ def test_committed_pair_surfaces_the_node_marker():
     assert marker is not None
     assert marker.location == "node"
     assert marker.shape == (12,)
+
+
+def test_markerless_node_file_has_no_node_marker_variable(tmp_path):
+    """A .n whose nodes stop at 'x y' (no marker column) gains no node_marker (S2)."""
+    node = (
+        "3\n"
+        "   0:  0.0 0.0\n"
+        "   1:  1.0 0.0\n"
+        "   2:  0.0 1.0\n"
+        "-----------------\n"
+        "   n:  x    y\n"
+    )
+    path = _pair(tmp_path, node, _ONE_E)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        dataset = EasymeshDriver().read(path)
+    assert "node_marker" not in dataset.variable_names
+    assert dataset.mesh.n_node == 3
