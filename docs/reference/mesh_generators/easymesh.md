@@ -10,9 +10,13 @@ ASCII, parsed with the standard library and numpy (no declared dependency).
 |---|---|
 | Driver name | `easymesh` |
 | Suffixes | `.n`, `.e` |
-| Capabilities | `read_mesh` |
+| Capabilities | `read_mesh`, `write_mesh` |
 | Extra required | none |
 | Returns | `MeshDataset` |
+
+`write` emits the `.n`/`.e` pair beside the path given (either half): nodes as `id:  x y [marker]`
+(the `node_marker` variable when present) and triangles as `id:  i j k` — only the three node ids SWAN
+reads, since the neighbour/side/Voronoi columns are topology pyramids derives rather than stores.
 
 `.n` and `.e` are a pair sharing a stem. Point `read_file` at either file; the sibling is
 read from beside it:
