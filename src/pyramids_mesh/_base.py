@@ -25,10 +25,12 @@ from pyramids.netcdf.ugrid import (
     MESH_DRIVER_API_VERSION,
     Connectivity,
     Mesh1d,
+    Mesh1d2d,
     Mesh2d,
     MeshDataset,
     MeshTopologyInfo,
     MeshVariable,
+    Network,
 )
 
 from pyramids_mesh._validate import validate_and_normalise
@@ -163,6 +165,70 @@ class ParsedVariable:
     attributes: dict[str, Any] = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class NetworkBranches:
+    """A 1D branch network's raw layer, as a driver parsed it (issue #135).
+
+    The branch (``network1d``) layer of a Deltares 1D model: the branches as polylines,
+    their identifiers, and an optional per-branch declared length. A driver reads these
+    raw arrays and this carries them to :meth:`BaseDriver._construct_network_layer`, which
+    builds a :class:`~pyramids.netcdf.ugrid.Network`. The coordinate derivation and the
+    network data model are pyramids-core's (ADR-0005); this is only the parsed arrays.
+
+    Attributes:
+        branch_ids: Branch identifiers in branch order, shape ``(n_branch,)``.
+        geom_x: Flat branch-vertex x-coordinates, the branches concatenated in order,
+            shape ``(n_vertex,)``.
+        geom_y: Flat branch-vertex y-coordinates, shape ``(n_vertex,)``.
+        vertices_per_branch: Vertex count of each branch, shape ``(n_branch,)``, summing
+            to ``n_vertex``.
+        edge_length: Optional per-branch declared length, shape ``(n_branch,)``, or
+            ``None`` when the file declares none.
+    """
+
+    branch_ids: np.ndarray
+    geom_x: np.ndarray
+    geom_y: np.ndarray
+    vertices_per_branch: np.ndarray
+    edge_length: np.ndarray | None = None
+
+
+@dataclass(frozen=True)
+class CoupledSurface:
+    """The 2D surface and 1D-2D contacts of a combined 1D2D model (issue #133).
+
+    A coupled D-Flow FM model is a 1D channel network, a 2D surface mesh, and the
+    ``link1d2d`` contacts that tie 1D nodes to 2D faces. The 1D half rides on the
+    :class:`ParsedMesh` itself (its ``node_x``/``node_y``/``edges``); this carries the 2D
+    half and the contacts, so :meth:`BaseDriver._construct_mesh1d2d` can build a
+    :class:`~pyramids.netcdf.ugrid.Mesh1d2d`. The 2D mesh and the coupling are pyramids-core's
+    data model (ADR-0005); these are only the parsed arrays.
+
+    Attributes:
+        node_x: 2D node x-coordinates, shape ``(n_2d_node,)``.
+        node_y: 2D node y-coordinates, shape ``(n_2d_node,)``.
+        faces: 2D face-node connectivity, ``(n_face, max_nodes)``, fill-padded, using the
+            file's own ``start_index``.
+        contact_1d_node: Per-contact 1D node index, shape ``(n_contact,)``, into the 1D
+            mesh's nodes.
+        contact_2d_face: Per-contact 2D face index, shape ``(n_contact,)``, into the 2D
+            mesh's faces, aligned with ``contact_1d_node``.
+        fill_value: The pad value the file used for short 2D face rows.
+        start_index: The base of ``faces``, subtracted to make it 0-based.
+        contact_ids: Optional per-contact identifiers, shape ``(n_contact,)``; ``None``
+            when the file declares none.
+    """
+
+    node_x: np.ndarray
+    node_y: np.ndarray
+    faces: np.ndarray
+    contact_1d_node: np.ndarray
+    contact_2d_face: np.ndarray
+    fill_value: int = -1
+    start_index: int = 0
+    contact_ids: np.ndarray | None = None
+
+
 @dataclass
 class ParsedMesh:
     """A mesh as a driver's ``_parse`` produced it, before validation and construction.
@@ -210,6 +276,15 @@ class ParsedMesh:
         global_attributes: File-level attributes to carry onto the dataset.
         topology_dimension: ``2`` for a mesh, ``1`` for a network.
         mesh_name: The topology name to build under.
+        network_branches: The 1D branch (``network1d``) layer, when the file carries one
+            and the driver offers it under :attr:`BaseDriver.network_mesh_name`; ``None``
+            otherwise. Selected by ``mesh_name`` into a
+            :class:`~pyramids.netcdf.ugrid.Network` (issue #135), separately from the
+            ``mesh1d`` discretisation this same parse also describes.
+        coupled: The 2D surface and 1D-2D contacts of a combined 1D2D model, when the file
+            is one; ``None`` otherwise. When set, the parse's own ``node_x``/``edges`` are
+            the 1D half and this is the 2D half, built together into a
+            :class:`~pyramids.netcdf.ugrid.Mesh1d2d` (issue #133).
     """
 
     node_x: np.ndarray
@@ -217,6 +292,8 @@ class ParsedMesh:
     faces: np.ndarray | None = None
     edges: np.ndarray | None = None
     network_edges: np.ndarray | None = None
+    network_branches: NetworkBranches | None = None
+    coupled: CoupledSurface | None = None
     fill_value: int = -1
     start_index: int = 0
     original_start_index: int | None = None
@@ -375,7 +452,7 @@ class BaseDriver:
 
     def read(
         self, path: str, *, mesh_name: str | None = None, lazy: bool = True
-    ) -> MeshDataset | Mesh1d:
+    ) -> MeshDataset | Mesh1d | Network | Mesh1d2d:
         """Read the file into a fully-built pyramids object.
 
         Template method: ``_parse`` turns the file into a :class:`ParsedMesh`,
@@ -395,7 +472,9 @@ class BaseDriver:
                 honour it.
 
         Returns:
-            MeshDataset | Mesh1d: The built mesh, or a network for a 1D topology.
+            MeshDataset | Mesh1d | Network | Mesh1d2d: The built object -- a dataset or a
+                bare 1D mesh for a single topology, a ``Network`` for the ``network1d``
+                branch layer, or a ``Mesh1d2d`` for a coupled 1D2D file.
 
         Raises:
             ValueError: If ``mesh_name`` is not one of the topologies ``mesh_names``
@@ -560,7 +639,7 @@ class BaseDriver:
 
     def _construct(
         self, parsed: ParsedMesh, *, path: str, mesh_name: str | None
-    ) -> MeshDataset | Mesh1d:
+    ) -> MeshDataset | Mesh1d | Network | Mesh1d2d:
         """Build pyramids objects from a validated :class:`ParsedMesh`.
 
         Args:
@@ -569,12 +648,32 @@ class BaseDriver:
             mesh_name: The topology name to build under; defaults to the parsed name.
 
         Returns:
-            MeshDataset | Mesh1d: A network for a 1D topology, else a dataset.
+            MeshDataset | Mesh1d | Network | Mesh1d2d: A ``Network`` for the ``network1d``
+                branch layer, a ``Mesh1d2d`` for a coupled 1D2D file, a bare ``Mesh1d`` or
+                a ``MeshDataset`` for a 1D topology, else a ``MeshDataset`` surface.
         """
         node_x = np.asarray(parsed.node_x, dtype=np.float64)
         node_y = np.asarray(parsed.node_y, dtype=np.float64)
         name = mesh_name or parsed.mesh_name
-        if self._wants_network(parsed, mesh_name, path):
+        # Validate the requested name once, up front, so the "does not offer" contract
+        # holds uniformly -- the Network and Mesh1d2d short-circuits below return before
+        # _wants_network's own check would run, so without this a typo'd mesh_name is
+        # silently ignored on a coupled or branch-layer read.
+        if mesh_name is not None:
+            self._require_offered(mesh_name, path)
+        # The 1D branch (network1d) layer is a separate object from the mesh1d
+        # discretisation this same parse describes: naming it returns the branches as a
+        # Network (issue #135), not the computational Mesh1d. Gated on a parsed branch
+        # layer so a driver that offers network1d as a bare Mesh1d (SMS) is unaffected.
+        if mesh_name == self.network_mesh_name and parsed.network_branches is not None:
+            return self._construct_network_layer(parsed)
+        # A combined 1D2D file is one coupled object -- a 1D network, a 2D surface and the
+        # contacts between them -- so it comes back whole as a Mesh1d2d (issue #133),
+        # reached through Mesh1d2d.read_file. Its halves are then mesh1d2d.mesh1d /
+        # .mesh2d. Gated on a parsed 2D half so a pure-1D file is unaffected.
+        if parsed.coupled is not None:
+            return self._construct_mesh1d2d(parsed, node_x, node_y)
+        if self._wants_network(parsed, mesh_name):
             # A purely 1D parse that carries data (a per-node branch index and offset, or
             # results over time) rides home on a MeshDataset wrapping the Mesh1d; a purely
             # topological one stays a bare Mesh1d (issue #134). "Purely 1D" excludes a 1D
@@ -589,39 +688,50 @@ class BaseDriver:
             return self._construct_network(parsed, node_x, node_y)
         return self._construct_dataset(parsed, node_x, node_y, name=name, path=path)
 
-    def _wants_network(
-        self, parsed: ParsedMesh, mesh_name: str | None, path: str
-    ) -> bool:
-        """Decide whether this read builds the 1D topology rather than the surface.
+    def _require_offered(self, mesh_name: str, path: str) -> None:
+        """Raise if ``mesh_name`` is not one of the topologies this file offers.
 
-        A purely one-dimensional parse always does. A file holding both offers the
-        network under :attr:`network_mesh_name`, so the caller selects it explicitly.
-
-        A name the driver does not offer is refused rather than ignored. For a
-        ``multi_mesh`` driver ``mesh_name`` is the only way to choose a half, so
-        quietly returning a different topology than the one asked for is the single
-        failure the naming scheme exists to prevent -- and asking for a network that is
-        not there already raised, so ignoring a typo was the asymmetry.
+        The single place the ``mesh_name`` contract is enforced, so every read path --
+        the surface, the 1D discretisation, the ``network1d`` branch layer and a coupled
+        1D2D file -- refuses an unoffered name the same way rather than quietly ignoring
+        it. A ``multi_mesh`` driver names its topologies via :meth:`mesh_names`.
 
         Args:
-            parsed: The validated mesh.
-            mesh_name: The topology the caller asked for, if any.
+            mesh_name: The topology the caller asked for.
             path: The file being read, so the offered names can be listed.
 
-        Returns:
-            bool: ``True`` to build a ``Mesh1d``.
-
         Raises:
-            ValueError: If ``mesh_name`` is not one of the topologies this file offers.
+            ValueError: If ``mesh_name`` is not one of :meth:`mesh_names`.
         """
-        if mesh_name is None:
-            return parsed.topology_dimension == 1
         offered = self.mesh_names(path)
         if mesh_name not in offered:
             raise ValueError(
                 f"{self.name or type(self).__name__} does not offer a {mesh_name!r} "
                 f"topology in {path!r}; it offers {offered!r}"
             )
+
+    def _wants_network(self, parsed: ParsedMesh, mesh_name: str | None) -> bool:
+        """Decide whether this read builds the 1D topology rather than the surface.
+
+        A purely one-dimensional parse always does. A file holding both offers the
+        network under :attr:`network_mesh_name`, so the caller selects it explicitly.
+
+        The name is taken as already validated: :meth:`_construct`, this method's only
+        caller, runs :meth:`_require_offered` up front, so an unoffered name has already
+        raised before this runs. This method therefore does not re-check it (and needs no
+        ``path``) -- re-checking here evaluated :meth:`mesh_names` a second time, which
+        does file I/O for some drivers.
+
+        Args:
+            parsed: The validated mesh.
+            mesh_name: The topology the caller asked for, if any; pre-validated by
+                :meth:`_construct`.
+
+        Returns:
+            bool: ``True`` to build a ``Mesh1d``.
+        """
+        if mesh_name is None:
+            return parsed.topology_dimension == 1
         if mesh_name == self.network_mesh_name:
             return True
         return parsed.topology_dimension == 1
@@ -680,6 +790,81 @@ class BaseDriver:
             original_start_index=_recorded_start_index(parsed),
         )
         return Mesh1d(node_x, node_y, edge_node_connectivity=edge_conn, crs=parsed.crs)
+
+    def _construct_mesh1d2d(
+        self, parsed: ParsedMesh, node_x: np.ndarray, node_y: np.ndarray
+    ) -> Mesh1d2d:
+        """Build a coupled :class:`~pyramids.netcdf.ugrid.Mesh1d2d` (issue #133).
+
+        The 1D half is built from the parse's own 1D topology (via :meth:`_build_mesh1d`);
+        the 2D half and the 1D-2D contacts come from :attr:`ParsedMesh.coupled`. The 2D
+        faces are re-based to 0 with the file's recorded base kept on the
+        :class:`~pyramids.netcdf.ugrid.Connectivity` for a writer, mirroring the 1D edge
+        handling. The two meshes and their coupling are pyramids-core's data model
+        (ADR-0005); this only assembles the parsed arrays into the containers.
+
+        Args:
+            parsed: The validated mesh whose :attr:`~ParsedMesh.coupled` is set; its own
+                1D topology is the channel network.
+            node_x: The 1D node x-coordinates as float64.
+            node_y: The 1D node y-coordinates as float64.
+
+        Returns:
+            Mesh1d2d: The coupled model -- the 1D ``mesh1d``, the 2D ``mesh2d``, and the
+                per-contact 1D-node / 2D-face indices, all sharing the parse's CRS.
+        """
+        coupled = parsed.coupled
+        mesh1d = self._build_mesh1d(parsed, node_x, node_y)
+        faces = np.asarray(coupled.faces)
+        rebased = np.where(faces == coupled.fill_value, -1, faces - coupled.start_index)
+        face_conn = Connectivity(
+            data=rebased,
+            fill_value=-1,
+            cf_role="face_node_connectivity",
+            original_start_index=coupled.start_index,
+        )
+        mesh2d = Mesh2d(
+            node_x=np.asarray(coupled.node_x, dtype=np.float64),
+            node_y=np.asarray(coupled.node_y, dtype=np.float64),
+            face_node_connectivity=face_conn,
+            crs=parsed.crs,
+        )
+        return Mesh1d2d(
+            mesh1d=mesh1d,
+            mesh2d=mesh2d,
+            contact_1d_node=np.asarray(coupled.contact_1d_node),
+            contact_2d_face=np.asarray(coupled.contact_2d_face),
+            contact_ids=coupled.contact_ids,
+            crs=parsed.crs,
+        )
+
+    def _construct_network_layer(self, parsed: ParsedMesh) -> Network:
+        """Build the 1D branch network from the parsed branch layer (issue #135).
+
+        The ``network1d`` layer -- the branches as polylines, their identifiers and an
+        optional per-branch declared length -- becomes a
+        :class:`~pyramids.netcdf.ugrid.Network`. The driver only parsed the raw arrays
+        onto :attr:`ParsedMesh.network_branches`; the branch data model and every
+        geometry operation on it are pyramids-core's (ADR-0005), so this hands the arrays
+        straight to the ``Network`` constructor and nothing else. The CRS comes from the
+        same parse that fed the discretisation, so the two topologies agree on projection.
+
+        Args:
+            parsed: The validated mesh whose :attr:`~ParsedMesh.network_branches` is set.
+
+        Returns:
+            Network: The branch network -- ``n_branch`` branches over ``n_vertex`` flat
+                vertices, with branch ids, optional per-branch length, and the parse's CRS.
+        """
+        branches = parsed.network_branches
+        return Network(
+            branch_ids=branches.branch_ids,
+            geom_x=branches.geom_x,
+            geom_y=branches.geom_y,
+            vertices_per_branch=branches.vertices_per_branch,
+            edge_length=branches.edge_length,
+            crs=parsed.crs,
+        )
 
     def _construct_network(
         self, parsed: ParsedMesh, node_x: np.ndarray, node_y: np.ndarray

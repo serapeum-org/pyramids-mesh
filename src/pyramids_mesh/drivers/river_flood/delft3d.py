@@ -24,6 +24,14 @@ attributes (``mesh_topology`` on the dummy topology variable, ``edge_node_connec
 on the edge table), never by a hard-coded name, so the two spelling conventions in the
 wild (``network``/``mesh1d`` and ``network1d``/``mesh1d``) read the same way.
 
+The same file's ``network`` branch layer reads as a
+:class:`~pyramids.netcdf.ugrid.Network` when selected with ``mesh_name="network1d"``
+(issue #135); a coupled 1D2D file reads whole as a
+:class:`~pyramids.netcdf.ugrid.Mesh1d2d` (issue #133); and a 1D mesh writes back to
+UGRID-1.0 NetCDF through ``MeshDataset.io.to_file(path, driver="delft3d-1d")`` (issue
+#132). Each uses ``pyramids-core`` 0.84.0's own 1D read/write entry points -- the data
+model and serialisation stay upstream (ADR-0005).
+
 It is a hydrodynamic model's native format, so it belongs here (design section 1), read
 through the NetCDF substrate the vendored GDAL already provides -- the same
 multidimensional route the other NetCDF drivers use, with no declared ``netCDF4`` or
@@ -41,15 +49,26 @@ import pyramids  # noqa: F401  # isort:skip
 import numpy as np
 from osgeo import gdal
 from pyramids.base._errors import FileFormatNotSupportedError
-from pyramids.netcdf.ugrid import MESH_DRIVER_API_VERSION, place_nodes_on_network
+from pyramids.netcdf.ugrid import (
+    MESH_DRIVER_API_VERSION,
+    MeshDataset,
+    place_nodes_on_network,
+)
 
-from pyramids_mesh._base import BaseDriver, ParsedMesh, ParsedVariable
+from pyramids_mesh._base import (
+    BaseDriver,
+    CoupledSurface,
+    NetworkBranches,
+    ParsedMesh,
+    ParsedVariable,
+)
 from pyramids_mesh.drivers.river_flood.threedi import (
     _ThreeDiLoader,  # reopen-per-read lazy loader
 )
 
 # The cf_role tokens that identify the pieces of a UGRID topology.
 _MESH_TOPOLOGY = "mesh_topology"
+_MESH_TOPOLOGY_CONTACT = "mesh_topology_contact"
 _FACE_NODE = "face_node_connectivity"
 
 # The standard_name a UGRID node-coordinate carries, used to tell the x and y
@@ -148,21 +167,27 @@ class DeltaresNetworkDriver(BaseDriver):
     geometry and edges, nothing else -- still reads as a bare :class:`Mesh1d` through
     :meth:`~pyramids.netcdf.ugrid.Mesh1d.read_file`.
 
-    Documented limitations:
-        - **Only the ``mesh1d`` discretisation is returned.** The coarser ``network`` of
-          branch polylines (branch IDs, geometry, ``edge_length``) is read to reconstruct
-          node x/y but not returned on its own; returning it as a
-          :class:`~pyramids.netcdf.ugrid.Network` alongside the discretisation needs an
-          upstream read entry point (``Network.read_file``) that ``pyramids-core`` 0.83.0
-          does not expose yet (issue #135).
+    Beyond the discretisation, three topologies/directions are reachable (each delegating
+    its data model and serialisation to ``pyramids-core`` 0.84.0, ADR-0005):
+
+        - **The ``network1d`` branch layer** -- the branches as polylines, their ids and
+          declared per-branch lengths -- reads as a :class:`~pyramids.netcdf.ugrid.Network`
+          by selecting it: ``Network.read_file(path, driver="delft3d-1d",
+          mesh_name="network1d")`` (issue #135).
+        - **A combined 1D2D file** -- a 1D network, a 2D surface and the ``link1d2d``
+          contacts coupling them -- is claimed by ``can_open`` and reads whole as a
+          :class:`~pyramids.netcdf.ugrid.Mesh1d2d` through
+          :meth:`~pyramids.netcdf.ugrid.Mesh1d2d.read_file` (issue #133).
+        - **Writing**: ``MeshDataset.io.to_file(path, driver="delft3d-1d")`` writes the 1D
+          mesh back to UGRID-1.0 NetCDF through pyramids-core's own 1D writer (issue #132).
+
+    Documented behaviour:
         - **Edge indices honour the file's ``start_index``.** A 1-based table is re-based
           to 0 and the base recorded for the writer.
-        - **A combined 1D2D file is declined by ``can_open``.** A file that also carries a
-          2D ``face_node_connectivity`` is left to the UGRID reader; its 1D half can still
-          be read by calling :meth:`read` directly. Returning the coupled
-          :class:`~pyramids.netcdf.ugrid.Mesh1d2d` (both meshes plus their 1D-2D contacts)
-          needs an upstream ``Mesh1d2d.read_file`` that 0.83.0 does not expose yet
-          (issue #133).
+        - A combined 1D2D file reads as a :class:`~pyramids.netcdf.ugrid.Mesh1d2d`, so
+          ``MeshDataset.read_file`` / ``Mesh1d.read_file`` on it report the mismatch and
+          point at ``Mesh1d2d.read_file``; its halves are then ``mesh1d2d.mesh1d`` /
+          ``.mesh2d``.
         - Result values are lazy: the loader reopens the file per read, closing over a path.
         - The CRS comes from the file's EPSG code when it declares one, else ``None``.
 
@@ -181,23 +206,79 @@ class DeltaresNetworkDriver(BaseDriver):
     long_name = "Delft3D FM / D-HYDRO 1D network"
     suffixes = (".nc",)
     api_version = MESH_DRIVER_API_VERSION
-    capabilities = frozenset({"read_mesh", "read_data", "lazy_data"})
+    capabilities = frozenset(
+        {
+            "read_mesh",
+            "read_data",
+            "lazy_data",
+            "multi_mesh",
+            "write_mesh",
+            "write_data",
+        }
+    )
+
+    @property
+    def _default_mesh_name(self) -> str:
+        """The discretisation topology, read when no ``mesh_name`` is given."""
+        return "mesh1d"
+
+    def write(self, dataset: MeshDataset, path: str, **options: object) -> None:
+        """Write a 1D mesh back to UGRID-1.0 NetCDF (issue #132).
+
+        The driver is no longer read-only: it declares ``write_mesh`` / ``write_data`` and
+        ``MeshDataset.io.to_file(path, driver="delft3d-1d")`` reaches here. Serialising a 1D
+        topology -- the node geometry, the ``edge_node_connectivity`` and the CRS, with the
+        per-node branch index/offset and any ``mesh1d_*`` results carried as node/edge
+        variables -- is pyramids-core's own UGRID-1.0 writer (pyramids-core 0.84.0 #1700).
+        Per ADR-0005 this delegates to that writer rather than emitting NetCDF itself. A
+        file written here re-reads through the driver with its topology and CRS intact --
+        :meth:`_crs` recognises the ``crs_wkt`` the writer records.
+
+        Args:
+            dataset: The 1D :class:`~pyramids.netcdf.ugrid.MeshDataset` to write.
+            path: The output ``.nc`` path.
+            **options: Forwarded verbatim to pyramids-core's writer
+                (:meth:`~pyramids.netcdf.ugrid.MeshDataset.io.to_file`), so a caller's
+                write options reach it unchanged.
+        """
+        dataset.io.to_file(str(path), **options)
+
+    def mesh_names(self, path: str) -> list[str]:
+        """List the topologies a caller may select with ``mesh_name``.
+
+        A Deltares 1D file carries two 1D topologies: the ``mesh1d`` discretisation (the
+        computational nodes, read by default into a ``Mesh1d`` / ``MeshDataset``) and the
+        ``network1d`` branch layer (the branches as polylines, read into a
+        :class:`~pyramids.netcdf.ugrid.Network` through ``Network.read_file`` -- issue
+        #135). Both are offered so either is reachable through its own read entry point.
+
+        Args:
+            path: The file; the two topologies are a fixed property of the format.
+
+        Returns:
+            list[str]: ``["mesh1d", "network1d"]`` -- the discretisation and the branch
+                layer, the names ``read``'s ``mesh_name`` accepts.
+        """
+        return [self._default_mesh_name, self.network_mesh_name]
 
     def _sniff(self, path: str) -> bool:
         """Report whether the file is a Deltares 1D network, by its cf_role topologies.
 
-        Claims a file carrying a one-dimensional ``mesh_topology`` but no 2D
-        ``face_node_connectivity``: the 1D topology is what distinguishes it from a plain
-        2D UGRID file, and the absence of 2D faces keeps it from stealing one (or a
-        combined 1D2D file, left to the UGRID reader). A 3Di or TUFLOW FV ``.nc`` has no
-        ``mesh_topology`` variable at all and so is declined. Opening a non-NetCDF file
-        raises inside GDAL and is reported as "not Deltares 1D" rather than propagated.
+        Claims a file carrying a one-dimensional ``mesh_topology`` in two cases: a pure-1D
+        file (a 1D topology and no 2D ``face_node_connectivity``), and a coupled **1D2D**
+        file (a 1D topology, a 2D mesh, and a ``mesh_topology_contact`` linking them -- read
+        as a ``Mesh1d2d``, issue #133). A plain 2D UGRID file (2D faces, no 1D topology) is
+        still declined to the built-in reader, as is a 2D file with no contacts. A 3Di or
+        TUFLOW FV ``.nc`` has no ``mesh_topology`` variable at all and so is declined.
+        Opening a non-NetCDF file raises inside GDAL and is reported as "not Deltares 1D"
+        rather than propagated.
 
         Args:
             path: The file to inspect.
 
         Returns:
-            bool: ``True`` when a 1D topology is present and no 2D faces are.
+            bool: ``True`` for a pure-1D file, or a 1D topology coupled to a 2D mesh by
+                contacts; ``False`` for a plain 2D file or one with no 1D topology.
         """
         with gdal.ExceptionMgr(useExceptions=True):
             try:
@@ -205,7 +286,9 @@ class DeltaresNetworkDriver(BaseDriver):
             except RuntimeError:
                 return False
             try:
-                topologies = _topology_variables(dataset.GetRootGroup())
+                root = dataset.GetRootGroup()
+                topologies = _topology_variables(root)
+                has_contacts = _contact_topology(root) is not None
             finally:
                 dataset.Close()
         has_1d = any(_topology_dimension(attrs) == 1 for attrs in topologies.values())
@@ -213,7 +296,9 @@ class DeltaresNetworkDriver(BaseDriver):
             _topology_dimension(attrs) == 2 and _FACE_NODE in attrs
             for attrs in topologies.values()
         )
-        return has_1d and not has_2d_faces
+        # A 1D file is claimed; a 2D file is claimed only when contacts couple it to the
+        # 1D topology (a 1D2D model). A plain 2D file (2D faces, no contacts) is declined.
+        return has_1d and (not has_2d_faces or has_contacts)
 
     def _parse(self, path: str, *, lazy: bool) -> ParsedMesh:
         """Read a Deltares 1D file's ``mesh1d`` discretisation into a :class:`ParsedMesh`.
@@ -251,6 +336,47 @@ def _topology_variables(group) -> dict:
         if _as_str(attributes.get("cf_role")) == _MESH_TOPOLOGY:
             topologies[name] = attributes
     return topologies
+
+
+def _contact_topology(group) -> tuple[str, dict] | None:
+    """Return the ``mesh_topology_contact`` variable's name and attributes, or ``None``.
+
+    A coupled 1D2D model carries a ``link1d2d`` / ``contacts`` variable whose ``cf_role``
+    is ``mesh_topology_contact``; its data is the ``(n_contact, 2)`` index table linking
+    1D nodes to 2D faces, and its ``contact`` attribute orders the two columns. A file
+    with no such variable is not a coupled model.
+
+    Args:
+        group: The NetCDF root group.
+
+    Returns:
+        tuple[str, dict] | None: The contact variable's name and attribute mapping, or
+            ``None`` when the file declares no contact topology.
+    """
+    for name in group.GetMDArrayNames(_SHOW_ALL):
+        attributes = _attr_map(group.OpenMDArray(name))
+        if _as_str(attributes.get("cf_role")) == _MESH_TOPOLOGY_CONTACT:
+            return name, attributes
+    return None
+
+
+def _contact_mesh_order(spec) -> list:
+    """Return the mesh names a contact's ``contact`` attribute lists, in column order.
+
+    A ``mesh_topology_contact`` orders its two index columns by its ``contact`` attribute,
+    for example ``"mesh1d: node Mesh2d: face"`` -> ``["mesh1d", "Mesh2d"]``. The mesh names
+    are the tokens ending in a colon, in the order they appear.
+
+    Args:
+        spec: The ``contact`` attribute value, or ``None``.
+
+    Returns:
+        list: The mesh names in column order, or an empty list when the attribute is
+            absent.
+    """
+    if spec is None:
+        return []
+    return [token[:-1] for token in str(spec).split() if token.endswith(":")]
 
 
 def _topology_dimension(attributes: dict) -> int:
@@ -317,6 +443,8 @@ class _DeltaresReader:
                 variables = self._node_attribute_variables(group, topo)
                 variables.update(self._result_variables(group, topo_name))
                 crs = self._crs(group)
+                network_branches = self._network_layer(group, topo)
+                coupled = self._coupled_surface(group, topo_name)
                 source = _string_attr(group, "source") or "Deltares 1D network"
             except FileFormatNotSupportedError:
                 raise
@@ -339,6 +467,8 @@ class _DeltaresReader:
             global_attributes={"source": source},
             topology_dimension=1,
             mesh_name=topo_name,
+            network_branches=network_branches,
+            coupled=coupled,
         )
 
     def _discretisation(self, group) -> tuple[str, dict]:
@@ -530,6 +660,204 @@ class _DeltaresReader:
                 f"resolved to coordinates: {error}"
             ) from error
 
+    def _network_layer(self, group, topo: dict) -> NetworkBranches | None:
+        """Read the ``network1d`` branch layer, or ``None`` when the file has none.
+
+        The discretisation's ``coordinate_space`` names the branch network. Its branch
+        polylines, per-branch vertex count and declared length come from
+        :func:`_network_branch_geometry` -- the same raw arrays the node-coordinate
+        reconstruction reads -- and the branch identifiers from the network topology's
+        ``branch_id``. These are carried on a
+        :class:`~pyramids_mesh._base.NetworkBranches` so
+        :meth:`~pyramids_mesh._base.BaseDriver._construct_network_layer` can build a
+        :class:`~pyramids.netcdf.ugrid.Network` (issue #135); the branch data model itself
+        is pyramids-core's (ADR-0005). A read that raises inside GDAL for a dangling
+        reference is left to :meth:`build`, which translates it into a decline.
+
+        Args:
+            group: The NetCDF root group.
+            topo: The discretisation topology's attribute mapping.
+
+        Returns:
+            NetworkBranches | None: The parsed branch layer, or ``None`` when the file
+                declares no coordinate-space network or no usable branch geometry.
+        """
+        coordinate_space = _as_str(topo.get("coordinate_space"))
+        if coordinate_space is None:
+            return None
+        geometry = _network_branch_geometry(group, coordinate_space)
+        if geometry is None:
+            return None
+        geom_x, geom_y, vertices_per_branch, edge_length = geometry
+        branch_ids = self._branch_ids(
+            group, coordinate_space, vertices_per_branch.shape[0]
+        )
+        return NetworkBranches(
+            branch_ids=branch_ids,
+            geom_x=geom_x,
+            geom_y=geom_y,
+            vertices_per_branch=vertices_per_branch,
+            edge_length=edge_length,
+        )
+
+    def _branch_ids(self, group, network_name: str, branch_count: int) -> np.ndarray:
+        """Return the network's branch identifiers, or positional ids as a fallback.
+
+        The network topology's ``branch_id`` attribute names a string array of one
+        identifier per branch, defining branch order. When it is absent, unreadable, or
+        does not have one entry per branch, positional ids ``"0"`` .. ``"n-1"`` are
+        synthesised so a :class:`~pyramids.netcdf.ugrid.Network` can still be built -- the
+        identifiers are labels, not geometry.
+
+        Args:
+            group: The NetCDF root group.
+            network_name: The branch-network topology's name.
+            branch_count: The number of branches the geometry describes.
+
+        Returns:
+            np.ndarray: One identifier per branch, shape ``(branch_count,)``.
+        """
+        network = _topology_variables(group).get(network_name)
+        name = _as_str(network.get("branch_id")) if network else None
+        if name is not None:
+            try:
+                values = group.OpenMDArray(name).Read()
+            except RuntimeError:
+                values = None
+            if values is not None and len(values) == branch_count:
+                return np.array([str(value).strip() for value in values])
+        return np.array([str(index) for index in range(branch_count)])
+
+    def _coupled_surface(self, group, topo_name: str) -> CoupledSurface | None:
+        """Read the 2D surface and 1D-2D contacts of a coupled model, or ``None`` (#133).
+
+        A coupled 1D2D file carries a 2D ``mesh_topology`` and a
+        ``mesh_topology_contact`` linking 1D nodes to 2D faces. Both are read -- the 2D
+        node geometry and face-node connectivity, and the contact index table -- and
+        returned on a :class:`~pyramids_mesh._base.CoupledSurface` so
+        :meth:`~pyramids_mesh._base.BaseDriver._construct_mesh1d2d` can build the
+        :class:`~pyramids.netcdf.ugrid.Mesh1d2d`. A pure-1D file (no contact topology or
+        no 2D mesh) returns ``None`` and reads as a 1D network as before.
+
+        Args:
+            group: The NetCDF root group.
+            topo_name: The 1D discretisation topology's name, used to decide which contact
+                column indexes the 1D mesh.
+
+        Returns:
+            CoupledSurface | None: The 2D half and contacts, or ``None`` for a pure-1D
+                file.
+        """
+        contact = _contact_topology(group)
+        if contact is None:
+            return None
+        surface = self._two_d_mesh(group)
+        if surface is None:
+            return None
+        node_x, node_y, faces, fill_value, start_index = surface
+        contact_1d_node, contact_2d_face, contact_ids = self._contacts(
+            group, contact, topo_name
+        )
+        return CoupledSurface(
+            node_x=node_x,
+            node_y=node_y,
+            faces=faces,
+            contact_1d_node=contact_1d_node,
+            contact_2d_face=contact_2d_face,
+            fill_value=fill_value,
+            start_index=start_index,
+            contact_ids=contact_ids,
+        )
+
+    def _two_d_mesh(self, group):
+        """Return the 2D mesh's node x/y, face connectivity, fill value and start index.
+
+        Picks the 2D ``mesh_topology`` carrying a ``face_node_connectivity``. Its node x
+        and y are taken by their ``projection_x``/``projection_y`` standard name, falling
+        back to the first two ``node_coordinates`` entries in declared order.
+
+        Args:
+            group: The NetCDF root group.
+
+        Returns:
+            tuple | None: ``(node_x, node_y, faces, fill_value, start_index)``, or ``None``
+                when no 2D face topology is present.
+        """
+        for attrs in _topology_variables(group).values():
+            if _topology_dimension(attrs) != 2 or _FACE_NODE not in attrs:
+                continue
+            coordinate_names = _split(attrs.get("node_coordinates"))
+            if len(coordinate_names) < 2:
+                return None
+            # The guarded picker returns None on a partial standard-name match rather
+            # than risk swapping x and y (the same guard _geometry_vertex_xy applies to
+            # branch vertices); a 2D mesh we cannot orient confidently is left unread.
+            node_xy = _geometry_vertex_xy(group, coordinate_names)
+            if node_xy is None:
+                return None
+            node_x, node_y = node_xy
+            face_array = group.OpenMDArray(_as_str(attrs.get(_FACE_NODE)))
+            faces = np.asarray(face_array.ReadAsArray())
+            fill = _fill_value(face_array)
+            fill_value = -1 if fill is None else int(fill)
+            return node_x, node_y, faces, fill_value, self._start_index(face_array)
+        return None
+
+    def _contacts(self, group, contact: tuple[str, dict], topo_name: str):
+        """Return the per-contact 1D-node and 2D-face indices and optional ids (#133).
+
+        The contact variable's ``(n_contact, 2)`` index table has one column per mesh; its
+        ``contact`` attribute (for example ``"mesh1d: node Mesh2d: face"``) names the two
+        meshes in column order. The column naming the 1D discretisation (``topo_name``)
+        becomes the 1D-node index and the other the 2D-face index, so the two are never
+        swapped; when the attribute names neither, the UGRID convention of 1D-first is
+        used.
+
+        Args:
+            group: The NetCDF root group.
+            contact: The contact variable's name and attribute mapping.
+            topo_name: The 1D discretisation topology's name.
+
+        Returns:
+            tuple[np.ndarray, np.ndarray, np.ndarray | None]: The 1D-node indices, the
+                2D-face indices, and per-contact ids (or ``None`` when none are declared).
+        """
+        name, attributes = contact
+        data = np.asarray(group.OpenMDArray(name).ReadAsArray())
+        meshes = _contact_mesh_order(_as_str(attributes.get("contact")))
+        one_d_column = meshes.index(topo_name) if topo_name in meshes else 0
+        contact_1d_node = np.asarray(data[:, one_d_column])
+        contact_2d_face = np.asarray(data[:, 1 - one_d_column])
+        contact_ids = self._contact_ids(group, attributes, data.shape[0])
+        return contact_1d_node, contact_2d_face, contact_ids
+
+    def _contact_ids(self, group, attributes: dict, count: int) -> np.ndarray | None:
+        """Return per-contact identifiers, or ``None`` when absent or unreadable.
+
+        The contact topology's ``contact_id`` attribute names a string array of one id per
+        contact. It is carried only when present, readable and one-per-contact; anything
+        else yields ``None`` (the positional index is then used in exports). Ids are
+        labels, so a missing or odd array never fails the read.
+
+        Args:
+            group: The NetCDF root group.
+            attributes: The contact variable's attribute mapping.
+            count: The number of contacts the index table holds.
+
+        Returns:
+            np.ndarray | None: One id per contact, or ``None``.
+        """
+        id_name = _as_str(attributes.get("contact_id"))
+        if id_name is None:
+            return None
+        try:
+            values = group.OpenMDArray(id_name).Read()
+        except RuntimeError:
+            return None
+        if values is None or len(values) != count:
+            return None
+        return np.array([str(value).strip() for value in values])
+
     def _edges(self, group, topo: dict) -> tuple[np.ndarray, int]:
         """Return the discretisation's edge-node connectivity and its start index.
 
@@ -670,29 +998,37 @@ class _DeltaresReader:
         return np.asarray(array.ReadAsArray(), np.float64)
 
     def _crs(self, group):
-        """Return the file's EPSG code as an int, or ``None`` when none is declared.
+        """Return the file's CRS as an EPSG code, a WKT string, or ``None``.
 
         Delft3D FM records its CRS on a grid-mapping variable carrying an ``epsg``
-        attribute; the first such code found is used. No code means no CRS rather than a
-        guessed one.
+        attribute; that integer code is preferred. A file this driver *wrote* records the
+        CRS the way pyramids-core's UGRID writer does -- a ``crs`` variable carrying a
+        ``crs_wkt`` attribute and no ``epsg`` -- so that spelling is read too, and the WKT
+        is returned when no ``epsg`` is found. This is what lets a written file round-trip
+        its projection (issue #132); it is reading, not a guessed CRS. No code and no WKT
+        means no CRS.
 
         Args:
             group: The NetCDF root group.
 
         Returns:
-            int | None: The EPSG code, or ``None``.
+            int | str | None: An EPSG code, a WKT string, or ``None``.
         """
+        wkt = None
         for name in group.GetMDArrayNames(_SHOW_ALL):
             attributes = _attr_map(group.OpenMDArray(name))
-            if "epsg" not in attributes:
-                continue
-            try:
-                code = int(np.asarray(attributes["epsg"]).ravel()[0])
-            except (ValueError, TypeError, IndexError):
-                continue
-            if code > 0:
-                return code
-        return None
+            if "epsg" in attributes:
+                try:
+                    code = int(np.asarray(attributes["epsg"]).ravel()[0])
+                except (ValueError, TypeError, IndexError):
+                    code = 0
+                if code > 0:
+                    return code
+            if wkt is None and "crs_wkt" in attributes:
+                text = _as_str(attributes["crs_wkt"])
+                if text:
+                    wkt = text
+        return wkt
 
 
 def _xy_by_standard_name(group, names: list):

@@ -23,13 +23,21 @@ import numpy as np
 import pytest
 from osgeo import gdal
 from pyramids.base._errors import FileFormatNotSupportedError
-from pyramids.netcdf.ugrid import Mesh1d, MeshDataset, UnsupportedMeshFormatError
+from pyramids.netcdf.ugrid import (
+    Mesh1d,
+    Mesh1d2d,
+    Mesh2d,
+    MeshDataset,
+    Network,
+    UnsupportedMeshFormatError,
+)
 
 from pyramids_mesh.drivers.river_flood.delft3d import (
     DeltaresNetworkDriver,
     _as_str,
     _attr_map,
     _branch_offset_names,
+    _contact_mesh_order,
     _DeltaresReader,
     _fill_value,
     _network_branch_geometry,
@@ -165,25 +173,170 @@ def test_pure_1d_network_reads_node_and_edge_counts():
     assert int(data.max()) == 85
 
 
-def test_both_sample_topologies_read_to_a_mesh1d_dataset():
-    """Both the pure-1D and the combined-1D2D samples yield a mesh1d ``MeshDataset``.
+def test_pure_1d_reads_a_mesh1d_dataset_combined_reads_a_mesh1d2d():
+    """A pure-1D file is a mesh1d ``MeshDataset``; a combined file is a ``Mesh1d2d``.
 
-    The two topologies are found by cf_role, so a file is read the same regardless of
-    how it spells its topologies; the combined 1D2D file's 1D half reads via a direct
-    ``read`` even though ``can_open`` leaves it to the UGRID reader.
+    The topologies are found by cf_role. A pure-1D file (korte) reads its mesh1d
+    discretisation into a ``MeshDataset`` (issue #134). A combined 1D2D file now reads
+    whole as a ``Mesh1d2d`` (issue #133), whose 1D half is ``model.mesh1d``; the same four
+    nodes / three edges are reached there rather than as the top-level result.
     """
     korte = _read(_KORTE)
-    combined = _read(_UGRID_1D2D)
     assert isinstance(korte, MeshDataset)
-    assert isinstance(combined, MeshDataset)
     assert isinstance(korte.mesh, Mesh1d)
-    assert isinstance(combined.mesh, Mesh1d)
-    assert (combined.n_node, combined.n_edge) == (4, 3)
+
+    combined = _read(_UGRID_1D2D)
+    assert isinstance(combined, Mesh1d2d)
+    assert isinstance(combined.mesh1d, Mesh1d)
+    assert (combined.mesh1d.n_node, combined.mesh1d.n_edge) == (4, 3)
 
 
 def test_crs_comes_from_the_declared_epsg():
     """The dataset carries the file's EPSG code (Amersfoort / RD New, 28992)."""
     assert _read(_KORTE).epsg == 28992
+
+
+def test_network_layer_is_reachable_as_a_network():
+    """#135: the ``network1d`` branch layer reads as a pyramids-core ``Network``.
+
+    The discretisation still reads as a mesh1d dataset; selecting the ``network1d``
+    topology returns the branch layer -- the polyline geometry, branch ids and declared
+    per-branch lengths -- as a ``Network`` through ``Network.read_file``. The korte sample
+    has 91 branches, each a two-vertex straight line (182 vertices total).
+    """
+    net = Network.read_file(str(_KORTE), driver="delft3d-1d", mesh_name="network1d")
+    assert isinstance(net, Network)
+    assert net.n_branch == 91
+    assert net.n_vertex == 182
+    assert net.branch_ids[0] == "Lei1"
+    assert net.edge_length is not None
+    assert net.edge_length.shape == (91,)
+    assert net.crs is not None
+    assert net.crs.to_epsg() == 28992
+
+
+def test_network1d_is_offered_and_the_discretisation_still_reads():
+    """The driver offers ``network1d`` beside the discretisation, which is unchanged.
+
+    Naming ``network1d`` selects the branch layer; the default read (no ``mesh_name``)
+    still returns the mesh1d discretisation as a ``MeshDataset`` (issue #134), so the
+    branch-layer addition does not disturb the discretisation path.
+    """
+    driver = DeltaresNetworkDriver()
+    assert "network1d" in driver.mesh_names(str(_KORTE))
+    assert isinstance(_read(_KORTE), MeshDataset)
+
+
+def test_combined_1d2d_reads_as_a_mesh1d2d():
+    """#133: a coupled 1D2D file reads as a ``Mesh1d2d`` with both meshes and contacts.
+
+    The ``UGrid_1D2D`` sample couples a mesh1d channel to a nine-face Mesh2d surface with
+    three ``link1d2d`` contacts. The driver now returns the coupled model whole, reached
+    through ``Mesh1d2d.read_file``; the contacts map each 1D node to its 2D face. The
+    ``links`` contact attribute (``"mesh1d: node Mesh2d: face"``) orders the two columns,
+    so the 1D-node and 2D-face indices are not swapped.
+    """
+    model = Mesh1d2d.read_file(str(_UGRID_1D2D), driver="delft3d-1d")
+    assert isinstance(model, Mesh1d2d)
+    assert isinstance(model.mesh1d, Mesh1d)
+    assert isinstance(model.mesh2d, Mesh2d)
+    assert (model.mesh1d.n_node, model.mesh1d.n_edge) == (4, 3)
+    assert model.mesh2d.n_face == 9
+    assert model.n_contact == 3
+    assert model.contact_1d_node.tolist() == [3, 2, 1]
+    assert model.contact_2d_face.tolist() == [0, 3, 6]
+    # the per-contact identifiers ride along too
+    assert model.contact_ids is not None
+    assert [str(cid) for cid in model.contact_ids] == [
+        "1D2Dlink_3_0",
+        "1D2Dlink_2_3",
+        "1D2Dlink_1_6",
+    ]
+
+
+def test_contact_mesh_order_parses_and_orders_the_contact_spec():
+    """The contact's ``contact`` attribute decides which column is the 1D mesh (#133).
+
+    The column order is read from the attribute, not assumed, so a spec that lists the 2D
+    mesh first is handled correctly and the 1D-node / 2D-face indices are never swapped. A
+    missing attribute yields an empty list (the read then falls back to 1D-first).
+    """
+    assert _contact_mesh_order("mesh1d: node Mesh2d: face") == ["mesh1d", "Mesh2d"]
+    assert _contact_mesh_order("Mesh2d: face mesh1d: node") == ["Mesh2d", "mesh1d"]
+    assert _contact_mesh_order(None) == []
+
+
+def test_combined_1d2d_file_is_now_claimed():
+    """#133: ``can_open`` claims a coupled 1D2D file (it used to decline it)."""
+    assert DeltaresNetworkDriver().can_open(str(_UGRID_1D2D)) is True
+
+
+def test_an_unoffered_mesh_name_is_refused_on_a_coupled_file():
+    """An unoffered ``mesh_name`` raises on a coupled file, as it does on a pure-1D one.
+
+    The coupled-file path returns a ``Mesh1d2d`` before the usual name check ran, so a
+    typo'd topology name used to be ignored. ``mesh_name`` is now validated up front, so
+    the ``does not offer`` contract holds uniformly whichever object the file produces.
+    """
+    with pytest.raises(ValueError, match="does not offer a 'bogus' topology"):
+        DeltaresNetworkDriver().read(str(_UGRID_1D2D), mesh_name="bogus")
+
+
+def test_an_explicit_mesh_name_evaluates_mesh_names_once():
+    """An explicit ``mesh_name`` validates once, not twice (no doubled ``mesh_names`` I/O).
+
+    ``_construct`` validates the name up front and ``_wants_network`` trusts that, so a read
+    with an explicit name evaluates ``mesh_names()`` a single time -- which matters for a
+    driver whose ``mesh_names`` reads the file (SMS parses its element table there).
+    """
+
+    class _CountingDriver(DeltaresNetworkDriver):
+        """A driver counting how often ``mesh_names`` is evaluated during a read."""
+
+        def __init__(self):
+            super().__init__()
+            self.name_calls = 0
+
+        def mesh_names(self, path):
+            """Count the call, then defer to the base list."""
+            self.name_calls += 1
+            return super().mesh_names(path)
+
+    driver = _CountingDriver()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        driver.read(str(_KORTE), mesh_name="mesh1d")
+    assert driver.name_calls == 1
+
+
+def test_the_driver_declares_a_write_capability():
+    """#132: the driver is no longer read-only -- it declares ``write_mesh``."""
+    capabilities = DeltaresNetworkDriver().capabilities
+    assert "write_mesh" in capabilities
+    assert "write_data" in capabilities
+
+
+def test_a_1d_network_round_trips_through_the_driver_writer(tmp_path):
+    """#132: a 1D dataset writes back to UGRID NetCDF and re-reads equal.
+
+    ``MeshDataset.io.to_file(path, driver="delft3d-1d")`` now serialises the mesh1d
+    discretisation through pyramids-core's 1D UGRID writer (ADR-0005 -- the driver
+    delegates, it does not hand-roll NetCDF). The node geometry, the edge connectivity and
+    the CRS all survive the round trip.
+    """
+    ds = _read_dataset(_KORTE)
+    out = tmp_path / "round_trip_net.nc"
+    ds.io.to_file(str(out), driver="delft3d-1d")
+    assert out.exists()
+
+    back = MeshDataset.read_file(str(out), driver="delft3d-1d")
+    assert (back.n_node, back.n_edge) == (ds.n_node, ds.n_edge)
+    assert np.array_equal(
+        back.mesh.edge_node_connectivity.data, ds.mesh.edge_node_connectivity.data
+    )
+    assert np.allclose(back.mesh.node_x, ds.mesh.node_x)
+    assert np.allclose(back.mesh.node_y, ds.mesh.node_y)
+    assert back.epsg == 28992
 
 
 def test_one_based_edges_are_rebased_and_the_base_recorded():
@@ -373,14 +526,15 @@ def test_result_values_stay_lazy_on_the_dataset():
     assert np.asarray(s1.data).shape == (97, 344)
 
 
-def test_can_open_claims_a_1d_file_and_declines_2d_and_junk(tmp_path):
-    """can_open claims a pure-1D file but declines 2D-bearing, other-model and junk."""
+def test_can_open_claims_1d_and_coupled_1d2d_and_declines_other_and_junk(tmp_path):
+    """can_open claims pure-1D and coupled 1D2D files, declines other-model and junk."""
     driver = DeltaresNetworkDriver()
     # pure-1D topology and a pure-1D map file are claimed
     assert driver.can_open(str(_KORTE)) is True
     assert driver.can_open(str(_HASKONING)) is True
-    # a file that also carries a 2D face_node_connectivity is left to the UGRID reader
-    assert driver.can_open(str(_UGRID_1D2D)) is False
+    # a coupled 1D2D file (a 1D topology, a 2D mesh and link1d2d contacts) is claimed too,
+    # read as a Mesh1d2d (issue #133); a plain 2D file with no contacts is still declined
+    assert driver.can_open(str(_UGRID_1D2D)) is True
     # a 3Di result .nc has no mesh_topology at all, so it is declined
     assert driver.can_open(str(_THREEDI)) is False
     # non-NetCDF junk and a directory are declined without raising
@@ -430,10 +584,12 @@ class _Dim:
 class _Array:
     """A stand-in GDAL MD-array with attributes, dimensions and a read value."""
 
-    def __init__(self, attrs=None, value=None, dims=None):
+    def __init__(self, attrs=None, value=None, dims=None, read=None, read_raises=False):
         self._attrs = attrs or []
         self._value = value
         self._dims = dims or []
+        self._read = read
+        self._read_raises = read_raises
 
     def GetAttributes(self):
         """Return the array's attribute handles."""
@@ -442,6 +598,12 @@ class _Array:
     def ReadAsArray(self):
         """Return the array's stored value."""
         return self._value
+
+    def Read(self):
+        """Return the string-array read value, or raise ``RuntimeError`` when configured."""
+        if self._read_raises:
+            raise RuntimeError("unreadable string array")
+        return self._read
 
     def GetDimensions(self):
         """Return the array's dimension handles."""
@@ -488,10 +650,120 @@ def test_attr_map_skips_an_unreadable_attribute():
     assert _attr_map(array) == {"good": 1}
 
 
+def test_two_d_mesh_declines_a_partial_standard_name_coordinate_set():
+    """A 2D mesh with only one axis tagged is declined, not axis-swapped (#133).
+
+    ``_two_d_mesh`` uses the guarded x/y picker, so a partial ``projection_x``/
+    ``projection_y`` standard-name match returns ``None`` (the 2D half is unreadable)
+    rather than guessing declared order and risking an x/y swap -- the same guard the
+    branch-geometry reader applies.
+    """
+    topo = _Array(
+        attrs=[
+            _Attr("cf_role", "mesh_topology"),
+            _Attr("topology_dimension", 2),
+            _Attr("face_node_connectivity", "faces"),
+            _Attr("node_coordinates", "nx ny"),
+        ]
+    )
+    group = _Group(
+        {
+            "Mesh2d": topo,
+            "nx": _Array(
+                attrs=[_Attr("standard_name", "projection_x_coordinate")],
+                value=np.array([0.0, 1.0]),
+            ),
+            "ny": _Array(attrs=[], value=np.array([0.0, 1.0])),
+            "faces": _Array(value=np.array([[0, 1]])),
+        }
+    )
+    assert _reader()._two_d_mesh(group) is None
+
+
 def test_fill_value_reads_a_declared_fill_value():
     """``_fill_value`` returns a declared ``_FillValue`` as a float."""
     array = _Array(attrs=[_Attr("_FillValue", -999.0)])
     assert _fill_value(array) == -999.0
+
+
+def test_branch_ids_fall_back_to_positional_when_absent_or_unreadable():
+    """``_branch_ids`` synthesises positional ids when the array is absent, unreadable, or
+    miscounted -- the identifiers are labels, so a Network is still built (#135)."""
+    reader = _reader()
+    net = _Array(
+        attrs=[_Attr("cf_role", "mesh_topology"), _Attr("topology_dimension", 1)]
+    )
+    assert reader._branch_ids(_Group({"net": net}), "net", 3).tolist() == [
+        "0",
+        "1",
+        "2",
+    ]
+    with_id = _Array(
+        attrs=[
+            _Attr("cf_role", "mesh_topology"),
+            _Attr("topology_dimension", 1),
+            _Attr("branch_id", "bids"),
+        ]
+    )
+    raises = _Group({"net": with_id, "bids": _Array(read_raises=True)})
+    assert reader._branch_ids(raises, "net", 2).tolist() == ["0", "1"]
+    mismatch = _Group({"net": with_id, "bids": _Array(read=["only-one"])})
+    assert reader._branch_ids(mismatch, "net", 2).tolist() == ["0", "1"]
+
+
+def test_network_layer_returns_none_without_usable_branch_geometry():
+    """``_network_layer`` returns ``None`` when the coordinate-space network declares no
+    branch geometry (#135)."""
+    network = _Array(
+        attrs=[_Attr("cf_role", "mesh_topology"), _Attr("topology_dimension", 1)]
+    )
+    assert (
+        _reader()._network_layer(
+            _Group({"network": network}), {"coordinate_space": "network"}
+        )
+        is None
+    )
+
+
+def test_coupled_surface_returns_none_without_a_2d_mesh():
+    """``_coupled_surface`` declines when a contact topology exists but no 2D mesh does (#133)."""
+    links = _Array(
+        attrs=[
+            _Attr("cf_role", "mesh_topology_contact"),
+            _Attr("contact", "mesh1d: node Mesh2d: face"),
+        ]
+    )
+    assert _reader()._coupled_surface(_Group({"links": links}), "mesh1d") is None
+
+
+def test_two_d_mesh_declines_fewer_than_two_node_coordinates():
+    """``_two_d_mesh`` declines a 2D topology naming fewer than two node coordinates (#133)."""
+    topo = _Array(
+        attrs=[
+            _Attr("cf_role", "mesh_topology"),
+            _Attr("topology_dimension", 2),
+            _Attr("face_node_connectivity", "faces"),
+            _Attr("node_coordinates", "only_x"),
+        ]
+    )
+    assert _reader()._two_d_mesh(_Group({"Mesh2d": topo})) is None
+
+
+def test_contact_ids_returns_none_when_absent_unreadable_or_miscounted():
+    """``_contact_ids`` yields ``None`` when ``contact_id`` is missing, unreadable, or has
+    the wrong length -- ids are optional labels (#133)."""
+    reader = _reader()
+    assert reader._contact_ids(_Group({}), {}, 2) is None
+    raises = _Group({"cids": _Array(read_raises=True)})
+    assert reader._contact_ids(raises, {"contact_id": "cids"}, 2) is None
+    mismatch = _Group({"cids": _Array(read=["only-one"])})
+    assert reader._contact_ids(mismatch, {"contact_id": "cids"}, 2) is None
+
+
+def test_crs_ignores_an_empty_crs_wkt():
+    """``_crs`` returns ``None`` when the only CRS variable carries an empty ``crs_wkt`` (#132)."""
+    crs = _Array(attrs=[_Attr("crs_wkt", "")])
+    assert _reader()._crs(_Group({"crs": crs})) is None
 
 
 def test_fill_value_none_when_the_sentinel_is_unparseable():
