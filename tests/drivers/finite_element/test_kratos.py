@@ -534,7 +534,8 @@ def test_nodal_data_is_read_as_a_sparse_node_variable(tmp_path):
     var = ds.get("TEMPERATURE")
     assert var.location == "node"
     assert var.data.shape == (3,)
-    assert var.data[0] == 20.0 and var.data[2] == 5.0
+    assert var.data[0] == 20.0
+    assert var.data[2] == 5.0
     assert math.isnan(var.data[1])  # node 2 carried no value
 
 
@@ -548,7 +549,8 @@ def test_nodal_data_vector_is_split_into_components(tmp_path):
     ds = _read(_write(tmp_path, "nv.mdpa", text))
 
     vx, vy, vz = ds.get("VELOCITY_X"), ds.get("VELOCITY_Y"), ds.get("VELOCITY_Z")
-    assert vx.location == "node" and vx.data.shape == (3,)
+    assert vx.location == "node"
+    assert vx.data.shape == (3,)
     assert (vx.data[0], vy.data[0], vz.data[0]) == (1.0, 2.0, 3.0)
 
 
