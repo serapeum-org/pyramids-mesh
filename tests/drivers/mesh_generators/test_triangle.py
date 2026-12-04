@@ -329,3 +329,26 @@ def test_write_rejects_a_non_pair_path(tmp_path):
     """Writing to a path that is not .node/.ele is declined (S6)."""
     with pytest.raises(FileFormatNotSupportedError, match="must end in"):
         TriangleDriver().write(_read(_NODE), str(tmp_path / "mesh.txt"))
+
+
+def test_write_round_trips_a_plain_2d_triangle_mesh(tmp_path):
+    """read -> write -> read reproduces a plain 2-D Triangle mesh (no z/attr/marker) (S6)."""
+    (tmp_path / "in.node").write_text(
+        "4 2 0 0\n0 0.0 0.0\n1 1.0 0.0\n2 1.0 1.0\n3 0.0 1.0\n"
+    )
+    (tmp_path / "in.ele").write_text("2 3 0\n0 0 1 2\n1 0 2 3\n")
+    original = _read(tmp_path / "in.node")
+    out = tmp_path / "out.node"
+    TriangleDriver().write(original, str(out))
+    back = _read(str(out))
+    assert back.mesh.n_node == 4
+    assert back.mesh.n_face == 2
+    assert (
+        back.mesh.face_node_connectivity.data.tolist()
+        == original.mesh.face_node_connectivity.data.tolist()
+    )
+    np.testing.assert_allclose(back.mesh.node_x.data, original.mesh.node_x.data)
+    np.testing.assert_allclose(back.mesh.node_y.data, original.mesh.node_y.data)
+    assert "node_z" not in back.variable_names
+    assert "node_marker" not in back.variable_names
+    assert not any(n.startswith("node_attribute_") for n in back.variable_names)
