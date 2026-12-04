@@ -439,10 +439,10 @@ def _looks_like_node_record(tokens: list[str]) -> bool:
     :meth:`_Mike21Scan._read_nodes` requires -- an integer id, three floating-point
     coordinates and a fifth field present for width -- and no more: the boundary code is
     read leniently (a non-integer is tolerated), so it is not constrained here either,
-    keeping the sniff from declining a file ``read`` would accept. A header never takes this shape (its projection is a
-    name, a WKT string or a single code), so a first line that looks like a node record
-    means the file opened without a header, and a second line of that shape is what tells
-    ``_sniff`` a real Mike21 frame follows the header.
+    keeping the sniff from declining a file ``read`` would accept. A header never takes
+    this shape (its projection is a name, a WKT string or a single code), so a first line
+    that looks like a node record means the file opened without a header, and a second
+    line of that shape is what tells ``_sniff`` a real Mike21 frame follows the header.
     """
     return (
         len(tokens) >= _NODE_FIELDS
