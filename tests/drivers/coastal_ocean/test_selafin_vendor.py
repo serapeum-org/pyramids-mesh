@@ -403,13 +403,22 @@ def test_a_prism_file_claiming_fewer_than_two_planes_is_refused(
         rule that divided before checking the plane count would raise
         ``ZeroDivisionError`` instead of refusing the file. Both values must come
         back as an ordinary refusal, from the read and from the sniff alike.
+
+        The refusal must also say *why*. Blaming divisibility here would be
+        self-contradictory: ``7260 % 1 == 0``, so a message printing
+        ``expected NPOIN % NPLAN == 0`` states an expectation this file satisfies, and
+        for ``NPLAN=0`` neither term is even defined. The reason is the plane count.
     """
     path = _prism_file_with_plane_count(
         sample("r3d_bump.slf"), tmp_path / f"planes_{planes}.slf", planes
     )
 
-    with pytest.raises(FileFormatNotSupportedError, match="do not divide"):
+    with pytest.raises(FileFormatNotSupportedError, match="at least two") as excinfo:
         SelafinDriver().read(path)
+    assert "do not divide" not in str(excinfo.value), (
+        "the counts do divide (or the division is undefined) when NPLAN < 2; the "
+        "refusal must name the plane count as the reason instead"
+    )
     assert SelafinDriver().can_open(path) is False, (
         f"the sniff must decline a prism file claiming {planes} plane(s) too"
     )

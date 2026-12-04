@@ -82,8 +82,8 @@ date record and the boundary numbering.
 - **`can_open` answers for readability, not just for the format.** Auto-detection trusts
   it, so the sniff reads the same header fields the read-time guards use — it shares the
   one `_layering` rule with the read, so it claims a layered 3D file exactly when the read
-  handles it, and declines a parallel file or a prism file whose counts do not divide by
-  its plane count instead of claiming it and then throwing.
+  handles it, and declines a parallel file, or a prism file whose planes cannot stack,
+  instead of claiming it and then throwing.
 
 ## Documented limitations
 

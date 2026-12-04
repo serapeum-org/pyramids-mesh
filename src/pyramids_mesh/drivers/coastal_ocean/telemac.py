@@ -77,6 +77,9 @@ _SURFACE_ELEMENT_WIDTHS = (3, 4)
 # reported as what they are: a 3D file this driver reads as layers, versus a width Selafin
 # has no element for at all.
 _PRISM_ELEMENT_WIDTH = 6
+# A stacked layout needs two planes to hold one prism layer, so this is the smallest
+# plane count a prism file can declare; below it there is no surface mesh to divide out.
+_MIN_STACKED_PLANES = 2
 
 # Every integer record in the file is int32, so a value outside this range cannot be
 # stored and must not be narrowed silently.
@@ -167,7 +170,8 @@ def _layering(
     Returns:
         tuple[int, int, int] | None: ``(nplan, surface_npoin, surface_nelem)`` -- with
             ``nplan == 0`` for a 2D file -- or ``None`` when the width is not one this
-            driver reads, or the 3D counts do not divide by the plane count.
+            driver reads, or a prism file's planes cannot stack: fewer than two of them,
+            or 3D counts that do not divide by them.
 
     Examples:
         - A surface mesh is 2D whatever the header's plane count says, so the counts
@@ -203,7 +207,7 @@ def _layering(
     if ndp != _PRISM_ELEMENT_WIDTH:
         return None
     planes = int(iparam[_IPARAM_PLANES])
-    if planes < 2 or npoin % planes or nelem % (planes - 1):
+    if planes < _MIN_STACKED_PLANES or npoin % planes or nelem % (planes - 1):
         return None
     return planes, npoin // planes, nelem // (planes - 1)
 
@@ -371,10 +375,10 @@ class SelafinDriver(BaseDriver):
         The endianness probe settles whether the file is Selafin at all: the first record
         must declare an 80-byte title in one byte order or the other. It is not the whole
         sniff, because a file can be unmistakably Selafin and still be one :meth:`read`
-        refuses -- a parallel sub-domain, or a prism file whose counts do not divide
-        by its plane count. Answering ``True`` for those would have auto-detection hand
-        the file to a driver that then throws, so the header fields the read-time guards
-        use are read here too and the file is declined.
+        refuses -- a parallel sub-domain, or a prism file whose planes cannot stack.
+        Answering ``True`` for those would have auto-detection hand the file to a driver
+        that then throws, so the header fields the read-time guards use are read here
+        too and the file is declined.
 
         The sniff reads the header prefix and stops at the dimensions record, so it rules
         out the *variants* this driver will not read -- not every way a file can fail. A
@@ -1509,8 +1513,7 @@ class _SelafinReader:
 
         Raises:
             FileFormatNotSupportedError: If the file declares a parallel sub-domain,
-                if a prism file's counts do not divide by its plane count, or if a
-                header record is missing.
+                if a prism file's planes cannot stack, or if a header record is missing.
         """
         with open(self.path, "rb") as handle:
             title_bytes = self._read_raw(handle)
@@ -1609,8 +1612,9 @@ class _SelafinReader:
 
         Sets ``nplan``, ``surface_npoin`` and ``surface_nelem`` on the reader: zero
         planes and the file's own counts for a 2D mesh, the plane count and the
-        per-plane quotients for a 3D one. Only a prism file whose counts do not divide
-        by its plane count is refused, because no stacked layout could hold.
+        per-plane quotients for a 3D one. Only a prism file whose planes cannot stack is
+        refused -- fewer than two planes, or counts that do not divide by them --
+        because no stacked layout could hold.
 
         The plane count ``IPARAM[6]`` is deliberately *not* the test for whether a file
         is 3D, only for how many planes a prism file has. A file holding a single layer
@@ -1618,9 +1622,9 @@ class _SelafinReader:
         plain triangles: keying on the count would read a 2D mesh as layered.
 
         Raises:
-            FileFormatNotSupportedError: If ``NDP`` is 6 but ``NPOIN`` and ``NELEM`` do
-                not divide by the plane count, or if ``NDP`` is a width this driver does
-                not read at all.
+            FileFormatNotSupportedError: If ``NDP`` is 6 but the file declares fewer
+                than two planes, or declares two or more that ``NPOIN`` and ``NELEM``
+                do not divide by, or if ``NDP`` is a width this driver does not read.
         """
         # One rule, shared with the sniff: a 2D width gives `nplan == 0`, prisms give the
         # plane count and the surface quotients. The planes are stacked -- node `i` of
@@ -1632,10 +1636,19 @@ class _SelafinReader:
             self.nplan, self.surface_npoin, self.surface_nelem = resolved
             return
         planes = int(self.iparam[_IPARAM_PLANES])
+        if self.ndp == _PRISM_ELEMENT_WIDTH and planes < _MIN_STACKED_PLANES:
+            # Too few planes to stack, which is a different fault from counts that do
+            # not divide -- and reporting it as divisibility would contradict itself,
+            # since NPOIN % 1 == 0 and neither modulus is even defined at NPLAN 0.
+            raise FileFormatNotSupportedError(
+                f"{self.path!r} declares NDP=6 prisms but only {planes} plane(s); a "
+                f"stacked layout needs at least two, one above the other, to hold a "
+                f"single prism layer, so there is no surface mesh to divide out."
+            )
         if self.ndp == _PRISM_ELEMENT_WIDTH:
-            # Prisms, but the counts do not divide by the plane count, so the stacked
-            # layout above does not hold and the surface mesh cannot be derived. Refused
-            # rather than read as a mesh that would be silently wrong.
+            # Prisms over two or more planes, but the counts do not divide by the plane
+            # count, so the stacked layout above does not hold and the surface mesh
+            # cannot be derived. Refused rather than read as a silently wrong mesh.
             raise FileFormatNotSupportedError(
                 f"{self.path!r} declares NDP=6 prisms over {planes} plane(s), but "
                 f"NPOIN={self.npoin} and NELEM={self.nelem} do not divide by them "
