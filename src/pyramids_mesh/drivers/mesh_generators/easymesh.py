@@ -296,7 +296,9 @@ class EasymeshDriver(BaseDriver):
         lines = [f"{len(node_x)}\n"]
         for i in range(len(node_x)):
             tail = "" if markers is None else f"  {int(markers[i])}"
-            lines.append(f"   {i + base}:  {node_x[i]:.15e} {node_y[i]:.15e}{tail}\n")
+            # 17 significant digits (``.16e``) guarantees an exact float64 round-trip,
+            # keeping Easymesh's scientific-notation column style.
+            lines.append(f"   {i + base}:  {node_x[i]:.16e} {node_y[i]:.16e}{tail}\n")
         lines.append("-----------------\n")
         lines.append("   n:  x    y   mark\n")
         with open(node_path, "w", encoding="ascii") as handle:
