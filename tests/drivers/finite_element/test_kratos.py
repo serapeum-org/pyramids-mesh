@@ -490,6 +490,21 @@ def test_write_round_trips_the_property_id(tmp_path):
     assert [int(v) for v in _read(out).get("property_id").data] == [7, 9]
 
 
+def test_write_precision_option_rounds_coordinates(tmp_path):
+    """A `precision` option rounds coordinates; the default keeps the exact value."""
+    text = (
+        "Begin Nodes\n1 0.123456789 0 0\n2 1 0 0\n3 0 1 0\n"
+        "End Nodes\nBegin Elements Element2D3N\n1 1 1 2 3\nEnd Elements\n"
+    )
+    ds = _read(_write(tmp_path, "pin.mdpa", text))
+    out = str(tmp_path / "p3.mdpa")
+    KratosDriver().write(ds, out, precision=3)
+    written = Path(out).read_text(encoding="utf-8")
+
+    assert "0.123456789" not in written  # rounded to 3 significant digits
+    assert "0.123" in written
+
+
 def test_elemental_data_unlisted_element_stays_nan(tmp_path):
     """An ElementalData block listing only some elements leaves the rest NaN."""
     import math

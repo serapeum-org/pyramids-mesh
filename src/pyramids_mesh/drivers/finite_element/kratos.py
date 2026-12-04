@@ -36,6 +36,7 @@ from __future__ import annotations
 import pyramids  # noqa: F401  # isort:skip
 
 import re
+from collections.abc import Callable
 
 import numpy as np
 from pyramids.base._errors import FileFormatNotSupportedError
@@ -200,7 +201,9 @@ class KratosDriver(BaseDriver):
         Args:
             dataset: The :class:`~pyramids.netcdf.ugrid.MeshDataset` to write.
             path: The output ``.mdpa`` path.
-            **options: Reserved for future formatting options; currently ignored.
+            **options: ``precision`` sets the coordinate format -- an int number of
+                significant digits, or the default ``"repr"`` for an exact float64
+                round-trip (so a projected easting in the millions keeps every metre).
 
         Raises:
             FileFormatNotSupportedError: If the dataset has no face connectivity (writing a
@@ -220,6 +223,7 @@ class KratosDriver(BaseDriver):
         prop = _writer_column(dataset, "property_id", len(faces))
         dimension = 3 if node_z is not None and bool(np.any(node_z)) else 2
         single_type = self._single_element_type(dataset)
+        fmt = _coordinate_formatter(options.get("precision", "repr"))
         with open(path, "w", encoding="utf-8") as handle:
             handle.write("Begin ModelPartData\nEnd ModelPartData\n\n")
             handle.write("Begin Properties 0\nEnd Properties\n\n")
@@ -227,8 +231,7 @@ class KratosDriver(BaseDriver):
             for index in range(len(node_x)):
                 z = 0.0 if node_z is None else float(node_z[index])
                 handle.write(
-                    f"{index + 1} {float(node_x[index])!r} "
-                    f"{float(node_y[index])!r} {z!r}\n"
+                    f"{index + 1} {fmt(node_x[index])} {fmt(node_y[index])} {fmt(z)}\n"
                 )
             handle.write("End Nodes\n")
             self._write_element_blocks(handle, faces, prop, dimension, single_type)
@@ -675,6 +678,19 @@ class _Scan:
             for column, native in enumerate(vertices):
                 faces[row, column] = _index_of(native, node_map, self.path)
         return faces
+
+
+def _coordinate_formatter(precision: object) -> Callable[[object], str]:
+    """Return a coordinate formatter from a ``precision`` option.
+
+    ``"repr"`` (the default) writes the exact ``float64`` round-trip, so a projected
+    easting in the millions keeps every metre; an integer writes that many significant
+    digits.
+    """
+    if precision == "repr":
+        return lambda value: repr(float(value))
+    digits = int(precision)
+    return lambda value: format(float(value), f".{digits}g")
 
 
 def _writer_column(dataset: MeshDataset, name: str, expected: int) -> np.ndarray | None:
