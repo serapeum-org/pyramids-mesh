@@ -275,3 +275,27 @@ def test_non_numeric_attribute_value_is_declined(tmp_path):
     path = _tri_pair(tmp_path, node)
     with pytest.raises(FileFormatNotSupportedError, match="non-numeric"):
         _read(path)
+
+
+def test_zero_vertex_count_is_declined_not_indexerror(tmp_path):
+    """A .node declaring 0 vertices is declined cleanly, not a raw IndexError (S1/#115)."""
+    (tmp_path / "t.node").write_text("0 2 0 0\n")
+    (tmp_path / "t.ele").write_text("1 3 0\n0 0 1 2\n")
+    with pytest.raises(FileFormatNotSupportedError, match="non-positive"):
+        _read(tmp_path / "t.node")
+
+
+def test_negative_vertex_count_is_declined(tmp_path):
+    """A .node declaring a negative vertex count is declined (S1/#115)."""
+    (tmp_path / "t.node").write_text("-3 2 0 0\n0 0.0 0.0\n")
+    (tmp_path / "t.ele").write_text("1 3 0\n0 0 1 2\n")
+    with pytest.raises(FileFormatNotSupportedError, match="non-positive"):
+        _read(tmp_path / "t.node")
+
+
+def test_zero_element_count_is_declined(tmp_path):
+    """An .ele declaring 0 elements is declined cleanly (S1/#115)."""
+    (tmp_path / "t.node").write_text("3 2 0 0\n0 0.0 0.0\n1 1.0 0.0\n2 0.0 1.0\n")
+    (tmp_path / "t.ele").write_text("0 3 0\n")
+    with pytest.raises(FileFormatNotSupportedError, match="non-positive"):
+        _read(tmp_path / "t.node")
