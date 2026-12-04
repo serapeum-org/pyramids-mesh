@@ -74,7 +74,7 @@ _IPARAM_BOUNDARY_POINTS = 7
 # plane count in IPARAM[6] while its elements are plain triangles.
 _SURFACE_ELEMENT_WIDTHS = (3, 4)
 # The width of a layered 3D file's prisms, kept apart from "any other width" so the two are
-# reported as what they are: a 3D file this driver will not read, versus a width Selafin
+# reported as what they are: a 3D file this driver reads as layers, versus a width Selafin
 # has no element for at all.
 _PRISM_ELEMENT_WIDTH = 6
 
@@ -371,9 +371,10 @@ class SelafinDriver(BaseDriver):
         The endianness probe settles whether the file is Selafin at all: the first record
         must declare an 80-byte title in one byte order or the other. It is not the whole
         sniff, because a file can be unmistakably Selafin and still be one :meth:`read`
-        refuses -- a layered 3D mesh or a parallel sub-domain. Answering ``True`` for
-        those would have auto-detection hand the file to a driver that then throws, so the
-        header fields the read-time guards use are read here too and the file is declined.
+        refuses -- a parallel sub-domain, or a prism file whose counts do not divide
+        by its plane count. Answering ``True`` for those would have auto-detection hand
+        the file to a driver that then throws, so the header fields the read-time guards
+        use are read here too and the file is declined.
 
         The sniff reads the header prefix and stops at the dimensions record, so it rules
         out the *variants* this driver will not read -- not every way a file can fail. A
@@ -1211,15 +1212,15 @@ def write_selafin(
         date: ``[year, month, day, hour, minute, second]`` for the date record. Written
             only when the effective ``IPARAM[9]`` is 1, and required when an explicit
             ``iparam`` sets that flag -- the two may not disagree.
-        planes: The plane count for a layered 3D file, 0 for a 2D one. Written to
-            ``IPARAM[6]``, which is what tells a reader how to split the node axis into
-            planes. The caller supplies connectivity that is already prisms; this only
-            declares the count.
         origin: The ``(x, y)`` origin to declare in ``IPARAM[2]``/``IPARAM[3]``. The node
             coordinates passed here are the offsets from it, already relative, so this
             function neither adds nor subtracts it. Keeping a large constant in the origin
             is what lets ``double=False`` store a projected mesh without losing
             centimetres to the float32 mantissa.
+        planes: The plane count for a layered 3D file, 0 for a 2D one. Written to
+            ``IPARAM[6]``, which is what tells a reader how to split the node axis into
+            planes. The caller supplies connectivity that is already prisms; this only
+            declares the count.
 
     Raises:
         ValueError: If ``values`` does not match the timestep and variable counts, or if
@@ -1648,7 +1649,7 @@ class _SelafinReader:
         raise FileFormatNotSupportedError(
             f"{self.path!r} declares an element width this driver does not read "
             f"(NDP={self.ndp}); 3- and 4-node 2D elements are read, 6-node prisms are "
-            f"refused as layered 3D, and NDP=2 is a 1-D network, which needs the 1-D mesh "
+            f"read as layered 3D, and NDP=2 is a 1-D network, which needs the 1-D mesh "
             f"model rather than a 2D read."
         )
 
