@@ -107,8 +107,9 @@ def test_a_non_float_missing_value_is_ignored(tmp_path):
 def test_a_grd_without_grid_sizes_is_declined(tmp_path):
     """A ``.grd`` with the signature but no ``MMAX NMAX`` size line is a format error."""
     grd = "Coordinate System = Cartesian\n ETA=    1   0.0   1.0\n"
+    path = _write(tmp_path, grd)
     with pytest.raises(FileFormatNotSupportedError, match="grid-size line"):
-        Delft3D4GridDriver().read(_write(tmp_path, grd))
+        Delft3D4GridDriver().read(path)
 
 
 def test_a_non_numeric_coordinate_is_declined(tmp_path):
@@ -119,8 +120,9 @@ def test_a_non_numeric_coordinate_is_declined(tmp_path):
         " ETA=    1   0.0   oops\n ETA=    2   0.0   1.0\n"
         " ETA=    1   0.0   0.0\n ETA=    2   1.0   1.0\n"
     )
+    path = _write(tmp_path, grd)
     with pytest.raises(FileFormatNotSupportedError):
-        Delft3D4GridDriver().read(_write(tmp_path, grd))
+        Delft3D4GridDriver().read(path)
 
 
 def test_an_eta_row_with_the_wrong_value_count_is_declined(tmp_path):
@@ -131,8 +133,9 @@ def test_an_eta_row_with_the_wrong_value_count_is_declined(tmp_path):
         " ETA=    1   0.0\n ETA=    2   0.0   1.0\n"
         " ETA=    1   0.0   0.0\n ETA=    2   1.0   1.0\n"
     )
+    path = _write(tmp_path, grd)
     with pytest.raises(FileFormatNotSupportedError, match="values, expected"):
-        Delft3D4GridDriver().read(_write(tmp_path, grd))
+        Delft3D4GridDriver().read(path)
 
 
 def test_a_cell_touching_a_missing_value_is_dropped(tmp_path):
