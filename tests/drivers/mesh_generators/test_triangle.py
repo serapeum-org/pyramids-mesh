@@ -299,3 +299,33 @@ def test_zero_element_count_is_declined(tmp_path):
     (tmp_path / "t.ele").write_text("0 3 0\n")
     with pytest.raises(FileFormatNotSupportedError, match="non-positive"):
         _read(tmp_path / "t.node")
+
+
+def test_write_round_trips_nodes_faces_attr_and_marker(tmp_path):
+    """read -> write -> read reproduces the committed TetGen pair incl. z/attr/marker (S6)."""
+    original = _read(_NODE)
+    out = tmp_path / "rt.node"
+    TriangleDriver().write(original, str(out))
+    assert out.exists()
+    assert (tmp_path / "rt.ele").exists()
+    back = _read(str(out))
+    assert back.mesh.n_node == original.mesh.n_node
+    assert back.mesh.n_face == original.mesh.n_face
+    assert (
+        back.mesh.face_node_connectivity.data.tolist()
+        == original.mesh.face_node_connectivity.data.tolist()
+    )
+    np.testing.assert_allclose(back.get("node_z").data, original.get("node_z").data)
+    np.testing.assert_allclose(
+        back.get("node_attribute_1").data, original.get("node_attribute_1").data
+    )
+    assert (
+        back.get("node_marker").data.tolist()
+        == original.get("node_marker").data.tolist()
+    )
+
+
+def test_write_rejects_a_non_pair_path(tmp_path):
+    """Writing to a path that is not .node/.ele is declined (S6)."""
+    with pytest.raises(FileFormatNotSupportedError, match="must end in"):
+        TriangleDriver().write(_read(_NODE), str(tmp_path / "mesh.txt"))

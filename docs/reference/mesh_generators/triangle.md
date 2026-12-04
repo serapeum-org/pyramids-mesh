@@ -8,9 +8,14 @@ standard library and numpy (no declared dependency).
 |---|---|
 | Driver name | `triangle` |
 | Suffixes | `.node`, `.ele` |
-| Capabilities | `read_mesh` |
+| Capabilities | `read_mesh`, `write_mesh` |
 | Extra required | none |
 | Returns | `MeshDataset` |
+
+`write` emits the `.node`/`.ele` pair beside the path given (either half): the `.node` header
+`<#verts> <dim> <#attrs> <#bndmarkers>` (dim 3 when a `node_z` is present, else 2) then
+`id x y [z] [attrs...] [marker]`, round-tripping the `node_attribute_<n>` and `node_marker` variables; the
+`.ele` header `<#elts> <nodes-per-elt> 0` then `id n1 n2 n3[ n4]`.
 
 `.node` and `.ele` are a pair sharing a stem. Point `read_file` at either file; the sibling
 is read from beside it:

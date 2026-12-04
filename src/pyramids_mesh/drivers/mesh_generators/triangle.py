@@ -25,7 +25,7 @@ import warnings
 
 import numpy as np
 from pyramids.base._errors import FileFormatNotSupportedError
-from pyramids.netcdf.ugrid import MESH_DRIVER_API_VERSION
+from pyramids.netcdf.ugrid import MESH_DRIVER_API_VERSION, MeshDataset
 
 from pyramids_mesh._base import BaseDriver, ParsedMesh, ParsedVariable
 from pyramids_mesh._text import iter_records
@@ -78,7 +78,7 @@ class TriangleDriver(BaseDriver):
     long_name = "Triangle/TetGen"
     suffixes = (_NODE, _ELE)
     api_version = MESH_DRIVER_API_VERSION
-    capabilities = frozenset({"read_mesh"})
+    capabilities = frozenset({"read_mesh", "write_mesh"})
 
     def can_open(self, path: str) -> bool:
         """Report whether ``path`` is one half of a Triangle/TetGen pair.
@@ -220,6 +220,96 @@ class TriangleDriver(BaseDriver):
             topology_dimension=2,
             mesh_name="mesh2d",
         )
+
+    def write(self, dataset: MeshDataset, path: str, **_options: object) -> None:
+        """Write a mesh back to a Triangle/TetGen ``.node``/``.ele`` pair.
+
+        ``path`` is either half of the pair; both files are written beside each other
+        sharing its stem. The ``.node`` header is ``<#verts> <dim> <#attrs> <#bndmarkers>``
+        with ``dim`` 3 when a ``node_z`` variable is present (TetGen) else 2, followed by
+        ``id x y [z] [attrs...] [marker]`` per vertex -- the ``node_attribute_<n>`` and
+        ``node_marker`` variables round-trip here. The ``.ele`` header is
+        ``<#elts> <nodes-per-elt> 0`` followed by ``id n1 n2 n3[ n4]`` per element. Ids are
+        emitted at the connectivity's recorded base.
+
+        Args:
+            dataset: The :class:`~pyramids.netcdf.ugrid.MeshDataset` to write.
+            path: The output ``.node`` or ``.ele`` path; the sibling is written beside it.
+            **_options: Unused.
+
+        Raises:
+            FileFormatNotSupportedError: If ``path`` does not end in ``.node``/``.ele``, or
+                the dataset carries no face connectivity.
+        """
+        lowered = path.lower()
+        if lowered.endswith(_NODE):
+            node_path, ele_path = path, path[: -len(_NODE)] + _ELE
+        elif lowered.endswith(_ELE):
+            node_path, ele_path = path[: -len(_ELE)] + _NODE, path
+        else:
+            raise FileFormatNotSupportedError(
+                f"cannot write {path!r}: a Triangle/TetGen path must end in "
+                f"'.node' or '.ele'"
+            )
+        mesh = dataset.mesh
+        connectivity = mesh.face_node_connectivity
+        if connectivity is None or connectivity.data is None:
+            raise FileFormatNotSupportedError(
+                f"cannot write {path!r}: the dataset has no face connectivity to write"
+            )
+        base = connectivity.original_start_index or 0
+        self._write_node_file(node_path, dataset, base)
+        self._write_ele_file(ele_path, np.asarray(connectivity.data), base)
+
+    @staticmethod
+    def _write_node_file(node_path: str, dataset: MeshDataset, base: int) -> None:
+        """Write the ``.node`` file with its ``<#verts> <dim> <#attrs> <#bndmarkers>`` header."""
+        mesh = dataset.mesh
+        node_x = np.asarray(mesh.node_x, dtype=np.float64)
+        node_y = np.asarray(mesh.node_y, dtype=np.float64)
+        names = dataset.variable_names
+        node_z = (
+            np.asarray(dataset.get("node_z").data, dtype=np.float64)
+            if "node_z" in names
+            else None
+        )
+        attribute_names = sorted(
+            (name for name in names if name.startswith("node_attribute_")),
+            key=lambda name: int(name.rsplit("_", 1)[1]),
+        )
+        attributes = [
+            np.asarray(dataset.get(name).data, dtype=np.float64)
+            for name in attribute_names
+        ]
+        marker = (
+            np.asarray(dataset.get("node_marker").data).astype(np.int64)
+            if "node_marker" in names
+            else None
+        )
+        dim = 3 if node_z is not None else 2
+        n_markers = 1 if marker is not None else 0
+        lines = [f"{len(node_x)} {dim} {len(attributes)} {n_markers}\n"]
+        for i in range(len(node_x)):
+            parts = [str(i + base), repr(float(node_x[i])), repr(float(node_y[i]))]
+            if node_z is not None:
+                parts.append(repr(float(node_z[i])))
+            parts.extend(repr(float(column[i])) for column in attributes)
+            if marker is not None:
+                parts.append(str(int(marker[i])))
+            lines.append(" ".join(parts) + "\n")
+        with open(node_path, "w", encoding="ascii") as handle:
+            handle.writelines(lines)
+
+    @staticmethod
+    def _write_ele_file(ele_path: str, faces: np.ndarray, base: int) -> None:
+        """Write the ``.ele`` file: a ``<#elts> <nodes-per-elt> 0`` header, then elements."""
+        per_element = faces.shape[1] if faces.ndim == 2 else 0
+        lines = [f"{len(faces)} {per_element} 0\n"]
+        for i, row in enumerate(faces):
+            ids = [int(value) + base for value in row if int(value) != -1]
+            lines.append(f"{i + base} " + " ".join(str(v) for v in ids) + "\n")
+        with open(ele_path, "w", encoding="ascii") as handle:
+            handle.writelines(lines)
 
     def _read_nodes(
         self, node_path: str
