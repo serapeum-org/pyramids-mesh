@@ -218,7 +218,7 @@ class KratosDriver(BaseDriver):
         node_y = np.asarray(mesh.node_y, dtype=np.float64)
         node_z = _writer_column(dataset, "node_z", len(node_x))
         prop = _writer_column(dataset, "property_id", len(faces))
-        dimension = 3 if node_z is not None and np.any(node_z != 0.0) else 2
+        dimension = 3 if node_z is not None and bool(np.any(node_z)) else 2
         single_type = self._single_element_type(dataset)
         with open(path, "w", encoding="utf-8") as handle:
             handle.write("Begin ModelPartData\nEnd ModelPartData\n\n")
@@ -518,7 +518,7 @@ class _Scan:
             # 0-based; Kratos numbers from 1, recorded for a writer to restore.
             start_index=0,
             original_start_index=1,
-            node_z=node_z if np.any(node_z != 0.0) else None,
+            node_z=node_z if bool(np.any(node_z)) else None,
             crs=None,
             variables={**self._property_id_variable(chosen, "face"), **data_variables},
             global_attributes={
