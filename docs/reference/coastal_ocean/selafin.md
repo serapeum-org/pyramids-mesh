@@ -80,8 +80,10 @@ date record and the boundary numbering.
   record rather than trusted to `IPARAM[7]` — BlueKenue writes a populated record while
   leaving that count at zero — and a record of all zeros adds no variable at all.
 - **`can_open` answers for readability, not just for the format.** Auto-detection trusts
-  it, so the sniff reads the same header fields the read-time guards use and declines a
-  layered 3D or parallel file instead of claiming it and then throwing.
+  it, so the sniff reads the same header fields the read-time guards use — it shares the
+  one `_layering` rule with the read, so it claims a layered 3D file exactly when the read
+  handles it, and declines a parallel file or a prism file whose counts do not divide by
+  its plane count instead of claiming it and then throwing.
 
 ## Documented limitations
 
@@ -90,17 +92,20 @@ date record and the boundary numbering.
   are added to the node coordinates. Read without adding them, the mesh sits near zero
   instead of at its real location — plausible and completely wrong, with nothing in the
   data to catch it.
-- **A layered 3D file is refused, keyed on `NDP`.** The element width says what *this*
-  file's elements are: 3-node triangles or 4-node quadrilaterals are a 2D surface mesh,
-  6-node prisms a layered 3D one whose `NPOIN` is the full 3D node count. Reading prisms as
-  flat 2D returns every plane's nodes under 6-node faces, and extracting one plane out of a
-  layered mesh is a mesh operation that belongs upstream rather than in a format driver
-  (ADR-0005), so it is refused rather than read as a malformed 2D mesh. A full 3D read
-  needs the layered mesh model pyramids does not have yet (design §21.1).
-  The plane count `IPARAM[6]` is deliberately **not** the test, only part of the message: a
-  file holding a single layer extracted from a 3D run inherits its parent's plane count
-  while its elements are plain triangles, so keying on the count refused a mesh that reads
-  perfectly well.
+- **A prism file whose counts do not divide by its plane count is refused.** The element
+  width says what *this* file's elements are: 3-node triangles or 4-node quadrilaterals are
+  a 2D surface mesh, 6-node prisms a layered 3D one whose `NPOIN` is the full 3D node
+  count. A layered file is read as its surface mesh plus a layer axis, which is derivable
+  rather than guessed because the planes are stacked: node `i` of plane `p` sits at
+  `p * NPOIN2 + i`, and prism layer `L` is layer 0 shifted by `L * NPOIN2`. What is still
+  refused is a prism file where that layout cannot hold — fewer than two planes, or
+  `NPOIN` / `NELEM` not divisible by the plane count — because there is then no surface
+  mesh to divide out. Extracting *one* plane from the result remains a mesh operation that
+  belongs upstream rather than in a format driver (ADR-0005).
+  The plane count `IPARAM[6]` is deliberately **not** the test for whether a file is 3D,
+  only for how many planes a prism file has: a file holding a single layer extracted from a
+  3D run inherits its parent's plane count while its elements are plain triangles, so
+  keying on the count would read a 2D mesh as layered.
 - **A parallel sub-domain file is refused.** A non-zero interface-point count
   (`IPARAM[8]`) means local numbering within one partition, so the connectivity would
   index a sub-domain rather than the whole mesh. It is keyed on interface points alone —
@@ -141,7 +146,7 @@ package is GPL-3.0, which is what makes redistributing the GPL-3.0 samples below
 |---|---|---|---|
 | `r2d_tidal_flats.slf` | `oceanmodeling/xarray-selafin` | GPL-3.0 | TELEMAC 2D output: 648 nodes, 1030 triangles, 17 steps, 5 variables; the `IKLE` order |
 | `qgismesh.slf` | `hydro-informatics/telemac` | BSD-3-Clause | BlueKenue/QGIS geometry: a second, independent writer, in projected UTM coordinates |
-| `r3d_bump.slf` | `oceanmodeling/xarray-selafin` | GPL-3.0 | a genuine layered 3D file (`NDP=6` prisms, 10,480 elements over 5 planes) — the refusal path |
+| `r3d_bump.slf` | `oceanmodeling/xarray-selafin` | GPL-3.0 | a genuine layered 3D file (`NDP=6` prisms, 10,480 elements over 5 planes) — the layered read |
 | `r3d_bump_extracted_bottom_layer.slf` | `oceanmodeling/xarray-selafin` | GPL-3.0 | one layer extracted from a 3D run — `NDP=3` triangles under `IPARAM[6] = 5`; the file that forced the guard onto `NDP` |
 
 ## API
