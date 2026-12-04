@@ -46,6 +46,7 @@ DEPENDENCY_FREE_DRIVERS: set[str] = {
     "adcirc",
     "delft3d-1d",
     "dhydro-1d",
+    "delft3d-4",
     "schism",
     "gmsh",
     "vtk",
