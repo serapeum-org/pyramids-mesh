@@ -163,11 +163,30 @@ def test_mike21_garbage_wkt_projection_leaves_crs_none(tmp_path):
     assert dataset.crs_wkt is None
 
 
-def test_mike21_boundary_code_is_not_carried(tmp_path):
-    """The node boundary code is read for width but not turned into a variable."""
-    dataset = Mike21Driver().read(_write(tmp_path, _UNIT_SQUARE))
+def test_mike21_boundary_code_is_carried_as_node_variable(tmp_path):
+    """The node boundary code is carried as a node-located ``boundary_code`` variable."""
+    text = _UNIT_SQUARE.replace("1 0.0 0.0 0.0 1", "1 0.0 0.0 0.0 2")
+    dataset = Mike21Driver().read(_write(tmp_path, text))
 
-    assert dataset.variable_names == ["node_z"]
+    assert "boundary_code" in dataset.variable_names
+    code = dataset.get("boundary_code")
+    assert code.location == "node"
+    assert code.shape == (4,)
+    # the first node's boundary code was 2, the rest 1
+    assert code.data.tolist() == [2, 1, 1, 1]
+
+
+def test_mike21_non_integer_boundary_code_is_not_carried(tmp_path):
+    """A non-integer boundary column still reads, but yields no ``boundary_code``.
+
+    The reader tolerates a non-integer boundary token (it never validated that column);
+    rather than fabricate a code, it simply does not build the variable in that case.
+    """
+    text = _UNIT_SQUARE.replace("1 0.0 0.0 0.0 1", "1 0.0 0.0 0.0 open")
+    dataset = Mike21Driver().read(_write(tmp_path, text))
+
+    assert dataset.mesh.n_node == 4
+    assert "boundary_code" not in dataset.variable_names
 
 
 def test_mike21_clockwise_face_is_reversed(tmp_path):
@@ -727,6 +746,29 @@ class TestMike21Writer:
         assert after.mesh.face_node_connectivity.original_start_index == 1
         np.testing.assert_allclose(after.mesh.node_x, before.mesh.node_x)
         np.testing.assert_allclose(after.get("node_z").data, before.get("node_z").data)
+
+    def test_round_trip_preserves_boundary_code(self, tmp_path):
+        """Per-node boundary codes survive read -> write -> read (M2)."""
+        text = (
+            "100079 1000 4 LONG/LAT\n"
+            "1 0.0 0.0 0.0 2\n2 1.0 0.0 0.0 3\n"
+            "3 1.0 1.0 0.0 1\n4 0.0 1.0 0.0 0\n"
+            "2 3 21\n1 1 2 3\n2 1 3 4\n"
+        )
+        before = Mike21Driver().read(_write(tmp_path, text))
+        out = tmp_path / "out.mesh"
+        before.io.to_file(str(out), driver="mike21")
+        after = Mike21Driver().read(str(out))
+
+        np.testing.assert_array_equal(
+            after.get("boundary_code").data, before.get("boundary_code").data
+        )
+        assert after.get("boundary_code").data.tolist() == [2, 3, 1, 0]
+
+    def test_writer_boundary_code_none_when_absent(self):
+        """`_writer_boundary_code` returns None when the dataset carries no code column."""
+        dataset = type("_Dataset", (), {"variable_names": ()})()
+        assert mike21._writer_boundary_code(dataset, 4) is None
 
     def test_triangle_in_a_quad_table_pads_with_zero(self, tmp_path):
         """A mixed quad+triangle mesh round-trips, the triangle padded to the quad width."""

@@ -18,7 +18,7 @@ import numpy as np
 from pyramids.base._errors import FileFormatNotSupportedError
 from pyramids.netcdf.ugrid import MESH_DRIVER_API_VERSION, MeshDataset
 
-from pyramids_mesh._base import BaseDriver, ParsedMesh
+from pyramids_mesh._base import BaseDriver, ParsedMesh, ParsedVariable
 from pyramids_mesh._text import native_id_map
 from pyramids_mesh.drivers.coastal_ocean._mike_projection import _projection_to_crs
 
@@ -33,10 +33,12 @@ _NODE_FIELDS = 5
 _ELEMENT_HEADER_FIELDS = 3
 _ELEMENT_HEADER = "element header"
 
-# EUM item/unit codes and the per-node boundary code the reader does not keep; written as
-# documented defaults on a round trip, since the mesh model carries none of them. The
-# element type code is chosen from the face width (triangle vs quad) and is likewise not
-# read back. The ``LONG/LAT`` placeholder stands in for a mesh with no resolvable CRS.
+# EUM item/unit codes the reader does not keep; written as documented defaults on a round
+# trip, since the mesh model carries none of them. The element type code is chosen from the
+# face width (triangle vs quad) and is likewise not read back. The ``LONG/LAT`` placeholder
+# stands in for a mesh with no resolvable CRS. ``_DEFAULT_BOUNDARY`` is the fallback the
+# writer emits only when a dataset carries no ``boundary_code`` variable -- a read of a
+# Mike21 file does carry one, so a round trip restores the real per-node codes.
 _DEFAULT_ITEM = 100079
 _DEFAULT_UNIT = 1000
 _DEFAULT_BOUNDARY = 1
@@ -80,9 +82,10 @@ class Mike21Driver(BaseDriver):
           EPSG code that the vendored PROJ validates is carried; a DHI-internal name
           such as ``UTM-32`` or ``LONG/LAT`` carries no datum and leaves ``crs`` as
           ``None`` rather than being guessed at.
-        - The boundary code in each node record is **not carried**. It marks open and
-          land boundaries, which this package has nowhere to put on a bare frame; it is
-          dropped rather than turned into a variable the mesh model would not recognise.
+        - The boundary code in each node record (``0`` internal, a positive value for an
+          open/land boundary) is carried as a node-located ``boundary_code`` variable and
+          round-tripped by the writer. A file whose boundary column is not an integer
+          (which the reader tolerates) yields no such variable rather than a fabricated one.
         - A triangle in a quad mesh is padded with a trailing ``0`` node id. Since ids
           are 1-based, ``0`` is read as fill and becomes ``-1`` padding, never node
           index zero.
@@ -125,8 +128,8 @@ class Mike21Driver(BaseDriver):
             ...     path = os.path.join(directory, "domain.mesh")
             ...     build_minimal_fixture_mike21(path)
             ...     dataset = Mike21Driver().read(path)
-            >>> dataset.variable_names
-            ['node_z']
+            >>> sorted(dataset.variable_names)
+            ['boundary_code', 'node_z']
             >>> dataset.get("node_z").location
             'node'
 
@@ -244,10 +247,12 @@ class Mike21Driver(BaseDriver):
         present, else ``0``; a triangle in a quad-width table is padded with a trailing
         ``0`` node id, the format's own convention.
 
-        The EUM item and unit codes, the per-node boundary code and the element type code
-        are not carried on the mesh model, so they are written as documented defaults; the
-        reader does not read them back. A real CRS (EPSG or WKT) is written as the
-        projection field, else the DHI-internal ``LONG/LAT`` placeholder.
+        The EUM item and unit codes and the element type code are not carried on the mesh
+        model, so they are written as documented defaults; the reader does not read them
+        back. The per-node boundary code *is* round-tripped: it is taken from a
+        node-located ``boundary_code`` variable when present, else the documented default.
+        A real CRS (EPSG or WKT) is written as the projection field, else the DHI-internal
+        ``LONG/LAT`` placeholder.
 
         Args:
             dataset: The :class:`~pyramids.netcdf.ugrid.MeshDataset` to write.
@@ -286,6 +291,7 @@ class Mike21Driver(BaseDriver):
         node_x = np.asarray(mesh.node_x, dtype=np.float64)
         node_y = np.asarray(mesh.node_y, dtype=np.float64)
         node_z = _writer_node_z(dataset, len(node_x))
+        boundary = _writer_boundary_code(dataset, len(node_x))
         max_nodes = faces.shape[1] if faces.ndim == 2 else 3
         type_code = _MIKE21_ELEMENT_TYPE.get(max_nodes, _MIKE21_ELEMENT_TYPE[3])
         projection = _crs_to_projection(dataset)
@@ -295,9 +301,12 @@ class Mike21Driver(BaseDriver):
             )
             for index in range(len(node_x)):
                 z = 0.0 if node_z is None else float(node_z[index])
+                code = (
+                    _DEFAULT_BOUNDARY if boundary is None else int(boundary[index])
+                )
                 handle.write(
                     f"{index + base} {float(node_x[index])!r} "
-                    f"{float(node_y[index])!r} {z!r} {_DEFAULT_BOUNDARY}\n"
+                    f"{float(node_y[index])!r} {z!r} {code}\n"
                 )
             handle.write(f"{len(faces)} {max_nodes} {type_code}\n")
             for row_index, row in enumerate(faces):
@@ -307,11 +316,53 @@ class Mike21Driver(BaseDriver):
                 handle.write(f"{row_index + base} {ids}\n")
 
 
+def _boundary_code_variables(codes: list[int | None]) -> dict[str, ParsedVariable]:
+    """Build the ``boundary_code`` node variable, or none when it cannot be carried.
+
+    MIKE 21 records a boundary code per node (the fifth node field: ``0`` internal, a
+    positive value for an open/land boundary). It is surfaced as a node-located
+    ``boundary_code`` variable so it is no longer dropped and the writer can round-trip it.
+    The variable is built only when every node carries an integer code; a file with a
+    non-integer boundary token (which the reader tolerates) yields no variable rather than
+    a fabricated one.
+
+    Args:
+        codes: The per-node boundary codes, ``None`` for any node whose code was not an
+            integer.
+
+    Returns:
+        dict[str, ParsedVariable]: ``{"boundary_code": ...}`` when every code is an
+        integer, else an empty dict.
+    """
+    if not codes or any(code is None for code in codes):
+        return {}
+    return {
+        "boundary_code": ParsedVariable(
+            location="node",
+            shape=(len(codes),),
+            values=np.asarray(codes, dtype=np.int64),
+        )
+    }
+
+
 def _writer_node_z(dataset, expected: int):
     """Return the ``node_z`` column for a writer, or ``None`` when absent or mis-sized."""
     if "node_z" not in dataset.variable_names:
         return None
     values = np.asarray(dataset.get("node_z").data, dtype=np.float64)
+    return values if values.shape == (expected,) else None
+
+
+def _writer_boundary_code(dataset, expected: int):
+    """Return the ``boundary_code`` column for a writer, or ``None`` when absent/mis-sized.
+
+    A dataset that carries the node-located ``boundary_code`` variable (as this reader now
+    produces) has its codes written back verbatim; one without it falls back to the
+    documented default so a mesh built elsewhere still writes a valid file.
+    """
+    if "boundary_code" not in dataset.variable_names:
+        return None
+    values = np.asarray(dataset.get("boundary_code").data)
     return values if values.shape == (expected,) else None
 
 
@@ -389,8 +440,8 @@ def _looks_like_node_record(tokens: list[str]) -> bool:
     A node record is ``id x y z boundary_code``. The shape tested is exactly what
     :meth:`_Mike21Scan._read_nodes` requires -- an integer id, three floating-point
     coordinates and a fifth field present for width -- and no more: the boundary code is
-    not kept, so it is not constrained here either, keeping the sniff from declining a
-    file ``read`` would accept. A header never takes this shape (its projection is a
+    read leniently (a non-integer is tolerated), so it is not constrained here either,
+    keeping the sniff from declining a file ``read`` would accept. A header never takes this shape (its projection is a
     name, a WKT string or a single code), so a first line that looks like a node record
     means the file opened without a header, and a second line of that shape is what tells
     ``_sniff`` a real Mike21 frame follows the header.
@@ -530,7 +581,7 @@ class _Mike21Scan:
                 f"{self.path!r} is empty: a Mike21 mesh starts with a header line"
             )
         node_count, crs = self._read_header()
-        node_ids, node_x, node_y, node_z = self._read_nodes(node_count)
+        node_ids, node_x, node_y, node_z, boundary_codes = self._read_nodes(node_count)
         faces = self._read_elements(native_id_map(node_ids))
         return ParsedMesh(
             node_x=np.array(node_x, dtype=np.float64),
@@ -544,7 +595,7 @@ class _Mike21Scan:
             original_start_index=1,
             node_z=np.array(node_z, dtype=np.float64),
             crs=crs,
-            variables={},
+            variables=_boundary_code_variables(boundary_codes),
             global_attributes={"source": "DHI Mike21 mesh"},
             topology_dimension=2,
             mesh_name="mesh2d",
@@ -594,16 +645,20 @@ class _Mike21Scan:
 
     def _read_nodes(
         self, node_count: int
-    ) -> tuple[list[int], list[float], list[float], list[float]]:
+    ) -> tuple[list[int], list[float], list[float], list[float], list[int | None]]:
         """Read ``node_count`` records of ``id x y z boundary_code``.
 
-        The boundary code is read to validate the record width but is not kept -- see
-        the driver's documented limitations.
+        The boundary code (the fifth field) is carried so it can become a node variable
+        and round-trip through the writer. It is parsed leniently -- ``None`` for a field
+        that is not an integer -- so a file with a non-integer boundary token still reads
+        (the reader never validated that column before); :func:`_boundary_code_variables`
+        then declines to build the variable unless every node has an integer code.
         """
         ids: list[int] = []
         xs: list[float] = []
         ys: list[float] = []
         zs: list[float] = []
+        codes: list[int | None] = []
         for _ in range(node_count):
             record = self._next("node records")
             if len(record) < _NODE_FIELDS:
@@ -615,7 +670,8 @@ class _Mike21Scan:
             xs.append(_as_float(record[1], "node", self.path))
             ys.append(_as_float(record[2], "node", self.path))
             zs.append(_as_float(record[3], "node", self.path))
-        return ids, xs, ys, zs
+            codes.append(int(record[4]) if _is_int(record[4]) else None)
+        return ids, xs, ys, zs, codes
 
     def _read_elements(self, node_map: dict[int, int]) -> np.ndarray:
         """Read the element header and ``count`` element records into connectivity.
