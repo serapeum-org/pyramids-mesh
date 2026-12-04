@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 from pyramids.base._errors import FileFormatNotSupportedError
-from pyramids.netcdf.ugrid import MeshDataset
+from pyramids.netcdf.ugrid import Mesh1d, MeshDataset
 
 from pyramids_mesh.drivers.finite_element.kratos import KratosDriver
 
@@ -28,6 +28,7 @@ _CONDITIONS_ONLY = _DATA / "conditions_only_no_elements.mdpa"
 _NO_MESH = _DATA / "model_part_data_only_no_mesh.mdpa"
 _HEX = _DATA / "hexahedra_3d8n.mdpa"
 _MIXED = _DATA / "mixed_width_blocks_gapped_ids.mdpa"
+_TRUSS = _DATA / "truss_3d2n.mdpa"
 
 
 def _read(path):
@@ -413,3 +414,26 @@ def test_model_part_data_only_file_is_refused():
     """A ModelPartData-only stub with no Begin Nodes is not a readable mesh."""
     with pytest.raises(FileFormatNotSupportedError, match="declares no Nodes"):
         KratosDriver().read(str(_NO_MESH))
+
+
+def test_two_node_elements_build_a_one_dimensional_mesh():
+    """A pure 2-node (truss/beam/line) .mdpa reads as a Mesh1d, not a rejected face mesh."""
+    result = _read(_TRUSS)
+
+    assert isinstance(result, Mesh1d)
+    assert result.n_node == 3
+    assert result.n_edge == 2
+
+
+def test_two_node_element_edges_resolve_through_the_id_map(tmp_path):
+    """The 1D edges carry the file's node ids resolved by position, 0-based."""
+    text = (
+        "Begin Nodes\n7 0 0 0\n3 1 0 0\n5 2 0 0\nEnd Nodes\n"
+        "Begin Elements TrussElement3D2N\n1 1 7 3\n2 1 3 5\nEnd Elements\n"
+    )
+    result = _read(_write(tmp_path, "edges.mdpa", text))
+
+    assert isinstance(result, Mesh1d)
+    edges = result.edge_node_connectivity.data
+    # ids 7,3,5 -> positions 0,1,2; edges (7,3) and (3,5) -> (0,1) and (1,2).
+    assert sorted(map(sorted, edges.tolist())) == [[0, 1], [1, 2]]

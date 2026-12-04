@@ -52,6 +52,9 @@ _NODE_COUNT_RE = re.compile(r"(\d+)N$")
 _TWO_DIMENSIONAL = "2D"
 # A mesh element needs at least an edge; one node per row is a point cloud, not a mesh.
 _MIN_NODES_PER_ELEMENT = 2
+# A face needs at least three nodes; a two-node element is a 1D edge (truss/beam/line),
+# built as a Mesh1d rather than a degenerate face.
+_MIN_FACE_NODES = 3
 
 
 class KratosDriver(BaseDriver):
@@ -312,10 +315,10 @@ class _Scan:
             )
         # Elements build the mesh; fall back to Conditions only when no element block
         # carries connectivity (a condition-only mesh: IGA, some shape optimisation).
-        chosen = self._chosen_groups(self.groups)
+        chosen, kind = self._mesh_candidates(self.groups)
         from_conditions = not chosen
         if from_conditions:
-            chosen = self._chosen_groups(self.cond_groups)
+            chosen, kind = self._mesh_candidates(self.cond_groups)
         if not chosen:
             if self._has_only_point_groups():
                 raise FileFormatNotSupportedError(
@@ -327,6 +330,17 @@ class _Scan:
                 f"there is nothing to build a mesh from"
             )
         node_map = native_id_map(self.node_ids)
+        if kind == "edge":
+            return self._build_network(chosen, node_map, from_conditions)
+        return self._build_mesh2d(chosen, node_map, from_conditions)
+
+    def _build_mesh2d(
+        self,
+        chosen: list[_ElementGroup],
+        node_map: dict[int, int],
+        from_conditions: bool,
+    ) -> ParsedMesh:
+        """Build the 2D face mesh from the chosen face groups (>= three nodes each)."""
         faces = self._resolve_faces(chosen, node_map)
         node_z = np.array(self.node_z, dtype=np.float64)
         types = sorted({group.element_type for group in chosen})
@@ -350,23 +364,72 @@ class _Scan:
             mesh_name="mesh2d",
         )
 
-    def _chosen_groups(self, groups: list[_ElementGroup]) -> list[_ElementGroup]:
-        """Return the groups that build the mesh: 2D surface ones, else the rest.
+    def _build_network(
+        self,
+        chosen: list[_ElementGroup],
+        node_map: dict[int, int],
+        from_conditions: bool,
+    ) -> ParsedMesh:
+        """Build a 1D network from the chosen two-node (truss/beam/line) groups.
 
-        Only groups with at least :data:`_MIN_NODES_PER_ELEMENT` nodes per element are
-        mesh-building candidates; 1-node point blocks (DEM particles, point-load
-        conditions) are excluded so they neither build nor shadow a real mesh. Among the
-        candidates, any 2D surface groups win -- a file carrying any 2D surface element
-        uses only those for the faces; a purely volumetric file maps its 3D elements
-        verbatim. Used for the element groups and, as a fallback, the condition groups.
+        A Kratos model whose connectivity is all two-node elements is a 1D line model, not
+        a surface mesh; its edges go in ``network_edges`` with ``topology_dimension=1`` so
+        the base driver returns a :class:`~pyramids.netcdf.ugrid.Mesh1d`.
         """
-        with_rows = [
-            group
-            for group in groups
-            if group.vertices and (group.node_count or 0) >= _MIN_NODES_PER_ELEMENT
-        ]
-        two_dimensional = [group for group in with_rows if group.two_dimensional]
-        return two_dimensional or with_rows
+        edges = np.array(
+            [
+                [_index_of(native, node_map, self.path) for native in vertices]
+                for group in chosen
+                for vertices in group.vertices
+            ],
+            dtype=np.int64,
+        )
+        node_z = np.array(self.node_z, dtype=np.float64)
+        types = sorted({group.element_type for group in chosen})
+        return ParsedMesh(
+            node_x=np.array(self.node_x, dtype=np.float64),
+            node_y=np.array(self.node_y, dtype=np.float64),
+            network_edges=edges,
+            fill_value=-1,
+            start_index=0,
+            original_start_index=1,
+            node_z=node_z if np.any(node_z != 0.0) else None,
+            crs=None,
+            global_attributes={
+                "source": "Kratos",
+                "element_types": types,
+                "geometry_from": "Conditions" if from_conditions else "Elements",
+            },
+            topology_dimension=1,
+        )
+
+    def _mesh_candidates(
+        self, groups: list[_ElementGroup]
+    ) -> tuple[list[_ElementGroup], str | None]:
+        """Pick the groups that build the mesh and whether they are faces or edges.
+
+        Face groups (>= :data:`_MIN_FACE_NODES` nodes) win over edge groups: a file that
+        carries any surface/volume elements builds a 2D mesh from those and leaves its
+        two-node line elements (boundary edges, trusses) out. Among the faces, 2D surface
+        groups win over 3D volume ones (a surface mesh is preferred to the volume it
+        bounds), and a purely volumetric file maps its 3D elements verbatim. A file whose
+        only connectivity is two-node elements builds a 1D network instead. 1-node point
+        blocks (DEM particles, point-load conditions) qualify as neither, so they neither
+        build nor shadow a real mesh.
+
+        Returns:
+            tuple[list[_ElementGroup], str | None]: the chosen groups and ``"face"`` or
+                ``"edge"``; ``([], None)`` when nothing qualifies.
+        """
+        populated = [group for group in groups if group.vertices]
+        faces = [g for g in populated if (g.node_count or 0) >= _MIN_FACE_NODES]
+        if faces:
+            two_dimensional = [g for g in faces if g.two_dimensional]
+            return (two_dimensional or faces), "face"
+        edges = [g for g in populated if (g.node_count or 0) == _MIN_NODES_PER_ELEMENT]
+        if edges:
+            return edges, "edge"
+        return [], None
 
     def _has_only_point_groups(self) -> bool:
         """Whether every block that held rows was a 1-node point block.

@@ -1,0 +1,16 @@
+Begin ModelPartData
+End ModelPartData
+
+Begin Properties 1
+End Properties
+
+Begin Nodes
+    1    0.0    0.0    0.0
+    2    1.0    0.0    0.0
+    3    2.0    0.0    0.0
+End Nodes
+
+Begin Elements TrussElement3D2N
+    1    1    1    2
+    2    1    2    3
+End Elements
