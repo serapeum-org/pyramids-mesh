@@ -15,15 +15,12 @@ from __future__ import annotations
 import pyramids  # noqa: F401  # isort:skip
 
 import numpy as np
-from osgeo import osr
 from pyramids.base._errors import FileFormatNotSupportedError
 from pyramids.netcdf.ugrid import MESH_DRIVER_API_VERSION, MeshDataset
 
 from pyramids_mesh._base import BaseDriver, ParsedMesh
 from pyramids_mesh._text import native_id_map
-
-# osr exceptions are enabled per call with ``osr.ExceptionMgr`` rather than globally
-# at import, so importing the driver does not mutate the interpreter's GDAL state.
+from pyramids_mesh.drivers.coastal_ocean._mike_projection import _projection_to_crs
 
 # A Mike21 element pads a triangle in a quad mesh with a trailing 0. Node ids are
 # 1-based, so 0 is never a real node and is read as the fill marker.
@@ -35,11 +32,6 @@ _ELEMENT_PADDING = 0
 _NODE_FIELDS = 5
 _ELEMENT_HEADER_FIELDS = 3
 _ELEMENT_HEADER = "element header"
-
-# WKT begins with one of these top-level keywords. A projection field that does not is a
-# DHI-internal name (`UTM-32`, `LONG/LAT`, `NON-UTM`), which carries no datum this
-# package can turn into a real CRS -- so it is left as None rather than guessed at.
-_WKT_PREFIXES = ("PROJCS", "GEOGCS", "PROJCRS", "GEOGCRS", "COMPD_CS", "BOUNDCRS")
 
 # EUM item/unit codes and the per-node boundary code the reader does not keep; written as
 # documented defaults on a round trip, since the mesh model carries none of them. The
@@ -364,44 +356,6 @@ def build_minimal_fixture_mike21(path: str) -> None:
     """
     with open(path, "w", encoding="utf-8") as handle:
         handle.write(_MINIMAL_MIKE21_FIXTURE)
-
-
-def _projection_to_crs(projection: str) -> str | int | None:
-    """Map a Mike21 projection field to a CRS, or ``None`` when it is not a real one.
-
-    A WKT string or an EPSG code the vendored PROJ validates is carried; a DHI-internal
-    name carries no datum this package can resolve, so it is left as ``None`` rather than
-    guessed at. Validation is what tells the two apart -- the field is not trusted for
-    being present.
-
-    Args:
-        projection: The projection text from the header, already stripped.
-
-    Returns:
-        str | int | None: A validated WKT string, a validated EPSG int, or ``None``.
-    """
-    if not projection:
-        return None
-    with osr.ExceptionMgr(useExceptions=True):
-        if projection.isdigit():
-            reference = osr.SpatialReference()
-            try:
-                reference.ImportFromEPSG(int(projection))
-            except RuntimeError:
-                return None
-            return int(projection)
-        if projection.upper().startswith(_WKT_PREFIXES):
-            reference = osr.SpatialReference()
-            try:
-                reference.ImportFromWkt(projection)
-                # Validate() inside the guard: under the scoped ExceptionMgr it raises
-                # for an importable-but-unsupported WKT, which must fall back to None.
-                valid = reference.Validate() == 0
-            except RuntimeError:
-                return None
-            return projection if valid else None
-    # A DHI-internal name such as UTM-32 or LONG/LAT: a label, not a datum.
-    return None
 
 
 def _is_int(value: str) -> bool:
