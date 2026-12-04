@@ -567,17 +567,11 @@ class SelafinDriver(BaseDriver):
                 f"cannot write {path!r} to Selafin: every element must have the same node "
                 f"count, but the mesh mixes widths {sorted(widths)}"
             )
-        # A layered dataset is written back as the 3D file it came from: the surface
-        # triangulation extrudes into prisms, the coordinates repeat per plane, and the
-        # variables' layer axis folds back into the single node axis. Each step is the
-        # inverse of what the read derived, so a 3D file round-trips.
         # `getattr`, as with the connectivity above: the write accepts anything that
         # quacks like a dataset, and the geometry-only stubs the writer tests use carry
         # no layer axis at all.
         planes = int(getattr(dataset, "n_layer", None) or 0)
         n_surface = len(np.asarray(mesh.node_x))
-        if planes >= _MIN_STACKED_PLANES:
-            ikle = self._extrude_prisms(ikle, planes, n_surface)
         # The reader added the origin, so writing absolute coordinates against a zero
         # origin preserves the values -- but only at float64. At float32 the whole mantissa
         # goes on the large constant: a projected mesh loses decimetres. Subtracting the
@@ -586,11 +580,9 @@ class SelafinDriver(BaseDriver):
         origin = self._coordinate_origin(dataset)
         node_x = (np.asarray(mesh.node_x, dtype=np.float64) - origin[0]).tolist()
         node_y = (np.asarray(mesh.node_y, dtype=np.float64) - origin[1]).tolist()
-        if planes >= _MIN_STACKED_PLANES:
-            # Every plane carries the same x/y -- which is what the read relied on to
-            # take the surface from the first plane.
-            node_x = node_x * planes
-            node_y = node_y * planes
+        ikle, node_x, node_y = self._stack_planes(
+            ikle, node_x, node_y, planes, n_surface
+        )
         if "node_z" in dataset.variable_names:
             z = dataset.get("node_z")
             if z is not None and z.location == "node":
@@ -838,6 +830,41 @@ class SelafinDriver(BaseDriver):
             [(array[step] if array.ndim == 2 else array).tolist() for array in prepared]
             for step in range(n_times)
         ]
+
+    @staticmethod
+    def _stack_planes(
+        ikle: list[list[int]],
+        node_x: list[float],
+        node_y: list[float],
+        planes: int,
+        n_surface: int,
+    ) -> tuple[list[list[int]], list[float], list[float]]:
+        """Stack a surface mesh into ``planes`` planes, or return it unchanged in 2D.
+
+        A layered dataset is written back as the 3D file it came from: the surface
+        triangulation extrudes into prisms and the coordinates repeat per plane, each
+        step the inverse of what the read derived, so a 3D file round-trips. Every plane
+        carries the same x/y -- which is what the read relied on to take the surface
+        from the first plane. Fewer than two planes is 2D and passes straight through.
+
+        Args:
+            ikle: The surface connectivity, one row of node ids per element.
+            node_x: The surface node x-coordinates, already relative to the origin.
+            node_y: The surface node y-coordinates, already relative to the origin.
+            planes: The plane count, 0 or 1 for a 2D file.
+            n_surface: The surface node count, the shift between consecutive planes.
+
+        Returns:
+            tuple: ``(ikle, node_x, node_y)`` -- extruded and repeated when layered,
+                the inputs unchanged otherwise.
+        """
+        if planes < _MIN_STACKED_PLANES:
+            return ikle, node_x, node_y
+        return (
+            SelafinDriver._extrude_prisms(ikle, planes, n_surface),
+            node_x * planes,
+            node_y * planes,
+        )
 
     @staticmethod
     def _extrude_prisms(
