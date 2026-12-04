@@ -236,8 +236,10 @@ def test_vertex_attributes_are_read_as_node_variables(tmp_path):
     dataset = _read(_tri_pair(tmp_path, node))
     first = dataset.get("node_attribute_1")
     second = dataset.get("node_attribute_2")
-    assert first is not None and second is not None
-    assert first.location == "node" and first.shape == (3,)
+    assert first is not None
+    assert second is not None
+    assert first.location == "node"
+    assert first.shape == (3,)
     assert first.data.tolist() == pytest.approx([10.5, 11.5, 12.5])
     assert second.data.tolist() == pytest.approx([1.0, 2.0, 3.0])
 
@@ -262,12 +264,14 @@ def test_plain_node_file_has_no_marker_or_attribute_variables(tmp_path):
 def test_header_declaring_more_columns_than_rows_hold_is_declined(tmp_path):
     """A .node header declaring an attribute the rows lack is declined (S3 branch)."""
     node = "3 2 1 0\n0 0.0 0.0\n1 1.0 0.0\n2 0.0 1.0\n"
+    path = _tri_pair(tmp_path, node)
     with pytest.raises(FileFormatNotSupportedError, match="too few columns"):
-        _read(_tri_pair(tmp_path, node))
+        _read(path)
 
 
 def test_non_numeric_attribute_value_is_declined(tmp_path):
     """A non-numeric attribute column is declined, not silently read (S3 branch)."""
     node = "3 2 1 0\n0 0.0 0.0 x\n1 1.0 0.0 y\n2 0.0 1.0 z\n"
+    path = _tri_pair(tmp_path, node)
     with pytest.raises(FileFormatNotSupportedError, match="non-numeric"):
-        _read(_tri_pair(tmp_path, node))
+        _read(path)
