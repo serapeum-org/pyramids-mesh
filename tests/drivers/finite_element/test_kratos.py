@@ -435,6 +435,14 @@ def test_write_round_trips_nodes_and_faces(tmp_path, fixture):
 
     assert face_sets(reread) == face_sets(original)
 
+    # Elevation must survive the write (a 3D fixture must not come back flattened).
+    had_z = "node_z" in original.variable_names
+    assert ("node_z" in reread.variable_names) == had_z
+    if had_z:
+        before = [float(v) for v in original.get("node_z").data]
+        after = [float(v) for v in reread.get("node_z").data]
+        assert after == before
+
 
 def test_written_mdpa_is_one_based_and_declares_its_element_type(tmp_path):
     """The writer emits 1-based ids and keeps a single file's element-type name."""
@@ -445,6 +453,56 @@ def test_written_mdpa_is_one_based_and_declares_its_element_type(tmp_path):
     assert "Begin Elements Element3D4N" in text  # round-tripped type name
     assert "\n1 " in f"\n{text}"  # a node/element id of 1 (1-based) is present
     assert "\n0 " not in f"\n{text}"  # nothing is 0-based
+
+
+def test_write_synthesises_element_type_names_for_a_multi_type_mesh(tmp_path):
+    """With several element types the writer synthesises Element{dim}D{n}N per width."""
+    text = (
+        "Begin Nodes\n"
+        "1 0 0 0\n2 1 0 0\n3 0 1 0\n4 0 0 1\n5 1 1 0\n6 1 0 1\n7 1 1 1\n8 0 1 1\n"
+        "End Nodes\n"
+        "Begin Elements Element3D4N\n1 1 1 2 3 4\nEnd Elements\n"
+        "Begin Elements Element3D8N\n2 1 1 2 5 3 4 6 7 8\nEnd Elements\n"
+    )
+    original = _read(_write(tmp_path, "multi.mdpa", text))
+    out = str(tmp_path / "multi_out.mdpa")
+    KratosDriver().write(original, out)
+    written = Path(out).read_text(encoding="utf-8")
+
+    # Two types -> no single element_types entry -> names synthesised from width and 3D.
+    assert "Begin Elements Element3D4N" in written
+    assert "Begin Elements Element3D8N" in written
+    reread = _read(out)
+    assert reread.mesh.n_face == original.mesh.n_face == 2
+    assert "node_z" in reread.variable_names  # elevation survived the synthesised path
+
+
+def test_write_round_trips_the_property_id(tmp_path):
+    """The per-element property id is written to the rows and re-read in face order."""
+    text = (
+        "Begin Nodes\n1 0 0 0\n2 1 0 0\n3 0 1 0\n4 1 1 0\nEnd Nodes\n"
+        "Begin Elements Element2D3N\n1 7 1 2 3\n2 9 1 3 4\nEnd Elements\n"
+    )
+    original = _read(_write(tmp_path, "pid.mdpa", text))
+    out = str(tmp_path / "pid_out.mdpa")
+    KratosDriver().write(original, out)
+
+    assert [int(v) for v in _read(out).get("property_id").data] == [7, 9]
+
+
+def test_elemental_data_unlisted_element_stays_nan(tmp_path):
+    """An ElementalData block listing only some elements leaves the rest NaN."""
+    import math
+
+    text = (
+        "Begin Nodes\n1 0 0 0\n2 1 0 0\n3 0 1 0\n4 1 1 0\nEnd Nodes\n"
+        "Begin Elements Element2D3N\n1 1 1 2 3\n2 1 1 3 4\nEnd Elements\n"
+        "Begin ElementalData DENSITY\n1 2.5\nEnd ElementalData\n"
+    )
+    data = _read(_write(tmp_path, "sparse_ed.mdpa", text)).get("DENSITY").data
+
+    assert data[0] == 2.5
+    assert math.isnan(data[1])  # element 2 carried no value
 
 
 def test_nodal_data_is_read_as_a_sparse_node_variable(tmp_path):
@@ -526,7 +584,9 @@ def test_one_dimensional_read_is_clean_of_data_drop_warnings():
         result = KratosDriver().read(str(_TRUSS))
 
     assert isinstance(result, Mesh1d)
-    dropped = [str(w.message) for w in caught if "could not be attached" in str(w.message)]
+    dropped = [
+        str(w.message) for w in caught if "could not be attached" in str(w.message)
+    ]
     assert dropped == [], dropped
 
 
