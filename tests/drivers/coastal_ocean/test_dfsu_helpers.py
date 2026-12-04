@@ -17,6 +17,7 @@ import numpy as np
 
 from pyramids_mesh.drivers.coastal_ocean.mike import (
     _DfsuReader,
+    _boundary_code_variable,
     _geometry_crs,
     _require_horizontal_2d,
 )
@@ -106,3 +107,26 @@ class TestFaces:
         assert faces[0].tolist() == [0, 1, 2, -1]
         assert faces[1].tolist() == [0, 1, 2, 3]
         assert faces.dtype == np.int64
+
+
+class TestBoundaryCodeVariable:
+    """D4 -- the DFSU per-node boundary code is carried as a node variable."""
+
+    def test_codes_become_a_node_variable(self):
+        """A codes array matching the node count becomes a node-located int variable."""
+        geometry = types.SimpleNamespace(codes=[0, 1, 1, 2])
+        variable = _boundary_code_variable(geometry, 4)
+        assert variable is not None
+        assert variable.location == "node"
+        assert variable.shape == (4,)
+        assert variable.values.tolist() == [0, 1, 1, 2]
+        assert variable.values.dtype == np.int64
+
+    def test_no_codes_is_none(self):
+        """A geometry exposing no codes yields no variable (not an error)."""
+        assert _boundary_code_variable(types.SimpleNamespace(), 4) is None
+
+    def test_mismatched_length_is_none(self):
+        """A codes array that does not match the node count is skipped, not forced."""
+        geometry = types.SimpleNamespace(codes=[0, 1, 1])
+        assert _boundary_code_variable(geometry, 4) is None

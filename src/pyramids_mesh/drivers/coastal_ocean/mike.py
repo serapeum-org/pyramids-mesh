@@ -92,6 +92,37 @@ def _require_horizontal_2d(geometry, path: str) -> None:
         )
 
 
+def _boundary_code_variable(geometry, n_node: int) -> ParsedVariable | None:
+    """Carry mikeio's per-node boundary code as a node-located ``boundary_code`` variable.
+
+    A DFSU geometry records a boundary code per node (``geometry.codes`` -- ``0`` for an
+    internal node, a positive value for an open/land boundary), the same marker the
+    ``.mesh`` format carries in its node records. It is surfaced as a node variable rather
+    than dropped. ``None`` is returned when the geometry exposes no codes or the array does
+    not match the node count, so a geometry without them is simply left without the variable
+    rather than raising.
+
+    Args:
+        geometry: The mikeio geometry (duck-typed on a ``codes`` attribute).
+        n_node: The mesh node count the code array must match.
+
+    Returns:
+        ParsedVariable | None: A node-located integer variable, or ``None`` when absent or
+        mis-sized.
+    """
+    codes = getattr(geometry, "codes", None)
+    if codes is None:
+        return None
+    codes = np.asarray(codes)
+    if codes.shape != (n_node,):
+        return None
+    return ParsedVariable(
+        location="node",
+        shape=(n_node,),
+        values=codes.astype(np.int64),
+    )
+
+
 def _mikeio():
     """Import and return ``mikeio`` on demand, pinning matplotlib's backend first.
 
@@ -127,7 +158,8 @@ class DfsuDriver(BaseDriver):
     DFSU carries both a mesh and cell-centred results, so the driver declares
     ``read_mesh`` and ``read_data``. The mesh comes from ``mikeio``'s geometry -- node
     coordinates and the (0-based) element table -- node elevation becomes a ``node_z``
-    variable, and each item becomes a face-located variable over time.
+    variable, the per-node boundary code becomes a ``boundary_code`` node variable, and
+    each item becomes a face-located variable over time.
 
     Documented limitations:
         - **Requires the ``dhi`` extra.** The class declares ``extra = "mikeio"``, so without
@@ -226,6 +258,9 @@ class _DfsuReader:
         face_x, face_y = self._face_centres(geometry)
         times = self._times(opened)
         variables = self._variables(opened, times)
+        boundary_code = _boundary_code_variable(geometry, len(node_x))
+        if boundary_code is not None and "boundary_code" not in variables:
+            variables["boundary_code"] = boundary_code
         return ParsedMesh(
             node_x=node_x,
             node_y=node_y,

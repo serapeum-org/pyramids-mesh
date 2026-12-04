@@ -72,6 +72,19 @@ def test_all_items_are_present():
     assert "Depth averaged V velocity" in names
 
 
+def test_boundary_code_becomes_a_node_variable():
+    """The geometry's per-node boundary code is carried as a node variable (D4)."""
+    dataset = _read()
+    assert "boundary_code" in dataset.variable_names
+    code = dataset.get("boundary_code")
+    assert code.location == "node"
+    assert code.shape == (535,)
+    # Odense's estuary mesh has internal nodes (code 0) and boundary nodes (code > 0).
+    values = np.asarray(code.data)
+    assert int(values.min()) == 0
+    assert int(values.max()) > 0
+
+
 def test_values_are_lazy():
     """A lazy read reports a source without loading the values."""
     level = _read().get("Surface elevation")
