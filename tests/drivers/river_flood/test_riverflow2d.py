@@ -596,3 +596,33 @@ def test_write_fills_defaults_for_a_foreign_mesh(tmp_path):
         reread.get("min_erode_elev").data, np.full(2, -9999.0)
     )
     np.testing.assert_allclose(reread.get("node_z").data, np.full(4, 2.0))
+
+
+def test_write_emits_one_based_ids_for_a_zero_based_source(tmp_path):
+    """A 0-based source mesh is written with the ``.FED`` format's mandatory 1-based ids.
+
+    Test scenario:
+        A ``.FED`` must number nodes ``1..NNODES`` -- the reader refuses anything else. A
+        0-based triangular mesh (an STL, whose connectivity base is 0) must therefore be
+        written with 1-based ids, not echoed back on the source's own 0-based numbering, or
+        the output is an invalid ``.FED`` the reader rejects. Regression test for the writer
+        emitting the source base instead of the format's.
+    """
+    from pyramids_mesh.drivers.geometry.stl import StlDriver
+
+    stl_cube = Path(__file__).parent.parent.parent / "data" / "stl" / "Cube.stl"
+    source = StlDriver().read(str(stl_cube))
+    assert source.mesh.face_node_connectivity.original_start_index == 0, (
+        "fixture precondition: the STL source must be 0-based"
+    )
+    out = tmp_path / "from_stl.fed"
+    RiverFlow2dDriver().write(source, str(out))
+
+    reread = RiverFlow2dDriver().read(str(out))  # must not raise on 0-based ids
+    assert reread.mesh.n_node == source.mesh.n_node
+    assert reread.mesh.n_face == source.mesh.n_face
+    assert int(reread.mesh.face_node_connectivity.data.min()) == 0
+    np.testing.assert_array_equal(
+        reread.mesh.face_node_connectivity.data,
+        source.mesh.face_node_connectivity.data,
+    )

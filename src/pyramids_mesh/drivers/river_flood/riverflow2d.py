@@ -1,4 +1,4 @@
-"""RiverFlow2D ``.FED`` reader (task C29, issue #67).
+"""RiverFlow2D ``.FED`` reader and writer (task C29, issue #67).
 
 RiverFlow2D (Hydronia) stores its triangular mesh as a single ASCII
 ``.FED`` file. The layout, confirmed against the 16 meshes shipped in Hydronia's
@@ -152,9 +152,9 @@ class RiverFlow2dDriver(BaseDriver):
 
         Emits the ``NELEM NNODES 5 5`` header, one node line
         ``IN X Y ZB INITWSE MINERODELEV BCTYPE BCFILENAME`` per node, and one element line
-        ``IE N1 N2 N3 MANNINGN ELZB ELINITWSE ELMINERODELEV 0.0`` per triangle. The
-        connectivity base recorded on the mesh is re-applied, so a file read 1-based is
-        written back 1-based.
+        ``IE N1 N2 N3 MANNINGN ELZB ELINITWSE ELMINERODELEV 0.0`` per triangle. Ids are
+        written on the ``.FED`` format's own 1-based numbering (which the reader requires),
+        regardless of the source mesh's base -- pyramids stores connectivity 0-based.
 
         Node elevation comes from a node-located ``node_z`` variable; the four element
         columns from the face-located ``manning_n`` / ``element_z`` / ``init_wse`` /
@@ -184,9 +184,11 @@ class RiverFlow2dDriver(BaseDriver):
                 f"as a RiverFlow2D .FED mesh"
             )
         faces = np.asarray(connectivity.data)
-        base = connectivity.original_start_index
-        if base is None:
-            base = 1
+        # A .FED is always 1-based and consecutive (the reader enforces it), so ids are
+        # emitted on the format's own base, not the source mesh's. pyramids stores
+        # connectivity 0-based, so echoing a 0-based source's base (STL/OBJ/VTK/SU2/...)
+        # would write node ids starting at 0 that this format's own reader rejects.
+        base = 1
         node_x = np.asarray(mesh.node_x, dtype=np.float64)
         node_y = np.asarray(mesh.node_y, dtype=np.float64)
         nnodes = len(node_x)
