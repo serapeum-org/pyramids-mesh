@@ -10,14 +10,13 @@ import pyramids  # noqa: F401  # isort:skip
 
 import types
 
+import numpy as np
 import pytest
 from pyramids.base._errors import FileFormatNotSupportedError
 
-import numpy as np
-
 from pyramids_mesh.drivers.coastal_ocean.mike import (
-    _DfsuReader,
     _boundary_code_variable,
+    _DfsuReader,
     _geometry_crs,
     _require_horizontal_2d,
 )

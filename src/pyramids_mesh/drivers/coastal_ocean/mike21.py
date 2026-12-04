@@ -301,9 +301,7 @@ class Mike21Driver(BaseDriver):
             )
             for index in range(len(node_x)):
                 z = 0.0 if node_z is None else float(node_z[index])
-                code = (
-                    _DEFAULT_BOUNDARY if boundary is None else int(boundary[index])
-                )
+                code = _DEFAULT_BOUNDARY if boundary is None else int(boundary[index])
                 handle.write(
                     f"{index + base} {float(node_x[index])!r} "
                     f"{float(node_y[index])!r} {z!r} {code}\n"
