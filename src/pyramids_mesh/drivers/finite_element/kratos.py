@@ -724,28 +724,41 @@ def _data_variables(
     """
     variables: dict[str, ParsedVariable] = {}
     for name, rows in blocks:
-        if not name or not rows:
-            continue
-        width = max(len(values) for _id, values in rows)
-        suffixes = (
-            ("",)
-            if width == 1
-            else _COMPONENT_SUFFIXES.get(
-                width, tuple(f"_{i + 1}" for i in range(width))
-            )
-        )
-        columns = [np.full((count,), np.nan, dtype=np.float64) for _ in suffixes]
-        for native, values in rows:
-            index = index_map.get(native)
-            if index is None:
-                continue
+        if name and rows:
+            variables.update(_block_columns(name, rows, index_map, count, location))
+    return variables
+
+
+def _block_columns(
+    name: str,
+    rows: list[tuple[int, list[float]]],
+    index_map: dict[int, int],
+    count: int,
+    location: str,
+) -> dict[str, ParsedVariable]:
+    """Build the per-column variables for one NodalData/ElementalData block.
+
+    The block's widest row sets the column count: one column is the scalar ``name``, more
+    become ``name_X/_Y/_Z`` (or ``name_1``..``name_k``). Each column is ``NaN``-filled over
+    ``count`` entities and written at the id-mapped positions; an id the mesh never defined
+    is skipped.
+    """
+    width = max(len(values) for _id, values in rows)
+    suffixes = (
+        ("",)
+        if width == 1
+        else _COMPONENT_SUFFIXES.get(width, tuple(f"_{i + 1}" for i in range(width)))
+    )
+    columns = [np.full((count,), np.nan, dtype=np.float64) for _ in suffixes]
+    for native, values in rows:
+        index = index_map.get(native)
+        if index is not None:
             for column, value in zip(columns, values):
                 column[index] = value
-        for suffix, column in zip(suffixes, columns):
-            variables[name + suffix] = ParsedVariable(
-                location=location, shape=(count,), values=column
-            )
-    return variables
+    return {
+        name + suffix: ParsedVariable(location=location, shape=(count,), values=column)
+        for suffix, column in zip(suffixes, columns)
+    }
 
 
 def _index_of(native: int, node_map: dict[int, int], path: str) -> int:
