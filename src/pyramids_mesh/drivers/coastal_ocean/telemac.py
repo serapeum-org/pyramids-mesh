@@ -246,8 +246,7 @@ class SelafinDriver(BaseDriver):
           file whose planes cannot stack is still refused -- fewer than two of them, or
           counts that do not divide by them -- because no stacked layout can hold, and
           the two faults are reported apart rather than both as non-division
-          (``NPOIN % 1`` divides, and neither modulus is defined at ``NPLAN`` 0). The
-          plane count
+          (``NPOIN % 1`` divides, and ``NPOIN % 0`` is undefined). The plane count
           ``IPARAM[6]`` is **not** the test for whether a file is 3D: a file holding one
           layer extracted from a 3D run inherits its parent's plane count while its
           elements are plain triangles, and keying on the count would read a 2D mesh as
@@ -1520,11 +1519,12 @@ class _SelafinReader:
 
         Raises:
             FileFormatNotSupportedError: If the file declares a parallel sub-domain, if
-                a prism file's planes cannot stack, or if ``NDP`` is a width this driver
-                does not read.
-            ValueError: If a header record is missing or the file ends inside the
-                header -- the bare error the Fortran-record helpers raise, which
-                :meth:`build` translates into the format error.
+                a prism file's planes cannot stack, if ``NDP`` is a width this driver
+                does not read, or if the file ends exactly where a variable-name record
+                was expected, which :meth:`_read_raw` reports as a missing record.
+            ValueError: If the file ends where an integer or float record was expected,
+                or part-way inside one -- the bare errors the Fortran-record helpers
+                raise, which :meth:`build` translates into the format error.
         """
         with open(self.path, "rb") as handle:
             title_bytes = self._read_raw(handle)
@@ -1651,7 +1651,7 @@ class _SelafinReader:
         if self.ndp == _PRISM_ELEMENT_WIDTH and planes < _MIN_STACKED_PLANES:
             # Too few planes to stack, which is a different fault from counts that do
             # not divide -- and reporting it as divisibility would contradict itself,
-            # since NPOIN % 1 == 0 and neither modulus is even defined at NPLAN 0.
+            # since NPOIN % 1 == 0 and NPOIN % 0 is undefined.
             raise FileFormatNotSupportedError(
                 f"{self.path!r} declares NDP=6 prisms but only {planes} plane(s); a "
                 f"stacked layout needs at least two, one above the other, to hold a "

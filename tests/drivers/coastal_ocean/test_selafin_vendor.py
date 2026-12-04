@@ -407,7 +407,7 @@ def test_a_prism_file_claiming_fewer_than_two_planes_is_refused(
         The refusal must also say *why*. Blaming divisibility here would be
         self-contradictory: ``7260 % 1 == 0``, so a message printing
         ``expected NPOIN % NPLAN == 0`` states an expectation this file satisfies, and
-        for ``NPLAN=0`` neither term is even defined. The reason is the plane count.
+        for ``NPLAN=0`` that term is not even defined. The reason is the plane count.
     """
     path = _prism_file_with_plane_count(
         sample("r3d_bump.slf"), tmp_path / f"planes_{planes}.slf", planes
