@@ -515,6 +515,21 @@ def test_property_id_is_kept_as_a_face_variable(tmp_path):
     assert [int(v) for v in var.data] == [7, 9]
 
 
+def test_one_dimensional_read_is_clean_of_data_drop_warnings():
+    """A 1D read attaches no data/metadata, so pyramids-core emits no drop warning.
+
+    ``Mesh1d`` carries topology and a CRS only; attaching ``property_id`` or global
+    attributes to it would be dropped upstream with a ``UserWarning`` on every read.
+    """
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result = KratosDriver().read(str(_TRUSS))
+
+    assert isinstance(result, Mesh1d)
+    dropped = [str(w.message) for w in caught if "could not be attached" in str(w.message)]
+    assert dropped == [], dropped
+
+
 def test_two_node_element_edges_resolve_through_the_id_map(tmp_path):
     """The 1D edges carry the file's node ids resolved by position, 0-based."""
     text = (

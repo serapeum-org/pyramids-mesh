@@ -19,8 +19,9 @@ expanded into bounding polygons, because boundary extraction is pyramids' job, n
 driver's (ADR-0005); when it carries 2D surface elements (``Element2D3N``/``Element2D4N``)
 those become the faces, else the 3D volume elements are mapped verbatim (a tetrahedron's
 four node ids a four-node face). A file of only two-node elements (truss/beam/line) becomes
-a 1D ``Mesh1d``; one-node point elements (DEM particles) are refused -- a point cloud is
-not a mesh. Node ids are 1-based and resolved through
+a 1D ``Mesh1d``, which carries topology and a CRS only -- node elevation, metadata and data
+variables are not attached to a 1D mesh. One-node point elements (DEM particles) are
+refused -- a point cloud is not a mesh. Node ids are 1-based and resolved through
 :func:`~pyramids_mesh._text.native_id_map`; the coordinates carry no datum, so ``crs`` is
 ``None``.
 
@@ -96,9 +97,11 @@ class KratosDriver(BaseDriver):
           ``Begin Elements`` connectivity builds from its ``Begin Conditions`` instead
           (IGA / shape-optimisation surface meshes). ``Properties`` and ``SubModelPart``
           are read past.
-        - **Data rides along as variables.** The property id is a ``property_id``
+        - **Data rides along as variables (2D only).** The property id is a ``property_id``
           variable; ``NodalData``/``ElementalData`` become node/face variables (a vector
           block split into per-component scalars). The ``NodalData`` fixity flag is dropped.
+          A 1D ``Mesh1d`` carries topology and a CRS only, so none of this is attached to a
+          network.
         - **Writing emits a geometry model part.** :meth:`write` round-trips nodes and
           elements; ``SubModelPart`` groups (need upstream pyramids-core#1740) are not yet
           written.
@@ -489,9 +492,9 @@ class _Scan:
                 f"there is nothing to build a mesh from"
             )
         node_map = native_id_map(self.node_ids)
-        nodal = self._nodal_variables(node_map, len(self.node_ids))
         if kind == "edge":
-            return self._build_network(chosen, node_map, from_conditions, nodal)
+            return self._build_network(chosen, node_map)
+        nodal = self._nodal_variables(node_map, len(self.node_ids))
         data_variables = {**nodal, **self._elemental_variables(chosen)}
         return self._build_mesh2d(chosen, node_map, from_conditions, data_variables)
 
@@ -577,17 +580,17 @@ class _Scan:
         return _data_variables(self.elemental_data, element_index, n_face, "face")
 
     def _build_network(
-        self,
-        chosen: list[_ElementGroup],
-        node_map: dict[int, int],
-        from_conditions: bool,
-        data_variables: dict[str, ParsedVariable],
+        self, chosen: list[_ElementGroup], node_map: dict[int, int]
     ) -> ParsedMesh:
         """Build a 1D network from the chosen two-node (truss/beam/line) groups.
 
         A Kratos model whose connectivity is all two-node elements is a 1D line model, not
         a surface mesh; its edges go in ``network_edges`` with ``topology_dimension=1`` so
-        the base driver returns a :class:`~pyramids.netcdf.ugrid.Mesh1d`.
+        the base driver returns a :class:`~pyramids.netcdf.ugrid.Mesh1d`. A ``Mesh1d``
+        carries topology and a CRS only, so node elevation, element-type metadata and the
+        ``property_id``/``NodalData`` variables are **not** attached here -- pyramids-core
+        drops them from a 1D mesh (with a warning), so attaching them would be noise. Data
+        on a 1D network needs the upstream ``Mesh1d`` variable support.
         """
         edges = np.array(
             [
@@ -597,8 +600,6 @@ class _Scan:
             ],
             dtype=np.int64,
         )
-        node_z = np.array(self.node_z, dtype=np.float64)
-        types = sorted({group.element_type for group in chosen})
         return ParsedMesh(
             node_x=np.array(self.node_x, dtype=np.float64),
             node_y=np.array(self.node_y, dtype=np.float64),
@@ -606,14 +607,7 @@ class _Scan:
             fill_value=-1,
             start_index=0,
             original_start_index=1,
-            node_z=node_z if np.any(node_z != 0.0) else None,
             crs=None,
-            variables={**self._property_id_variable(chosen, "edge"), **data_variables},
-            global_attributes={
-                "source": "Kratos",
-                "element_types": types,
-                "geometry_from": "Conditions" if from_conditions else "Elements",
-            },
             topology_dimension=1,
         )
 
