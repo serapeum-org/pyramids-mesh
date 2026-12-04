@@ -157,8 +157,13 @@ def test_read_of_a_non_grid_path_is_a_format_error(tmp_path):
 
 
 def test_declares_read_mesh_and_lazy():
-    """The driver advertises read_mesh, read_data and lazy_data."""
-    assert set(AdcircDriver.capabilities) == {"read_mesh", "read_data", "lazy_data"}
+    """The driver advertises read_mesh, read_data, lazy_data and write_mesh."""
+    assert set(AdcircDriver.capabilities) == {
+        "read_mesh",
+        "read_data",
+        "lazy_data",
+        "write_mesh",
+    }
 
 
 @pytest.mark.parametrize(
@@ -273,3 +278,34 @@ def test_boundary_header_without_counts_is_tolerated(tmp_path):
     (tmp_path / "fort.14").write_text(_mini_grid() + "1\n")
     dataset = AdcircDriver().read(str(tmp_path / "fort.14"))
     assert "boundary_marker" not in dataset.variable_names
+
+
+def test_write_round_trips_nodes_depth_and_triangles(tmp_path):
+    """read -> write -> read reproduces the grid and node_z; boundary grouping is dropped (S7)."""
+    original = _read()
+    out = tmp_path / "fort.14"
+    AdcircDriver().write(original, str(out))
+    assert out.exists()
+    back = AdcircDriver().read(str(out))
+    assert back.mesh.n_node == original.mesh.n_node
+    assert back.mesh.n_face == original.mesh.n_face
+    assert (
+        back.mesh.face_node_connectivity.data.tolist()
+        == original.mesh.face_node_connectivity.data.tolist()
+    )
+    np.testing.assert_allclose(back.get("node_z").data, original.get("node_z").data)
+    # The per-node flag cannot reconstruct NOPE/NBOU grouping (pyramids-core#1741),
+    # so the writer emits empty boundary sections and boundary_marker does not round-trip.
+    assert "boundary_marker" not in back.variable_names
+
+
+def test_write_to_a_directory_creates_fort14(tmp_path):
+    """Writing to a directory places a fort.14 inside it (S7)."""
+    AdcircDriver().write(_read(), str(tmp_path))
+    assert (tmp_path / "fort.14").exists()
+
+
+def test_write_rejects_a_non_grid_path(tmp_path):
+    """Writing to a path that is neither .14 nor a directory is declined (S7)."""
+    with pytest.raises(FileFormatNotSupportedError, match="fort.14 file or a directory"):
+        AdcircDriver().write(_read(), str(tmp_path / "grid.txt"))

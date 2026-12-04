@@ -24,7 +24,7 @@ import warnings
 import numpy as np
 from osgeo import gdal
 from pyramids.base._errors import FileFormatNotSupportedError
-from pyramids.netcdf.ugrid import MESH_DRIVER_API_VERSION
+from pyramids.netcdf.ugrid import MESH_DRIVER_API_VERSION, MeshDataset
 
 from pyramids_mesh._base import BaseDriver, ParsedMesh, ParsedVariable
 from pyramids_mesh.drivers.coastal_ocean._gr3 import (
@@ -87,7 +87,7 @@ class AdcircDriver(BaseDriver):
     # fort.14 dispatches by its ".14" suffix; can_open also accepts its directory.
     suffixes = (".14",)
     api_version = MESH_DRIVER_API_VERSION
-    capabilities = frozenset({"read_mesh", "read_data", "lazy_data"})
+    capabilities = frozenset({"read_mesh", "read_data", "lazy_data", "write_mesh"})
 
     def can_open(self, path: str) -> bool:
         """Report whether ``path`` is a ``fort.14`` grid or a directory holding one.
@@ -182,6 +182,92 @@ class AdcircDriver(BaseDriver):
             topology_dimension=2,
             mesh_name="mesh2d",
         )
+
+    def write(self, dataset: MeshDataset, path: str, **_options: object) -> None:
+        """Write a mesh back to an ADCIRC ``fort.14`` grid.
+
+        ``path`` is a ``fort.14`` file or a directory (``fort.14`` is written inside it).
+        Writes the title, the ``NE NP`` counts, ``id x y depth`` per node (``depth`` from a
+        ``node_z`` variable, else ``0``) and ``id 3 n1 n2 n3`` per triangle, with 1-based
+        ids as ADCIRC requires.
+
+        The ``NOPE``/``NBOU`` boundary sections are written **empty**: a round-tripped
+        ``boundary_marker`` is only a per-node flag, from which the ordered, named boundary
+        node-strings cannot be reconstructed — that needs the boundary primitive reported
+        upstream (``pyramids-core#1741``). So the geometry and depth round-trip, but the
+        declared boundary grouping does not.
+
+        Args:
+            dataset: The :class:`~pyramids.netcdf.ugrid.MeshDataset` to write.
+            path: The output ``fort.14`` path, or a directory to write ``fort.14`` into.
+            **_options: Unused.
+
+        Raises:
+            FileFormatNotSupportedError: If ``path`` is neither a ``.14`` file nor a
+                directory, or the dataset carries no face connectivity.
+        """
+        if os.path.isdir(path):
+            grid = os.path.join(path, _GRID_NAME)
+        elif path.lower().endswith(".14"):
+            grid = path
+        else:
+            raise FileFormatNotSupportedError(
+                f"cannot write {path!r}: an ADCIRC path must be a fort.14 file or a "
+                f"directory to hold one"
+            )
+        mesh = dataset.mesh
+        connectivity = mesh.face_node_connectivity
+        if connectivity is None or connectivity.data is None:
+            raise FileFormatNotSupportedError(
+                f"cannot write {path!r}: the dataset has no face connectivity to write"
+            )
+        node_x = np.asarray(mesh.node_x, dtype=np.float64)
+        node_y = np.asarray(mesh.node_y, dtype=np.float64)
+        node_z = (
+            np.asarray(dataset.get("node_z").data, dtype=np.float64)
+            if "node_z" in dataset.variable_names
+            else None
+        )
+        base = connectivity.original_start_index or 1
+        title = str(
+            dataset.global_attributes.get("source", "pyramids-mesh ADCIRC grid")
+        )
+        self._write_fort14(
+            grid, title, node_x, node_y, node_z, np.asarray(connectivity.data), base
+        )
+
+    @staticmethod
+    def _write_fort14(
+        grid: str,
+        title: str,
+        node_x: np.ndarray,
+        node_y: np.ndarray,
+        node_z: np.ndarray | None,
+        faces: np.ndarray,
+        base: int,
+    ) -> None:
+        """Write the ``fort.14`` title, counts, node block, element block and (empty) bounds."""
+        lines = [f"{title}\n", f"{len(faces)} {len(node_x)}\n"]
+        for i in range(len(node_x)):
+            depth = 0.0 if node_z is None else float(node_z[i])
+            lines.append(
+                f"{i + base} {float(node_x[i])!r} {float(node_y[i])!r} {depth!r}\n"
+            )
+        for i, row in enumerate(faces):
+            ids = [int(value) + base for value in row if int(value) != -1]
+            lines.append(
+                f"{i + base} {len(ids)} " + " ".join(str(v) for v in ids) + "\n"
+            )
+        # Empty boundary sections: a per-node flag cannot reconstruct the NOPE/NBOU
+        # grouping (see pyramids-core#1741), so none is emitted.
+        lines += [
+            "0 = Number of open boundaries\n",
+            "0 = Total number of open boundary nodes\n",
+            "0 = Number of land boundaries\n",
+            "0 = Total number of land boundary nodes\n",
+        ]
+        with open(grid, "w", encoding="ascii") as handle:
+            handle.writelines(lines)
 
     def _read_grid(self, grid: str):
         """Parse ``fort.14`` into coordinates, elevation, connectivity and boundaries.

@@ -9,9 +9,15 @@ results are read through the vendored GDAL multidimensional API (no declared dep
 |---|---|
 | Driver name | `adcirc` |
 | Suffixes | `.14` |
-| Capabilities | `read_mesh`, `read_data`, `lazy_data` |
+| Capabilities | `read_mesh`, `read_data`, `lazy_data`, `write_mesh` |
 | Extra required | none |
 | Returns | `MeshDataset` |
+
+`write` emits a `fort.14` (to the path, or `fort.14` inside a directory): the title, `NE NP`, `id x y depth`
+per node (`depth` from `node_z`, else 0) and `id 3 n1 n2 n3` per triangle, 1-based. The `NOPE`/`NBOU`
+boundary sections are written **empty** — the per-node `boundary_marker` flag cannot reconstruct the ordered
+named node-strings, which needs the upstream primitive (`pyramids-core#1741`), so geometry and depth
+round-trip but the boundary grouping does not.
 
 `fort.14`/`fort.63` have no file suffix and `fort.63.nc` ends `.nc`, so — as with the Esri
 TIN directory format — `read_file` reaches the driver through the `fort.14` file or its
