@@ -996,3 +996,89 @@ def test_fix_winding_reverses_only_clockwise_rows_in_a_mixed_width_batch():
     assert (reversed_count, degenerate_count) == (2, 1), (
         f"expected (2, 1), got {(reversed_count, degenerate_count)}"
     )
+
+
+def _layered_parse(shape, *, layer_values, time_values=None):
+    """A one-triangle parse carrying a single layered face variable.
+
+    Args:
+        shape: The declared shape of the ``u`` variable.
+        layer_values: The layer coordinate to declare.
+        time_values: The time coordinate, when the variable is temporal.
+
+    Returns:
+        ParsedMesh: The parse, ready for ``check_shapes``.
+    """
+    return ParsedMesh(
+        node_x=np.array([0.0, 1.0, 1.0]),
+        node_y=np.array([0.0, 0.0, 1.0]),
+        faces=np.array([[0, 1, 2]], dtype=np.int64),
+        variables={
+            "u": ParsedVariable(
+                location="face",
+                shape=shape,
+                values=np.zeros(shape),
+                time_values=time_values,
+                layer_values=layer_values,
+            )
+        },
+    )
+
+
+def test_check_shapes_accepts_a_layered_variable():
+    """A layered variable's shape is ``(len(layer_values), element_count)``.
+
+    Test scenario:
+        One face, three layers -> ``(3, 1)`` is valid. Before the layer axis existed this
+        shape was rejected as not matching the face count of 1.
+    """
+    check_shapes(_layered_parse((3, 1), layer_values=np.array([0.0, 1.0, 2.0])))
+
+
+def test_check_shapes_accepts_a_layered_temporal_variable():
+    """With both coordinates the shape is ``(n_time, n_layer, element_count)``.
+
+    Test scenario:
+        Two steps, three layers, one face -> ``(2, 3, 1)`` is valid.
+    """
+    check_shapes(
+        _layered_parse(
+            (2, 3, 1),
+            layer_values=np.array([0.0, 1.0, 2.0]),
+            time_values=np.array([0.0, 1.0]),
+        )
+    )
+
+
+def test_check_shapes_rejects_a_layer_count_that_disagrees():
+    """A layer axis that is not ``len(layer_values)`` long is a real inconsistency.
+
+    Test scenario:
+        Three declared layers but a shape of ``(4, 1)`` -- the error names both the shape
+        and the expected one, so the driver author sees which axis is wrong.
+    """
+    parsed = _layered_parse((4, 1), layer_values=np.array([0.0, 1.0, 2.0]))
+
+    with pytest.raises(ValueError, match=r"\(4, 1\)"):
+        check_shapes(parsed)
+
+
+def test_check_shapes_still_rejects_an_unlabelled_layered_shape():
+    """A multi-axis shape with no layer coordinate stays rejected.
+
+    Test scenario:
+        ``(3, 1)`` without ``layer_values`` is the pre-existing error case and must keep
+        failing: accepting it would let a driver publish a layer axis pyramids then reads
+        as time.
+    """
+    parsed = ParsedMesh(
+        node_x=np.array([0.0, 1.0, 1.0]),
+        node_y=np.array([0.0, 0.0, 1.0]),
+        faces=np.array([[0, 1, 2]], dtype=np.int64),
+        variables={
+            "u": ParsedVariable(location="face", shape=(3, 1), values=np.zeros((3, 1)))
+        },
+    )
+
+    with pytest.raises(ValueError, match="does not match its face count"):
+        check_shapes(parsed)
