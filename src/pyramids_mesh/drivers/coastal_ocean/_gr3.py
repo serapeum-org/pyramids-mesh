@@ -177,7 +177,7 @@ def read_gr3_boundaries(handle: TextIO, n_node: int) -> np.ndarray | None:
                     flags[index] = flag
         return True
 
-    flags = np.zeros(n_node, dtype=np.int64)
+    flags = np.full(n_node, _INTERIOR, dtype=np.int64)
     try:
         opening = next_fields()
         if opening is None:
