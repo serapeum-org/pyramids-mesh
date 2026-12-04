@@ -43,6 +43,8 @@ _END = "END"
 _NODES = "NODES"
 _ELEMENTS = "ELEMENTS"
 _CONDITIONS = "CONDITIONS"
+_NODAL_DATA = "NODALDATA"
+_ELEMENTAL_DATA = "ELEMENTALDATA"
 
 # An element type name usually ends in the node count followed by `N`: Element3D4N is
 # four nodes, Element2D3N three. Names that do not (VMS3D, MonolithicPFEM22D) take the
@@ -99,7 +101,7 @@ class KratosDriver(BaseDriver):
     long_name = "Kratos Multiphysics model part"
     suffixes = (".mdpa",)
     api_version = MESH_DRIVER_API_VERSION
-    capabilities = frozenset({"read_mesh"})
+    capabilities = frozenset({"read_mesh", "read_data"})
 
     def _sniff(self, path: str) -> bool:
         """Report whether the file carries ``Begin Nodes`` and Elements or Conditions.
@@ -173,6 +175,7 @@ class _ElementGroup:
         self.two_dimensional = two_dimensional
         self.vertices: list[list[int]] = []
         self.prop_ids: list[int] = []
+        self.elem_ids: list[int] = []
 
 
 class _Scan:
@@ -186,10 +189,14 @@ class _Scan:
         self.node_z: list[float] = []
         self.groups: list[_ElementGroup] = []
         self.cond_groups: list[_ElementGroup] = []
-        # The block currently open: `_NODES`, `_ELEMENTS`, `_CONDITIONS`, or None/other
-        # (read past).
+        # Data blocks: (variable_name, [(entity_id, [values...]), ...]).
+        self.nodal_data: list[tuple[str, list[tuple[int, list[float]]]]] = []
+        self.elemental_data: list[tuple[str, list[tuple[int, list[float]]]]] = []
+        # The block currently open: `_NODES`, `_ELEMENTS`, `_CONDITIONS`, `_NODAL_DATA`,
+        # `_ELEMENTAL_DATA`, or None/other (read past).
         self._block: str | None = None
         self._group: _ElementGroup | None = None
+        self._data_rows: list[tuple[int, list[float]]] | None = None
 
     def run(self) -> None:
         """Stream the file, routing each row by the block it sits in.
@@ -204,10 +211,15 @@ class _Scan:
             elif upper == _END:
                 self._block = None
                 self._group = None
+                self._data_rows = None
             elif self._block == _NODES:
                 self._add_node(keyword, fields)
             elif self._block in (_ELEMENTS, _CONDITIONS) and self._group is not None:
                 self._add_element(keyword, fields)
+            elif self._block == _NODAL_DATA and self._data_rows is not None:
+                self._add_data_row(keyword, fields, has_fixity=True)
+            elif self._block == _ELEMENTAL_DATA and self._data_rows is not None:
+                self._add_data_row(keyword, fields, has_fixity=False)
 
     def _open_block(self, fields: list[str]) -> None:
         """Begin a block, tracking ``Nodes``, ``Elements`` and ``Conditions``.
@@ -216,6 +228,7 @@ class _Scan:
         as a fallback (see :meth:`build`). ``Properties``/``SubModelPart`` are read past.
         """
         block = fields[0].upper() if fields else ""
+        self._data_rows = None
         if block == _NODES:
             self._block = _NODES
             self._group = None
@@ -225,6 +238,16 @@ class _Scan:
             self._group = self._start_group(element_type)
             target = self.groups if block == _ELEMENTS else self.cond_groups
             target.append(self._group)
+        elif block in (_NODAL_DATA, _ELEMENTAL_DATA):
+            # `Begin NodalData <VAR>` / `Begin ElementalData <VAR>`: collect the rows under
+            # the variable name for :meth:`build` to turn into a data variable.
+            self._block = block
+            self._group = None
+            variable = fields[1] if len(fields) > 1 else ""
+            rows: list[tuple[int, list[float]]] = []
+            target = self.nodal_data if block == _NODAL_DATA else self.elemental_data
+            target.append((variable, rows))
+            self._data_rows = rows
         else:
             # A Properties/SubModelPart block (possibly nested): read past it until its
             # End. A nested opener resets the tracker the same way.
@@ -293,10 +316,30 @@ class _Scan:
                 f"{self.path!r} has a short {self._group.element_type} row: expected an "
                 f"element id, a property id and {count} node ids, found {len(tokens)}"
             )
+        self._group.elem_ids.append(_as_int(self.path, self._block, tokens[0]))
         self._group.prop_ids.append(_as_int(self.path, self._block, tokens[1]))
         self._group.vertices.append(
             [_as_int(self.path, self._block, tok) for tok in tokens[2 : 2 + count]]
         )
+
+    def _add_data_row(
+        self, keyword: str, fields: list[str], *, has_fixity: bool
+    ) -> None:
+        """Collect one ``NodalData``/``ElementalData`` row as ``(id, [values])``.
+
+        A ``NodalData`` row is ``<node_id> <is_fixed> <value...>`` -- the fixity flag is
+        dropped; an ``ElementalData`` row is ``<elem_id> <value...>`` with no flag. Both
+        may be scalar or vector, and both are sparse (only the listed entities carry a
+        value). A row with no value at all is skipped.
+        """
+        assert self._data_rows is not None  # guarded by the caller
+        tokens = [keyword, *fields]
+        value_tokens = tokens[2:] if has_fixity else tokens[1:]
+        if not value_tokens:
+            return
+        native = _as_int(self.path, self._block, tokens[0])
+        values = [_as_float(self.path, self._block, tok) for tok in value_tokens]
+        self._data_rows.append((native, values))
 
     def build(self) -> ParsedMesh:
         """Assemble the parsed mesh from the nodes and the preferred element set.
@@ -332,15 +375,18 @@ class _Scan:
                 f"there is nothing to build a mesh from"
             )
         node_map = native_id_map(self.node_ids)
+        nodal = self._nodal_variables(node_map, len(self.node_ids))
         if kind == "edge":
-            return self._build_network(chosen, node_map, from_conditions)
-        return self._build_mesh2d(chosen, node_map, from_conditions)
+            return self._build_network(chosen, node_map, from_conditions, nodal)
+        data_variables = {**nodal, **self._elemental_variables(chosen)}
+        return self._build_mesh2d(chosen, node_map, from_conditions, data_variables)
 
     def _build_mesh2d(
         self,
         chosen: list[_ElementGroup],
         node_map: dict[int, int],
         from_conditions: bool,
+        data_variables: dict[str, ParsedVariable],
     ) -> ParsedMesh:
         """Build the 2D face mesh from the chosen face groups (>= three nodes each)."""
         faces = self._resolve_faces(chosen, node_map)
@@ -357,7 +403,7 @@ class _Scan:
             original_start_index=1,
             node_z=node_z if np.any(node_z != 0.0) else None,
             crs=None,
-            variables=self._property_id_variable(chosen, "face"),
+            variables={**self._property_id_variable(chosen, "face"), **data_variables},
             global_attributes={
                 "source": "Kratos",
                 "element_types": types,
@@ -371,7 +417,7 @@ class _Scan:
     def _property_id_variable(
         chosen: list[_ElementGroup], location: str
     ) -> dict[str, ParsedVariable]:
-        """The per-element Kratos property (material) id, as one int variable.
+        """Return the per-element Kratos property (material) id as an int variable.
 
         The second column of every element/condition row is the property id Kratos binds
         a material/region to; it is kept here as a ``location`` variable (``"face"`` for a
@@ -386,11 +432,42 @@ class _Scan:
             )
         }
 
+    def _nodal_variables(
+        self, node_map: dict[int, int], n_node: int
+    ) -> dict[str, ParsedVariable]:
+        """Turn each ``Begin NodalData`` block into a node-located data variable.
+
+        Each block is sparse -- only the listed nodes carry a value -- so the array is
+        ``NaN``-filled and the listed nodes are written at their id-mapped positions. A
+        one-column block is a scalar ``(n_node,)`` variable; a vector block splits into
+        per-component scalars (see :func:`_data_variables`).
+        """
+        return _data_variables(self.nodal_data, node_map, n_node, "node")
+
+    def _elemental_variables(
+        self, chosen: list[_ElementGroup]
+    ) -> dict[str, ParsedVariable]:
+        """Turn each ``Begin ElementalData`` block into a face-located data variable.
+
+        Element ids are mapped to face positions in the order the chosen groups emit their
+        faces (the same order :meth:`_resolve_faces` uses), so a value lands on its
+        element's face; unlisted elements keep ``NaN``.
+        """
+        element_index = {
+            elem_id: face
+            for face, elem_id in enumerate(
+                eid for group in chosen for eid in group.elem_ids
+            )
+        }
+        n_face = len(element_index)
+        return _data_variables(self.elemental_data, element_index, n_face, "face")
+
     def _build_network(
         self,
         chosen: list[_ElementGroup],
         node_map: dict[int, int],
         from_conditions: bool,
+        data_variables: dict[str, ParsedVariable],
     ) -> ParsedMesh:
         """Build a 1D network from the chosen two-node (truss/beam/line) groups.
 
@@ -417,7 +494,7 @@ class _Scan:
             original_start_index=1,
             node_z=node_z if np.any(node_z != 0.0) else None,
             crs=None,
-            variables=self._property_id_variable(chosen, "edge"),
+            variables={**self._property_id_variable(chosen, "edge"), **data_variables},
             global_attributes={
                 "source": "Kratos",
                 "element_types": types,
@@ -490,6 +567,62 @@ class _Scan:
             for column, native in enumerate(vertices):
                 faces[row, column] = _index_of(native, node_map, self.path)
         return faces
+
+
+# Component suffixes for a vector data block: the mesh model stores one scalar per
+# entity, so a k-column NodalData/ElementalData block becomes k scalar variables.
+_COMPONENT_SUFFIXES = {2: ("_X", "_Y"), 3: ("_X", "_Y", "_Z")}
+
+
+def _data_variables(
+    blocks: list[tuple[str, list[tuple[int, list[float]]]]],
+    index_map: dict[int, int],
+    count: int,
+    location: str,
+) -> dict[str, ParsedVariable]:
+    """Build sparse scalar data variables from ``NodalData``/``ElementalData`` blocks.
+
+    Each named block becomes one variable per value column, ``NaN``-filled over ``count``
+    entities and written at the id-mapped positions. A one-column block is the scalar
+    ``<name>``; a k-column (vector) block is split into scalars -- ``<name>_X/_Y/_Z`` for
+    two or three columns, else ``<name>_1``..``<name>_k`` -- because the mesh model stores
+    one value per entity, not an ``(n, k)`` array. Entities a block does not list keep
+    ``NaN``, and an id the mesh never defined is skipped rather than guessed.
+
+    Args:
+        blocks: The collected ``(variable_name, [(entity_id, [values]), ...])`` blocks.
+        index_map: Entity id -> 0-based position (``node_map`` for nodes, the element-id
+            -> face-index map for elements).
+        count: The number of entities a variable spans (``n_node`` or ``n_face``).
+        location: The mesh location the variables live on (``"node"`` or ``"face"``).
+
+    Returns:
+        dict[str, ParsedVariable]: One entry per value column of each named block.
+    """
+    variables: dict[str, ParsedVariable] = {}
+    for name, rows in blocks:
+        if not name or not rows:
+            continue
+        width = max(len(values) for _id, values in rows)
+        suffixes = (
+            ("",)
+            if width == 1
+            else _COMPONENT_SUFFIXES.get(
+                width, tuple(f"_{i + 1}" for i in range(width))
+            )
+        )
+        columns = [np.full((count,), np.nan, dtype=np.float64) for _ in suffixes]
+        for native, values in rows:
+            index = index_map.get(native)
+            if index is None:
+                continue
+            for column, value in zip(columns, values):
+                column[index] = value
+        for suffix, column in zip(suffixes, columns):
+            variables[name + suffix] = ParsedVariable(
+                location=location, shape=(count,), values=column
+            )
+    return variables
 
 
 def _index_of(native: int, node_map: dict[int, int], path: str) -> int:

@@ -100,9 +100,9 @@ def test_read_dispatches_to_a_ugrid_dataset():
     assert isinstance(_read(_CUBE), MeshDataset)
 
 
-def test_declares_read_mesh_only():
-    """The driver advertises read_mesh and nothing else."""
-    assert set(KratosDriver.capabilities) == {"read_mesh"}
+def test_declares_read_mesh_and_read_data():
+    """The driver advertises read_mesh and read_data (NodalData/ElementalData)."""
+    assert set(KratosDriver.capabilities) == {"read_mesh", "read_data"}
     assert KratosDriver.name == "kratos"
     assert KratosDriver.suffixes == (".mdpa",)
 
@@ -414,6 +414,52 @@ def test_model_part_data_only_file_is_refused():
     """A ModelPartData-only stub with no Begin Nodes is not a readable mesh."""
     with pytest.raises(FileFormatNotSupportedError, match="declares no Nodes"):
         KratosDriver().read(str(_NO_MESH))
+
+
+def test_nodal_data_is_read_as_a_sparse_node_variable(tmp_path):
+    """`Begin NodalData <VAR>` becomes a node variable; unlisted nodes get the fill value."""
+    import math
+
+    text = (
+        "Begin Nodes\n1 0 0 0\n2 1 0 0\n3 0 1 0\nEnd Nodes\n"
+        "Begin Elements Element2D3N\n1 1 1 2 3\nEnd Elements\n"
+        "Begin NodalData TEMPERATURE\n1 0 20.0\n3 1 5.0\nEnd NodalData\n"
+    )
+    ds = _read(_write(tmp_path, "nd.mdpa", text))
+
+    var = ds.get("TEMPERATURE")
+    assert var.location == "node"
+    assert var.data.shape == (3,)
+    assert var.data[0] == 20.0 and var.data[2] == 5.0
+    assert math.isnan(var.data[1])  # node 2 carried no value
+
+
+def test_nodal_data_vector_is_split_into_components(tmp_path):
+    """A multi-column NodalData block splits into per-component scalar node variables."""
+    text = (
+        "Begin Nodes\n1 0 0 0\n2 1 0 0\n3 0 1 0\nEnd Nodes\n"
+        "Begin Elements Element2D3N\n1 1 1 2 3\nEnd Elements\n"
+        "Begin NodalData VELOCITY\n1 0 1.0 2.0 3.0\nEnd NodalData\n"
+    )
+    ds = _read(_write(tmp_path, "nv.mdpa", text))
+
+    vx, vy, vz = ds.get("VELOCITY_X"), ds.get("VELOCITY_Y"), ds.get("VELOCITY_Z")
+    assert vx.location == "node" and vx.data.shape == (3,)
+    assert (vx.data[0], vy.data[0], vz.data[0]) == (1.0, 2.0, 3.0)
+
+
+def test_elemental_data_is_read_as_a_face_variable(tmp_path):
+    """`Begin ElementalData <VAR>` becomes a face variable keyed by element id."""
+    text = (
+        "Begin Nodes\n1 0 0 0\n2 1 0 0\n3 0 1 0\n4 1 1 0\nEnd Nodes\n"
+        "Begin Elements Element2D3N\n1 1 1 2 3\n2 1 1 3 4\nEnd Elements\n"
+        "Begin ElementalData DENSITY\n1 2.5\n2 3.5\nEnd ElementalData\n"
+    )
+    ds = _read(_write(tmp_path, "ed.mdpa", text))
+
+    var = ds.get("DENSITY")
+    assert var.location == "face"
+    assert [float(v) for v in var.data] == [2.5, 3.5]
 
 
 def test_two_node_elements_build_a_one_dimensional_mesh():
