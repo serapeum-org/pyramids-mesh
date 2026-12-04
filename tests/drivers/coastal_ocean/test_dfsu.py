@@ -193,6 +193,25 @@ def test_layered_values_match_mikeios_layer_mapping():
     np.testing.assert_allclose(got, expected)
 
 
+def test_layered_surface_faces_align_with_the_layer_gather():
+    """The surface faces line up column-for-column with the layer-element gather.
+
+    The values are gathered per layer through ``get_layer_elements``, while the mesh faces
+    come from ``geometry2d``; data lands on the right face only if the two share an order.
+    Assert it independently: the dataset's face centres must equal the horizontal centres
+    of the bottom layer's 3-D elements, in the same order. Pinning only to mikeio's own
+    gather (the test above) would let a future mikeio ordering change regress silently.
+    """
+    import mikeio
+
+    geometry = mikeio.open(str(_LAYERED)).geometry
+    bottom = np.asarray(geometry.get_layer_elements(0))
+    centres_3d = np.asarray(geometry.element_coordinates, dtype=np.float64)
+    mesh = _read_layered().mesh
+    face_centres = np.column_stack([np.asarray(mesh.face_x), np.asarray(mesh.face_y)])
+    np.testing.assert_allclose(face_centres, centres_3d[bottom][:, :2])
+
+
 def test_layered_all_velocity_items_present():
     """Every DFSU item survives the layered read."""
     names = _read_layered().variable_names
