@@ -18,13 +18,22 @@ from pyramids_mesh.drivers.coastal_ocean.mike import (
     _boundary_code_variable,
     _DfsuReader,
     _geometry_crs,
-    _require_horizontal_2d,
+    _geometry_kind,
+    _is_uniform_sigma,
 )
 
 
 def _geometry(projection):
     """A minimal geometry double carrying only a ``projection`` attribute."""
     return types.SimpleNamespace(projection=projection)
+
+
+def _named_geometry(class_name, **attrs):
+    """A geometry double whose class name is ``class_name`` (what the guard keys on)."""
+    obj = type(class_name, (), {})()
+    for key, value in attrs.items():
+        setattr(obj, key, value)
+    return obj
 
 
 class TestGeometryCrs:
@@ -57,26 +66,66 @@ class TestGeometryCrs:
         assert _geometry_crs(_geometry(wkt)) == wkt
 
 
-class TestRequireHorizontal2d:
-    """D2/D3 -- only the horizontal 2-D flexible mesh is read; other kinds are refused.
+class TestIsUniformSigma:
+    """D2′ -- the uniform-sigma test that decides whether a 3-D file is read as layered."""
 
-    The guard keys on the geometry's exact class name, which is what ``mikeio`` names each
-    kind, so a double named after the real mikeio class exercises the real behaviour
-    without the backend. ``GeometryFM2D`` is the one accepted name.
+    def test_uniform_sigma_is_true(self):
+        """No z-layers and an equal layer count per column is uniform sigma."""
+        geometry = _named_geometry(
+            "GeometryFM3D", n_z_layers=0, n_layers_per_column=[10, 10, 10]
+        )
+        assert _is_uniform_sigma(geometry) is True
+
+    def test_any_z_layers_is_not_uniform_sigma(self):
+        """A sigma-z file (z-layers present) is ragged, not uniform sigma."""
+        geometry = _named_geometry(
+            "GeometryFM3D", n_z_layers=2, n_layers_per_column=[10, 10]
+        )
+        assert _is_uniform_sigma(geometry) is False
+
+    def test_ragged_column_counts_are_not_uniform_sigma(self):
+        """Columns with differing layer counts are ragged, not uniform sigma."""
+        geometry = _named_geometry(
+            "GeometryFM3D", n_z_layers=0, n_layers_per_column=[10, 9, 10]
+        )
+        assert _is_uniform_sigma(geometry) is False
+
+    def test_empty_is_not_uniform_sigma(self):
+        """No per-column counts at all is not uniform sigma."""
+        geometry = _named_geometry("GeometryFM3D", n_z_layers=0, n_layers_per_column=[])
+        assert _is_uniform_sigma(geometry) is False
+
+
+class TestGeometryKind:
+    """D2/D3/D2′ -- classify the geometry: 2-D, uniform-sigma layered, or refused.
+
+    The classifier keys on the geometry's exact class name, which is what ``mikeio`` names
+    each kind, so a double named after the real mikeio class exercises the real behaviour
+    without the backend.
     """
 
-    def test_accepts_plain_fm2d(self):
-        """A plain horizontal 2-D flexible-mesh geometry is accepted (no raise)."""
+    def test_plain_fm2d_is_2d(self):
+        """A plain horizontal 2-D flexible-mesh geometry classifies as 2-D."""
+        assert _geometry_kind(_named_geometry("GeometryFM2D"), "domain.dfsu") == "2d"
 
-        class GeometryFM2D:  # noqa: D401 - name is the signal the guard checks
-            pass
+    def test_uniform_sigma_fm3d_is_layered(self):
+        """A uniform-sigma 3-D geometry classifies as layered."""
+        geometry = _named_geometry(
+            "GeometryFM3D", n_z_layers=0, n_layers_per_column=[10, 10, 10]
+        )
+        assert _geometry_kind(geometry, "domain.dfsu") == "layered"
 
-        _require_horizontal_2d(GeometryFM2D(), "domain.dfsu")
+    def test_ragged_fm3d_is_refused(self):
+        """A ragged sigma-z / z-layer 3-D geometry is refused, naming it ragged."""
+        geometry = _named_geometry(
+            "GeometryFM3D", n_z_layers=3, n_layers_per_column=[10, 10]
+        )
+        with pytest.raises(FileFormatNotSupportedError, match="ragged"):
+            _geometry_kind(geometry, "domain.dfsu")
 
     @pytest.mark.parametrize(
         "geometry_class_name",
         [
-            "GeometryFM3D",
             "GeometryFMVerticalProfile",
             "GeometryFMVerticalColumn",
             "GeometryFMAreaSpectrum",
@@ -84,11 +133,11 @@ class TestRequireHorizontal2d:
             "GeometryFMPointSpectrum",
         ],
     )
-    def test_refuses_non_horizontal_geometries(self, geometry_class_name):
-        """Layered 3-D, vertical and spectral DFSU geometries are refused by name."""
-        geometry = type(geometry_class_name, (), {})()
+    def test_vertical_and_spectral_are_refused(self, geometry_class_name):
+        """Vertical-profile/column and spectral DFSU geometries are refused by name."""
+        geometry = _named_geometry(geometry_class_name)
         with pytest.raises(FileFormatNotSupportedError, match=geometry_class_name):
-            _require_horizontal_2d(geometry, "domain.dfsu")
+            _geometry_kind(geometry, "domain.dfsu")
 
 
 class TestFaces:

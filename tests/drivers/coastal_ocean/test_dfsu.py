@@ -21,6 +21,7 @@ from pyramids.netcdf.ugrid import MeshDataset  # noqa: E402
 from pyramids_mesh.drivers.coastal_ocean.mike import DfsuDriver  # noqa: E402
 
 _RESULTS = Path(__file__).parent.parent.parent / "data" / "dhi" / "OdenseHD2D.dfsu"
+_LAYERED = Path(__file__).parent.parent.parent / "data" / "dhi" / "basin_3d.dfsu"
 
 
 def _read():
@@ -140,3 +141,71 @@ def test_non_mesh_dfs_is_a_format_error(tmp_path):
     broken.write_bytes(b"DHI_DFS_ but truncated nonsense body")
     with pytest.raises(FileFormatNotSupportedError, match="could not be opened"):
         DfsuDriver().read(str(broken))
+
+
+# --- uniform-sigma layered 3-D DFSU (D2') ------------------------------------------------
+
+_N_LAYERS = 10
+_N_SURFACE_ELEM = 174
+_N_SURFACE_NODE = 122
+_N_TIME = 3
+
+
+def _read_layered():
+    """Read the committed uniform-sigma layered 3-D basin DFSU."""
+    return DfsuDriver().read(str(_LAYERED))
+
+
+def test_layered_builds_the_2d_surface_mesh():
+    """A uniform-sigma 3-D file reads as its 2-D horizontal surface mesh."""
+    mesh = _read_layered().mesh
+    assert mesh.n_node == _N_SURFACE_NODE
+    assert mesh.n_face == _N_SURFACE_ELEM
+
+
+def test_layered_items_carry_a_layer_axis():
+    """Each item is face-located and shaped (time, n_layer, n_surface)."""
+    velocity = _read_layered().get("U velocity")
+    assert velocity.location == "face"
+    assert velocity.shape == (_N_TIME, _N_LAYERS, _N_SURFACE_ELEM)
+    assert velocity.data.shape == (_N_TIME, _N_LAYERS, _N_SURFACE_ELEM)
+
+
+def test_layered_values_match_mikeios_layer_mapping():
+    """The gathered layered values equal mikeio's own per-layer element slices.
+
+    This pins the reshape: our (time, layer, surface) array must be exactly mikeio's flat
+    3-D slab gathered through ``get_layer_elements`` for each layer, bottom to top.
+    """
+    import mikeio
+
+    opened = mikeio.open(str(_LAYERED))
+    raw = np.asarray(opened.read(items=["U velocity"])[0].values, dtype=np.float64)
+    geometry = opened.geometry
+    expected = np.stack(
+        [
+            raw[:, np.asarray(geometry.get_layer_elements(layer))]
+            for layer in range(geometry.n_layers)
+        ],
+        axis=1,
+    )
+    got = np.asarray(_read_layered().get("U velocity").data, dtype=np.float64)
+    np.testing.assert_allclose(got, expected)
+
+
+def test_layered_all_velocity_items_present():
+    """Every DFSU item survives the layered read."""
+    names = _read_layered().variable_names
+    for item in ("U velocity", "V velocity", "W velocity"):
+        assert item in names
+
+
+def test_layered_projection_name_is_not_guessed():
+    """basin_3d's UTM-32 is a DHI label, so the surface mesh carries no CRS."""
+    assert _read_layered().mesh.crs is None
+
+
+def test_layered_reached_through_read_file():
+    """A plain read_file dispatches the layered file to this driver too."""
+    dataset = MeshDataset.read_file(str(_LAYERED))
+    assert dataset.mesh.n_face == _N_SURFACE_ELEM
