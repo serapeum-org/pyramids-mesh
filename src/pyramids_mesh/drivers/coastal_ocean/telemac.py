@@ -1451,9 +1451,11 @@ class _SelafinReader:
         # `boundary_node_number` variable it is paired with rather than the surface mesh
         # the dataset publishes: 1410 on the 5-plane sample, where TELEMAC's own
         # extraction of that one surface reports 282. Deliberate -- the count must agree
-        # with the variable beside it, and that variable is layered because the planes
-        # are numbered independently (see `_boundary_variable`). Dividing by nplan would
-        # make the scalar contradict its own array.
+        # with the variable beside it, and that variable is layered because one run of
+        # numbers spans every plane rather than restarting on each: 1-282 on the first
+        # plane of that sample, 283-564 on the second, up to 1129-1410 on the fifth (see
+        # `_boundary_variable`). Dividing by nplan would make the scalar contradict its
+        # own array.
         n_boundary = 0 if self.ipobo is None else int(np.count_nonzero(self.ipobo))
         if n_boundary:
             attributes["n_boundary_nodes"] = n_boundary
@@ -1535,8 +1537,10 @@ class _SelafinReader:
                 does not read, or if the file ends exactly where a variable-name record
                 was expected, which :meth:`_read_raw` reports as a missing record.
             ValueError: If the file ends where an integer or float record was expected,
-                or part-way inside one -- the bare errors the Fortran-record helpers
-                raise, which :meth:`build` translates into the format error.
+                or part-way inside any record -- a truncated title record raises this
+                too, not the missing-record error above. These are the bare errors the
+                Fortran-record helpers raise, which :meth:`build` translates into the
+                format error.
         """
         with open(self.path, "rb") as handle:
             title_bytes = self._read_raw(handle)
