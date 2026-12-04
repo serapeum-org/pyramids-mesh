@@ -100,9 +100,9 @@ def test_read_dispatches_to_a_ugrid_dataset():
     assert isinstance(_read(_CUBE), MeshDataset)
 
 
-def test_declares_read_mesh_and_read_data():
-    """The driver advertises read_mesh and read_data (NodalData/ElementalData)."""
-    assert set(KratosDriver.capabilities) == {"read_mesh", "read_data"}
+def test_declares_read_mesh_read_data_and_write_mesh():
+    """The driver advertises read_mesh, read_data (NodalData) and write_mesh."""
+    assert set(KratosDriver.capabilities) == {"read_mesh", "read_data", "write_mesh"}
     assert KratosDriver.name == "kratos"
     assert KratosDriver.suffixes == (".mdpa",)
 
@@ -414,6 +414,37 @@ def test_model_part_data_only_file_is_refused():
     """A ModelPartData-only stub with no Begin Nodes is not a readable mesh."""
     with pytest.raises(FileFormatNotSupportedError, match="declares no Nodes"):
         KratosDriver().read(str(_NO_MESH))
+
+
+@pytest.mark.parametrize("fixture", [_CUBE, _HEX, _MIXED])
+def test_write_round_trips_nodes_and_faces(tmp_path, fixture):
+    """Read -> write -> read preserves the node count, face count and connectivity."""
+    original = _read(fixture)
+    out = str(tmp_path / "roundtrip.mdpa")
+    KratosDriver().write(original, out)
+    reread = _read(out)
+
+    assert reread.mesh.n_node == original.mesh.n_node
+    assert reread.mesh.n_face == original.mesh.n_face
+
+    def face_sets(ds):
+        return sorted(
+            tuple(sorted(int(v) for v in row if int(v) != -1))
+            for row in ds.mesh.face_node_connectivity.data
+        )
+
+    assert face_sets(reread) == face_sets(original)
+
+
+def test_written_mdpa_is_one_based_and_declares_its_element_type(tmp_path):
+    """The writer emits 1-based ids and keeps a single file's element-type name."""
+    out = str(tmp_path / "cube_out.mdpa")
+    KratosDriver().write(_read(_CUBE), out)
+    text = Path(out).read_text(encoding="utf-8")
+
+    assert "Begin Elements Element3D4N" in text  # round-tripped type name
+    assert "\n1 " in f"\n{text}"  # a node/element id of 1 (1-based) is present
+    assert "\n0 " not in f"\n{text}"  # nothing is 0-based
 
 
 def test_nodal_data_is_read_as_a_sparse_node_variable(tmp_path):

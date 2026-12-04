@@ -30,7 +30,7 @@ import re
 
 import numpy as np
 from pyramids.base._errors import FileFormatNotSupportedError
-from pyramids.netcdf.ugrid import MESH_DRIVER_API_VERSION
+from pyramids.netcdf.ugrid import MESH_DRIVER_API_VERSION, MeshDataset
 
 from pyramids_mesh._base import BaseDriver, ParsedMesh, ParsedVariable
 from pyramids_mesh._text import iter_records, native_id_map
@@ -101,7 +101,7 @@ class KratosDriver(BaseDriver):
     long_name = "Kratos Multiphysics model part"
     suffixes = (".mdpa",)
     api_version = MESH_DRIVER_API_VERSION
-    capabilities = frozenset({"read_mesh", "read_data"})
+    capabilities = frozenset({"read_mesh", "read_data", "write_mesh"})
 
     def _sniff(self, path: str) -> bool:
         """Report whether the file carries ``Begin Nodes`` and Elements or Conditions.
@@ -158,6 +158,101 @@ class KratosDriver(BaseDriver):
         scan = _Scan(path)
         scan.run()
         return scan.build()
+
+    def write(self, dataset: MeshDataset, path: str, **options: object) -> None:
+        """Write a 2D mesh back to a Kratos ``.mdpa`` model part.
+
+        Emits a ``ModelPartData``/``Properties`` preamble, one ``Begin Nodes`` row per node
+        (``id x y z``, 1-based) and one ``Begin Elements <type>`` block per distinct face
+        width. The element-type name is round-tripped from the single ``element_types``
+        metadata entry when the mesh has exactly one, else synthesised as
+        ``Element{dim}D{n}N`` from the face width and whether the mesh carries elevation.
+        The per-element property id comes from a ``property_id`` variable when present, else
+        ``0``; node elevation from a ``node_z`` variable, else ``0``. Coordinates are
+        written at full ``float64`` precision, so a projected easting in the millions does
+        not lose metres to a fixed number of decimals.
+
+        This writes a geometry model part: ``SubModelPart`` groups (needs the upstream
+        named-set primitive) and arbitrary ``NodalData``/``ElementalData`` are not emitted.
+
+        Args:
+            dataset: The :class:`~pyramids.netcdf.ugrid.MeshDataset` to write.
+            path: The output ``.mdpa`` path.
+            **options: Reserved for future formatting options; currently ignored.
+
+        Raises:
+            FileFormatNotSupportedError: If the dataset has no face connectivity (writing a
+                1D network to ``.mdpa`` is not supported).
+        """
+        mesh = dataset.mesh
+        connectivity = getattr(mesh, "face_node_connectivity", None)
+        if connectivity is None or connectivity.data is None:
+            raise FileFormatNotSupportedError(
+                f"cannot write {path!r}: the dataset has no face connectivity; writing a "
+                f"1D network to .mdpa is not supported"
+            )
+        faces = np.asarray(connectivity.data)
+        node_x = np.asarray(mesh.node_x, dtype=np.float64)
+        node_y = np.asarray(mesh.node_y, dtype=np.float64)
+        node_z = _writer_column(dataset, "node_z", len(node_x))
+        prop = _writer_column(dataset, "property_id", len(faces))
+        dimension = 3 if node_z is not None and np.any(node_z != 0.0) else 2
+        single_type = self._single_element_type(dataset)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("Begin ModelPartData\nEnd ModelPartData\n\n")
+            handle.write("Begin Properties 0\nEnd Properties\n\n")
+            handle.write("Begin Nodes\n")
+            for index in range(len(node_x)):
+                z = 0.0 if node_z is None else float(node_z[index])
+                handle.write(
+                    f"{index + 1} {float(node_x[index])!r} "
+                    f"{float(node_y[index])!r} {z!r}\n"
+                )
+            handle.write("End Nodes\n")
+            self._write_element_blocks(handle, faces, prop, dimension, single_type)
+
+    @staticmethod
+    def _single_element_type(dataset: MeshDataset) -> str | None:
+        """Return the sole ``element_types`` metadata entry, or ``None`` if not exactly one.
+
+        A file read with one element type round-trips its name; a mixed-type mesh cannot,
+        because the reader merged the blocks, so each width's name is synthesised instead.
+        """
+        types = dataset.global_attributes.get("element_types")
+        if isinstance(types, (list, tuple)) and len(types) == 1:
+            return str(types[0])
+        return None
+
+    @staticmethod
+    def _write_element_blocks(
+        handle: object,
+        faces: np.ndarray,
+        prop: np.ndarray | None,
+        dimension: int,
+        single_type: str | None,
+    ) -> None:
+        """Write one ``Begin Elements`` block per distinct real face width.
+
+        Element ids are sequential and 1-based across all blocks; node ids are the mesh's
+        0-based indices written 1-based; the property column is the ``property_id`` value
+        or ``0``. The single committed element-type name is reused only when the mesh has
+        exactly one width, else each block's name is synthesised from its width.
+        """
+        by_width: dict[int, list[tuple[int, list[int]]]] = {}
+        for face_index, row in enumerate(faces):
+            vertices = [int(v) for v in row if int(v) != -1]
+            by_width.setdefault(len(vertices), []).append((face_index, vertices))
+        reuse = single_type is not None and len(by_width) == 1
+        elem_id = 1
+        for width in sorted(by_width):
+            name = single_type if reuse else f"Element{dimension}D{width}N"
+            handle.write(f"\nBegin Elements {name}\n")
+            for face_index, vertices in by_width[width]:
+                pid = 0 if prop is None else int(prop[face_index])
+                ids = " ".join(str(v + 1) for v in vertices)
+                handle.write(f"{elem_id} {pid} {ids}\n")
+                elem_id += 1
+            handle.write("End Elements\n")
 
 
 class _ElementGroup:
@@ -567,6 +662,21 @@ class _Scan:
             for column, native in enumerate(vertices):
                 faces[row, column] = _index_of(native, node_map, self.path)
         return faces
+
+
+def _writer_column(dataset: MeshDataset, name: str, expected: int) -> np.ndarray | None:
+    """Return a data variable's array for the writer, or ``None`` if unusable.
+
+    Used for ``node_z`` and ``property_id`` on write: the variable must exist, carry an
+    array, and hold one value per entity (``expected``); otherwise the column defaults.
+    """
+    if name not in dataset.variable_names:
+        return None
+    variable = dataset.get(name)
+    data = None if variable is None else variable.data
+    if data is None or len(data) != expected:
+        return None
+    return np.asarray(data)
 
 
 # Component suffixes for a vector data block: the mesh model stores one scalar per
