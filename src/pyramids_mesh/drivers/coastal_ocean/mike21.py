@@ -61,7 +61,9 @@ class Mike21Driver(BaseDriver):
 
     Plain text despite the DHI name, so it needs no dependency. A header line, then one
     record per node, then an element header, then one record per element. The format
-    carries a mesh frame and no results, so the driver declares ``read_mesh`` only.
+    carries a mesh frame and no time-varying results, so the driver reads and writes the
+    frame: it declares ``read_mesh``, ``write_mesh`` and ``write_data`` (the last for the
+    node-located columns it round-trips, such as ``node_z``).
 
     Node elevation becomes a ``node_z`` variable, as it does for 2DM: the pyramids mesh
     model is planar and carries no per-node elevation coordinate (design section 6). The

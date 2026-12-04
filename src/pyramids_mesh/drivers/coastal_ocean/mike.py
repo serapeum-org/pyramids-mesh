@@ -1,8 +1,10 @@
-"""DHI MIKE drivers: DFSU (and DFS2 to come). Requires the ``dhi`` extra.
+"""DHI MIKE DFSU reader. Requires the ``dhi`` extra.
 
-DFSU and DFS2 are proprietary DHI binary containers that cannot be read without DHI's own
-Python library, ``mikeio`` -- the heaviest extra in this package (it pulls ``mikecore``,
-pandas, matplotlib, scipy and tqdm), which is why it is isolated in ``[dhi]``.
+DFSU is a proprietary DHI binary container that cannot be read without DHI's own Python
+library, ``mikeio`` -- the heaviest extra in this package (it pulls ``mikecore``, pandas,
+matplotlib, scipy and tqdm), which is why it is isolated in ``[dhi]``. DFS2 is deliberately
+not handled here: it is a structured grid (a raster), so it belongs in ``pyramids-gis``
+raster, not in a mesh-driver package (issue #34).
 
 ``mikeio`` and ``matplotlib`` are imported lazily (see :func:`_mikeio`), not at module scope,
 so this module imports cleanly without the ``dhi`` extra. The driver declares
