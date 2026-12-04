@@ -830,5 +830,7 @@ def test_layer_values_in_attributes_is_reserved():
         }
     )
 
+    driver = _StubDriver(parsed)
+
     with pytest.raises(ValueError, match="reserved"):
-        _StubDriver(parsed).read("mesh.stub")
+        driver.read("mesh.stub")

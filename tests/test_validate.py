@@ -1057,8 +1057,10 @@ def test_check_shapes_rejects_a_layer_count_that_disagrees():
         Three declared layers but a shape of ``(4, 1)`` -- the error names both the shape
         and the expected one, so the driver author sees which axis is wrong.
     """
+    parsed = _layered_parse((4, 1), layer_values=np.array([0.0, 1.0, 2.0]))
+
     with pytest.raises(ValueError, match=r"\(4, 1\)"):
-        check_shapes(_layered_parse((4, 1), layer_values=np.array([0.0, 1.0, 2.0])))
+        check_shapes(parsed)
 
 
 def test_check_shapes_still_rejects_an_unlabelled_layered_shape():
