@@ -147,14 +147,15 @@ class RiverFlow2dDriver(BaseDriver):
         """
         return _FedReader(path).build()
 
-    def write(self, dataset: MeshDataset, path: str, **options: object) -> None:
+    def write(self, dataset: MeshDataset, path: str, **_options: object) -> None:
         """Write a mesh back to a RiverFlow2D ``.FED`` file.
 
         Emits the ``NELEM NNODES 5 5`` header, one node line
         ``IN X Y ZB INITWSE MINERODELEV BCTYPE BCFILENAME`` per node, and one element line
         ``IE N1 N2 N3 MANNINGN ELZB ELINITWSE ELMINERODELEV 0.0`` per triangle. Ids are
         written on the ``.FED`` format's own 1-based numbering (which the reader requires),
-        regardless of the source mesh's base -- pyramids stores connectivity 0-based.
+        regardless of the source mesh's base -- pyramids stores connectivity 0-based, so a
+        0-based source (STL/OBJ/VTK/...) is still written as a valid 1-based ``.FED``.
 
         Node elevation comes from a node-located ``node_z`` variable; the four element
         columns from the face-located ``manning_n`` / ``element_z`` / ``init_wse`` /
@@ -169,7 +170,8 @@ class RiverFlow2dDriver(BaseDriver):
             dataset: The :class:`~pyramids.netcdf.ugrid.MeshDataset` to write. Its faces
                 must all be triangles.
             path: The output ``.fed`` path.
-            **options: Unused; accepted for signature parity with the driver protocol.
+            **_options: Ignored; the driver protocol forwards write options, but a ``.FED``
+                has none.
 
         Raises:
             FileFormatNotSupportedError: If the dataset has no face connectivity, or any
@@ -184,44 +186,75 @@ class RiverFlow2dDriver(BaseDriver):
                 f"as a RiverFlow2D .FED mesh"
             )
         faces = np.asarray(connectivity.data)
-        # A .FED is always 1-based and consecutive (the reader enforces it), so ids are
-        # emitted on the format's own base, not the source mesh's. pyramids stores
-        # connectivity 0-based, so echoing a 0-based source's base (STL/OBJ/VTK/SU2/...)
-        # would write node ids starting at 0 that this format's own reader rejects.
-        base = 1
         node_x = np.asarray(mesh.node_x, dtype=np.float64)
         node_y = np.asarray(mesh.node_y, dtype=np.float64)
-        nnodes = len(node_x)
-        nelem = len(faces)
-        node_z = self._writer_column(dataset, "node_z", nnodes)
-        manning = self._writer_column(dataset, "manning_n", nelem)
-        element_z = self._writer_column(dataset, "element_z", nelem)
-        init_wse = self._writer_column(dataset, "init_wse", nelem)
-        min_erode = self._writer_column(dataset, "min_erode_elev", nelem)
+        columns = {
+            name: self._writer_column(dataset, name, len(faces))
+            for name in ("manning_n", "element_z", "init_wse", "min_erode_elev")
+        }
+        node_z = self._writer_column(dataset, "node_z", len(node_x))
         with open(path, "w", encoding="ascii") as handle:
-            handle.write(f"{nelem} {nnodes} 5 5\n")
-            for index in range(nnodes):
-                x = float(node_x[index])
-                y = float(node_y[index])
-                z = 0.0 if node_z is None else float(node_z[index])
-                # The node INITWSE/MINERODELEV/BCTYPE/BCFILENAME columns are sentinel in
-                # the format and are not surfaced on read, so emit their sentinels.
-                handle.write(f"{index + base} {x!r} {y!r} {z!r} 0.0 {_FILL!r} 0 0\n")
-            for row_index, row in enumerate(faces):
-                vertices = [int(v) for v in row if int(v) != -1]
-                if len(vertices) != _TRIANGLE:
-                    raise FileFormatNotSupportedError(
-                        f"cannot write element {row_index + base} with {len(vertices)} "
-                        f"vertices to a RiverFlow2D .FED: the format is triangles only"
-                    )
-                ids = " ".join(str(v + base) for v in vertices)
-                man = 0.0 if manning is None else float(manning[row_index])
-                elz = 0.0 if element_z is None else float(element_z[row_index])
-                iws = 0.0 if init_wse is None else float(init_wse[row_index])
-                mer = _FILL if min_erode is None else float(min_erode[row_index])
-                handle.write(
-                    f"{row_index + base} {ids} {man!r} {elz!r} {iws!r} {mer!r} 0.0\n"
+            handle.write(f"{len(faces)} {len(node_x)} 5 5\n")
+            self._write_nodes(handle, node_x, node_y, node_z)
+            self._write_elements(handle, faces, columns)
+
+    @staticmethod
+    def _write_nodes(handle, node_x, node_y, node_z) -> None:
+        """Write the node block, one 1-based node line per node.
+
+        Node ids are ``index + 1`` (the format's own numbering). ``ZB`` is the bed
+        elevation, defaulting to ``0.0`` when no ``node_z`` is carried; the remaining node
+        columns are sentinel in the format and emitted as such, since the reader ignores
+        them.
+
+        Args:
+            handle: The open output stream.
+            node_x: Node x-coordinates.
+            node_y: Node y-coordinates.
+            node_z: Node bed elevations, or ``None`` to default each to ``0.0``.
+        """
+        for index in range(len(node_x)):
+            x = float(node_x[index])
+            y = float(node_y[index])
+            z = 0.0 if node_z is None else float(node_z[index])
+            handle.write(f"{index + 1} {x!r} {y!r} {z!r} 0.0 {_FILL!r} 0 0\n")
+
+    @staticmethod
+    def _write_elements(handle, faces, columns) -> None:
+        """Write the element block, one 1-based triangle record per face.
+
+        Element and vertex ids are 1-based (``row_index + 1``, ``vertex + 1``) -- pyramids
+        stores connectivity 0-based, so adding one restores the format's numbering. Each of
+        the four face columns defaults to its sentinel (``0.0``, or ``-9999`` for
+        ``min_erode_elev``) when absent, and the ninth column is the reserved ``0.0``.
+
+        Args:
+            handle: The open output stream.
+            faces: The ``(n_elem, 3)`` 0-based connectivity (``-1`` fill is skipped).
+            columns: The ``manning_n`` / ``element_z`` / ``init_wse`` / ``min_erode_elev``
+                arrays, each either length ``n_elem`` or ``None`` when absent.
+
+        Raises:
+            FileFormatNotSupportedError: If a face is not a triangle -- a ``.FED`` has no
+                element for any other vertex count.
+        """
+        manning = columns["manning_n"]
+        element_z = columns["element_z"]
+        init_wse = columns["init_wse"]
+        min_erode = columns["min_erode_elev"]
+        for row_index, row in enumerate(faces):
+            vertices = [int(v) for v in row if int(v) != -1]
+            if len(vertices) != _TRIANGLE:
+                raise FileFormatNotSupportedError(
+                    f"cannot write element {row_index + 1} with {len(vertices)} "
+                    f"vertices to a RiverFlow2D .FED: the format is triangles only"
                 )
+            ids = " ".join(str(v + 1) for v in vertices)
+            man = 0.0 if manning is None else float(manning[row_index])
+            elz = 0.0 if element_z is None else float(element_z[row_index])
+            iws = 0.0 if init_wse is None else float(init_wse[row_index])
+            mer = _FILL if min_erode is None else float(min_erode[row_index])
+            handle.write(f"{row_index + 1} {ids} {man!r} {elz!r} {iws!r} {mer!r} 0.0\n")
 
     @staticmethod
     def _writer_column(dataset: MeshDataset, name: str, expected: int):
