@@ -345,3 +345,33 @@ def test_read_rejects_two_field_element_rows(tmp_path):
     (tmp_path / "m.e").write_text("1\n   0:  0 1\n")
     with pytest.raises(FileFormatNotSupportedError, match="fewer than three node ids"):
         EasymeshDriver().read(str(tmp_path / "m.n"))
+
+
+def test_node_marker_is_read_as_an_integer_node_variable(tmp_path):
+    """The ``.n`` marker column (S2) is surfaced as an integer node variable."""
+    node = (
+        "3\n"
+        "   0:  0.0 0.0  2\n"
+        "   1:  1.0 0.0  3\n"
+        "   2:  0.0 1.0  0\n"
+        "-----------------\n"
+        "   n:  x    y   mark\n"
+    )
+    path = _pair(tmp_path, node, _ONE_E)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        dataset = EasymeshDriver().read(path)
+    assert "node_marker" in dataset.variable_names
+    marker = dataset.get("node_marker")
+    assert marker.location == "node"
+    assert marker.shape == (3,)
+    assert marker.data.tolist() == [2, 3, 0]
+
+
+def test_committed_pair_surfaces_the_node_marker():
+    """The committed square.n carries a marker per node (S2)."""
+    dataset = _read(_NODE)
+    marker = dataset.get("node_marker")
+    assert marker is not None
+    assert marker.location == "node"
+    assert marker.shape == (12,)
