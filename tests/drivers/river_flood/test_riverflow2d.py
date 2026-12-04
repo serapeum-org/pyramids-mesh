@@ -126,8 +126,12 @@ def test_faces_are_counter_clockwise():
 
 
 def test_declares_read_mesh():
-    """The driver advertises read_mesh."""
-    assert set(RiverFlow2dDriver.capabilities) == {"read_mesh"}
+    """The driver advertises read and write capabilities."""
+    assert set(RiverFlow2dDriver.capabilities) == {
+        "read_mesh",
+        "write_mesh",
+        "write_data",
+    }
 
 
 def test_can_open_accepts_the_fed_file():
@@ -459,3 +463,136 @@ def test_carries_nonsentinel_face_values(tmp_path):
     assert float(ds.get("min_erode_elev").data[0]) == pytest.approx(0.25), (
         "ELMINERODELEV not carried"
     )
+
+
+# -- element bed elevation (A1) --------------------------------------------------------
+
+
+def test_reads_element_bed_elevation_as_face_variable(tmp_path):
+    """ELZB (element column 5) is surfaced as the face variable ``element_z``.
+
+    Test scenario:
+        The _VALID template's single element carries ELZB=1.0; it must arrive as an
+        ``element_z`` face variable, distinct from the node-located ``node_z`` bed, rather
+        than being dropped on the floor as it was before.
+    """
+    ds = RiverFlow2dDriver().read(_write(tmp_path, _VALID))
+    element_z = ds.get("element_z").data
+    assert element_z.shape == (1,), f"expected one face value, got {element_z.shape}"
+    assert float(element_z[0]) == pytest.approx(1.0), (
+        f"expected ELZB 1.0, got {element_z[0]}"
+    )
+
+
+def test_channel_surfaces_element_z_over_every_face():
+    """The realistic channel surfaces ``element_z`` across all 120 faces."""
+    ds = _read(_CHANNEL)
+    element_z = ds.get("element_z").data
+    assert element_z.shape == (120,), f"expected 120 face values, got {element_z.shape}"
+
+
+# -- writer (B1) -----------------------------------------------------------------------
+
+
+def test_declares_write_capabilities():
+    """The driver advertises ``write_mesh`` and ``write_data`` (it writes face data)."""
+    caps = RiverFlow2dDriver().capabilities
+    assert "write_mesh" in caps, "write_mesh missing from capabilities"
+    assert "write_data" in caps, "write_data missing from capabilities"
+
+
+def test_write_round_trips_mesh_and_face_variables(tmp_path):
+    """read -> write -> read reproduces nodes, bed, connectivity and all face variables.
+
+    Test scenario:
+        Writing the committed minimal mesh and reading it back must reproduce the node
+        coordinates and bed, the 0-based connectivity (re-emitted 1-based), and every face
+        variable (manning_n, element_z, init_wse, min_erode_elev) exactly -- the round-trip
+        the reader recorded ``original_start_index`` for.
+    """
+    driver = RiverFlow2dDriver()
+    original = driver.read(str(_MESH))
+    out = tmp_path / "round_trip.fed"
+    driver.write(original, str(out))
+    reread = driver.read(str(out))
+
+    assert reread.mesh.n_node == original.mesh.n_node
+    assert reread.mesh.n_face == original.mesh.n_face
+    np.testing.assert_allclose(reread.mesh.node_x, original.mesh.node_x)
+    np.testing.assert_allclose(reread.mesh.node_y, original.mesh.node_y)
+    np.testing.assert_array_equal(
+        reread.mesh.face_node_connectivity.data,
+        original.mesh.face_node_connectivity.data,
+    )
+    assert reread.mesh.face_node_connectivity.original_start_index == 1
+    for name in ("node_z", "manning_n", "element_z", "init_wse", "min_erode_elev"):
+        np.testing.assert_allclose(
+            reread.get(name).data,
+            original.get(name).data,
+            err_msg=f"{name} did not round-trip",
+        )
+
+
+def test_write_refuses_a_non_triangular_mesh(tmp_path):
+    """Writing a mesh with a quad face is refused -- a ``.FED`` is triangles only.
+
+    Test scenario:
+        A 2DM mesh with a four-node (E4Q) face is read by the sibling 2DM driver, then
+        handed to the RiverFlow2D writer, which has no element for a quad and must refuse
+        it rather than emit a malformed line.
+    """
+    from pyramids_mesh.drivers.river_flood.sms import TwoDmDriver
+
+    quad_2dm = (
+        "MESH2D\n"
+        "ND 1 0.0 0.0 0.0\n"
+        "ND 2 1.0 0.0 0.0\n"
+        "ND 3 1.0 1.0 0.0\n"
+        "ND 4 0.0 1.0 0.0\n"
+        "E4Q 1 1 2 3 4 1\n"
+    )
+    src = tmp_path / "quad.2dm"
+    src.write_text(quad_2dm, encoding="utf-8")
+    quad_mesh = TwoDmDriver().read(str(src))
+    out = tmp_path / "refused.fed"
+    with pytest.raises(FileFormatNotSupportedError, match="triangles only"):
+        RiverFlow2dDriver().write(quad_mesh, str(out))
+
+
+def test_write_fills_defaults_for_a_foreign_mesh(tmp_path):
+    """A mesh from another format (no FED face variables) still writes a valid ``.FED``.
+
+    Test scenario:
+        A 2DM triangular mesh carries node elevations but none of the FED face variables.
+        Writing it must fill the element columns with format defaults (manning / element_z
+        / init_wse ``0.0``, ``min_erode_elev`` the ``-9999`` sentinel) and read back as a
+        valid two-triangle mesh -- the real use case of generating RiverFlow2D input from
+        any mesh the package can read.
+    """
+    from pyramids_mesh.drivers.river_flood.sms import TwoDmDriver
+
+    tri_2dm = (
+        "MESH2D\n"
+        "ND 1 0.0 0.0 2.0\n"
+        "ND 2 1.0 0.0 2.0\n"
+        "ND 3 1.0 1.0 2.0\n"
+        "ND 4 0.0 1.0 2.0\n"
+        "E3T 1 1 2 3 1\n"
+        "E3T 2 1 3 4 1\n"
+    )
+    src = tmp_path / "tri.2dm"
+    src.write_text(tri_2dm, encoding="utf-8")
+    mesh = TwoDmDriver().read(str(src))
+    out = tmp_path / "from_2dm.fed"
+    RiverFlow2dDriver().write(mesh, str(out))
+
+    reread = RiverFlow2dDriver().read(str(out))
+    assert reread.mesh.n_node == 4
+    assert reread.mesh.n_face == 2
+    np.testing.assert_array_equal(reread.get("manning_n").data, np.zeros(2))
+    np.testing.assert_array_equal(reread.get("element_z").data, np.zeros(2))
+    np.testing.assert_array_equal(reread.get("init_wse").data, np.zeros(2))
+    np.testing.assert_array_equal(
+        reread.get("min_erode_elev").data, np.full(2, -9999.0)
+    )
+    np.testing.assert_allclose(reread.get("node_z").data, np.full(4, 2.0))

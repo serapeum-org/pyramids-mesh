@@ -14,15 +14,17 @@ trailing element column is reserved (``0.0`` in every shipped mesh).
 
 What becomes what: ``X``/``Y`` are the node coordinates, ``ZB`` the node bed elevation
 (a ``node_z`` variable), and the connectivity the triangular faces. The per-cell data in
-a ``.FED`` is **element-located**: ``MANNINGN`` (``manning_n``), ``ELINITWSE``
-(``init_wse``) and ``ELMINERODELEV`` (``min_erode_elev``) are carried as face variables.
-The per-node ``INITWSE``/``MINERODELEV``/``BCTYPE``/``BCFILENAME`` columns are sentinel
-in every shipped mesh and are not surfaced; boundary conditions live in the separate
-``.TBA`` file, not here.
+a ``.FED`` is **element-located**: ``MANNINGN`` (``manning_n``), ``ELZB`` (``element_z``,
+the cell-centred bed elevation), ``ELINITWSE`` (``init_wse``) and ``ELMINERODELEV``
+(``min_erode_elev``) are carried as face variables. The per-node
+``INITWSE``/``MINERODELEV``/``BCTYPE``/``BCFILENAME`` columns are sentinel in every shipped
+mesh and are not surfaced; boundary conditions live in the separate ``.TBA`` file, not here.
 
-This is a mesh reader only. RiverFlow2D writes results as VTK/HDF5, read by other drivers
-in this package, so no results are read here. No CRS: a ``.FED`` carries projected metric
-coordinates but declares no authority, so ``crs`` is ``None`` rather than guessed.
+This driver reads **and writes** the ``.FED`` mesh. RiverFlow2D's own results are a
+per-timestep ``cell_*_[timestamp].textout`` series indexed by an ``.OUTFILES`` file
+(``.vtk`` is an opt-in ParaView export); none of those are read here -- this is the mesh
+only. No CRS: a ``.FED`` carries projected metric coordinates but declares no authority, so
+``crs`` is ``None`` rather than guessed.
 
 See ``planning/design.md`` and issue #67. The format boundary (ADR-0005) is respected:
 this only parses the file into ``pyramids.netcdf.ugrid`` objects -- no GIS or analysis.
@@ -34,7 +36,7 @@ import pyramids  # noqa: F401  # isort:skip
 
 import numpy as np
 from pyramids.base._errors import FileFormatNotSupportedError
-from pyramids.netcdf.ugrid import MESH_DRIVER_API_VERSION
+from pyramids.netcdf.ugrid import MESH_DRIVER_API_VERSION, MeshDataset
 
 from pyramids_mesh._base import BaseDriver, ParsedMesh, ParsedVariable
 
@@ -51,12 +53,12 @@ _FILL = -9999.0
 
 
 class RiverFlow2dDriver(BaseDriver):
-    """Reader for the RiverFlow2D (Hydronia) ``.FED`` triangular mesh.
+    """Reader and writer for the RiverFlow2D (Hydronia) ``.FED`` triangular mesh.
 
     ``read`` builds the surface mesh from the single ``.FED`` file: node coordinates, the
     bed elevation as ``node_z``, the 1-based triangular connectivity, and the element
-    Manning's n, initial water-surface elevation and minimum erodible elevation as face
-    variables.
+    Manning's n, cell bed elevation, initial water-surface elevation and minimum erodible
+    elevation as face variables. ``write`` emits that mesh back to a ``.FED``.
 
     Documented limitations:
         - **Triangles only.** A ``.FED`` is a triangulation; a line that does not carry
@@ -65,33 +67,35 @@ class RiverFlow2dDriver(BaseDriver):
         - **Ids are 1-based and consecutive.** The format numbers nodes ``1..NNODES`` in
           order; a file that breaks that is refused rather than silently mis-wired. The
           base is recorded for a writer.
-        - **Per-cell data is element-located.** ``manning_n``, ``init_wse`` and
-          ``min_erode_elev`` are face variables; the per-node columns of the same name
-          are sentinel in every shipped mesh and are not surfaced. ``-9999`` is recorded
-          as nodata on ``min_erode_elev``.
+        - **Per-cell data is element-located.** ``manning_n``, ``element_z`` (the cell
+          bed elevation ``ELZB``), ``init_wse`` and ``min_erode_elev`` are face variables;
+          the per-node columns of the same name are sentinel in every shipped mesh and are
+          not surfaced. ``-9999`` is recorded as nodata on ``min_erode_elev``.
         - **Boundary conditions are not here.** They live in the companion ``.TBA`` file,
           which this reader does not consult.
-        - **Results are not read here.** RiverFlow2D writes VTK/HDF5, read by other
-          drivers in this package.
+        - **Results are not read here.** RiverFlow2D's results are a per-timestep
+          ``cell_*_[timestamp].textout`` series indexed by ``.OUTFILES`` (``.vtk`` is an
+          opt-in ParaView export); reading them is not yet implemented.
         - **No CRS.** The coordinates are projected metres with no declared authority, so
           ``crs`` is ``None``.
 
     Example:
-        Read a RiverFlow2D mesh (shown, not run as a doctest -- it needs the committed
-        sample)::
+        Read a RiverFlow2D mesh and write it back (shown, not run as a doctest -- it needs
+        the committed sample)::
 
             from pyramids.netcdf.ugrid import MeshDataset
 
             mesh = MeshDataset.read_file("model.fed", driver="riverflow2d")
             bed = mesh.get("node_z")        # node-located bed elevation
             n = mesh.get("manning_n")       # face-located Manning's n
+            RiverFlow2dDriver().write(mesh, "out.fed")   # read -> write round-trips
     """
 
     name = "riverflow2d"
     long_name = "RiverFlow2D mesh"
     suffixes = (".fed",)
     api_version = MESH_DRIVER_API_VERSION
-    capabilities = frozenset({"read_mesh"})
+    capabilities = frozenset({"read_mesh", "write_mesh", "write_data"})
 
     def _sniff(self, path: str) -> bool:
         """Cheaply confirm a ``.FED`` by its header and first node line.
@@ -143,6 +147,102 @@ class RiverFlow2dDriver(BaseDriver):
         """
         return _FedReader(path).build()
 
+    def write(self, dataset: MeshDataset, path: str, **options: object) -> None:
+        """Write a mesh back to a RiverFlow2D ``.FED`` file.
+
+        Emits the ``NELEM NNODES 5 5`` header, one node line
+        ``IN X Y ZB INITWSE MINERODELEV BCTYPE BCFILENAME`` per node, and one element line
+        ``IE N1 N2 N3 MANNINGN ELZB ELINITWSE ELMINERODELEV 0.0`` per triangle. The
+        connectivity base recorded on the mesh is re-applied, so a file read 1-based is
+        written back 1-based.
+
+        Node elevation comes from a node-located ``node_z`` variable; the four element
+        columns from the face-located ``manning_n`` / ``element_z`` / ``init_wse`` /
+        ``min_erode_elev`` variables. Each defaults to a format sentinel when absent
+        (``0.0``, or ``-9999`` for ``min_erode_elev``), so a mesh from another format still
+        writes a valid ``.FED``. The per-node ``INITWSE``/``MINERODELEV``/``BCTYPE``/
+        ``BCFILENAME`` columns and the reserved trailing element column are written as the
+        sentinels every shipped mesh carries, since this format does not surface them.
+        Floats are written with ``repr`` so a read -> write -> read round-trip is exact.
+
+        Args:
+            dataset: The :class:`~pyramids.netcdf.ugrid.MeshDataset` to write. Its faces
+                must all be triangles.
+            path: The output ``.fed`` path.
+            **options: Unused; accepted for signature parity with the driver protocol.
+
+        Raises:
+            FileFormatNotSupportedError: If the dataset has no face connectivity, or any
+                face is not a triangle -- a ``.FED`` is a triangulation and has no element
+                for another vertex count.
+        """
+        mesh = dataset.mesh
+        connectivity = mesh.face_node_connectivity
+        if connectivity is None or connectivity.data is None:
+            raise FileFormatNotSupportedError(
+                f"cannot write {path!r}: the dataset has no face connectivity to write "
+                f"as a RiverFlow2D .FED mesh"
+            )
+        faces = np.asarray(connectivity.data)
+        base = connectivity.original_start_index
+        if base is None:
+            base = 1
+        node_x = np.asarray(mesh.node_x, dtype=np.float64)
+        node_y = np.asarray(mesh.node_y, dtype=np.float64)
+        nnodes = len(node_x)
+        nelem = len(faces)
+        node_z = self._writer_column(dataset, "node_z", nnodes)
+        manning = self._writer_column(dataset, "manning_n", nelem)
+        element_z = self._writer_column(dataset, "element_z", nelem)
+        init_wse = self._writer_column(dataset, "init_wse", nelem)
+        min_erode = self._writer_column(dataset, "min_erode_elev", nelem)
+        with open(path, "w", encoding="ascii") as handle:
+            handle.write(f"{nelem} {nnodes} 5 5\n")
+            for index in range(nnodes):
+                x = float(node_x[index])
+                y = float(node_y[index])
+                z = 0.0 if node_z is None else float(node_z[index])
+                # The node INITWSE/MINERODELEV/BCTYPE/BCFILENAME columns are sentinel in
+                # the format and are not surfaced on read, so emit their sentinels.
+                handle.write(f"{index + base} {x!r} {y!r} {z!r} 0.0 {_FILL!r} 0 0\n")
+            for row_index, row in enumerate(faces):
+                vertices = [int(v) for v in row if int(v) != -1]
+                if len(vertices) != _TRIANGLE:
+                    raise FileFormatNotSupportedError(
+                        f"cannot write element {row_index + base} with {len(vertices)} "
+                        f"vertices to a RiverFlow2D .FED: the format is triangles only"
+                    )
+                ids = " ".join(str(v + base) for v in vertices)
+                man = 0.0 if manning is None else float(manning[row_index])
+                elz = 0.0 if element_z is None else float(element_z[row_index])
+                iws = 0.0 if init_wse is None else float(init_wse[row_index])
+                mer = _FILL if min_erode is None else float(min_erode[row_index])
+                handle.write(
+                    f"{row_index + base} {ids} {man!r} {elz!r} {iws!r} {mer!r} 0.0\n"
+                )
+
+    @staticmethod
+    def _writer_column(dataset: MeshDataset, name: str, expected: int):
+        """Return a variable's values for the writer, or ``None`` when it is absent.
+
+        The length is checked so a stale variable cannot write a column that does not line
+        up with the nodes or faces; a mismatch drops it rather than writing garbage.
+
+        Args:
+            dataset: The dataset being written.
+            name: The variable name to pull.
+            expected: The length the column must have (the node or face count).
+
+        Returns:
+            np.ndarray | None: The values when present and correctly shaped, else ``None``.
+        """
+        if name not in dataset.variable_names:
+            return None
+        values = np.asarray(dataset.get(name).data)
+        if values.shape != (expected,):
+            return None
+        return values
+
 
 class _FedReader:
     """One ``.FED`` file, parsed into a :class:`ParsedMesh`."""
@@ -155,8 +255,8 @@ class _FedReader:
 
         Returns:
             ParsedMesh: Node coordinates, bed elevation (``node_z``), the 1-based
-                triangular connectivity, and the ``manning_n`` / ``init_wse`` /
-                ``min_erode_elev`` face variables.
+                triangular connectivity, and the ``manning_n`` / ``element_z`` /
+                ``init_wse`` / ``min_erode_elev`` face variables.
 
         Raises:
             FileFormatNotSupportedError: On an empty file, a short or non-integer header,
@@ -189,7 +289,9 @@ class _FedReader:
                 f"{self.path!r} declares no elements, so it carries no mesh"
             )
         node_x, node_y, node_z = self._nodes(node_rows)
-        faces, manning, init_wse, min_erode = self._elements(elem_rows, nnodes)
+        faces, manning, element_z, init_wse, min_erode = self._elements(
+            elem_rows, nnodes
+        )
         return ParsedMesh(
             node_x=node_x,
             node_y=node_y,
@@ -203,6 +305,9 @@ class _FedReader:
             variables={
                 "manning_n": ParsedVariable(
                     location="face", shape=(nelem,), values=manning
+                ),
+                "element_z": ParsedVariable(
+                    location="face", shape=(nelem,), values=element_z
                 ),
                 "init_wse": ParsedVariable(
                     location="face", shape=(nelem,), values=init_wse
@@ -277,9 +382,8 @@ class _FedReader:
             nnodes: The node count, used to bound-check each vertex id.
 
         Returns:
-            tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]: The ``(n_elem, 3)``
-                1-based face connectivity and the per-element ``manning_n``, ``init_wse``
-                and ``min_erode_elev`` columns.
+            tuple: The ``(n_elem, 3)`` 1-based face connectivity and the per-element
+                ``manning_n``, ``element_z``, ``init_wse`` and ``min_erode_elev`` columns.
 
         Raises:
             FileFormatNotSupportedError: On an element line with fewer than eight fields,
@@ -290,6 +394,7 @@ class _FedReader:
         """
         faces = np.empty((len(elem_rows), _TRIANGLE), dtype=np.int64)
         manning = np.empty(len(elem_rows), dtype=np.float64)
+        element_z = np.empty(len(elem_rows), dtype=np.float64)
         init_wse = np.empty(len(elem_rows), dtype=np.float64)
         min_erode = np.empty(len(elem_rows), dtype=np.float64)
         for index, row in enumerate(elem_rows):
@@ -317,9 +422,10 @@ class _FedReader:
                     f"{faces[index].tolist()}, so it is a degenerate (zero-area) face"
                 )
             manning[index] = self._float(row[4], "element")
+            element_z[index] = self._float(row[5], "element")
             init_wse[index] = self._float(row[6], "element")
             min_erode[index] = self._float(row[7], "element")
-        return faces, manning, init_wse, min_erode
+        return faces, manning, element_z, init_wse, min_erode
 
     def _float(self, token: str, kind: str) -> float:
         """Parse a float field, or raise naming the record it came from."""
