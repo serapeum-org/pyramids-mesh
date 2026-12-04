@@ -147,6 +147,10 @@ def test_a_cell_touching_a_missing_value_is_dropped(tmp_path):
         " ETA=    2   100.0   100.0   100.0\n"
     )
     ds = Delft3D4GridDriver().read(_write(tmp_path, grd))
-    assert (
-        ds.n_face == 1
-    )  # the second of two cells touches the missing point and is dropped
+    # the second of two cells touches the missing point and is dropped
+    assert ds.n_face == 1
+    # orphan nodes (the missing point and any node left unreferenced) are dropped too, so no
+    # node survives carrying the -999 sentinel coordinate
+    assert ds.n_node == 4
+    assert -999.0 not in ds.mesh.node_x.tolist()
+    assert -999.0 not in ds.mesh.node_y.tolist()

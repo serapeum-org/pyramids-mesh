@@ -229,9 +229,11 @@ class Delft3D4GridDriver(BaseDriver):
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Turn the ``(NMAX, MMAX)`` grid into flat node coordinates and quad face connectivity.
 
-        Node ``i = n * MMAX + m`` is grid point ``(m, n)``. Each interior cell becomes one quad face in
+        Grid point ``(m, n)`` is flat index ``n * MMAX + m``. Each interior cell becomes one quad face in
         counter-clockwise order; a cell with any corner at the missing value is dropped (that part of the grid is
-        inactive).
+        inactive). Only grid points that a surviving face still references become nodes -- a missing-value point,
+        and any point left unreferenced once its cells are dropped, is an orphan and is removed rather than kept
+        with the sentinel coordinate. The surviving faces are re-indexed onto the kept nodes.
 
         Args:
             x: X coordinates, shape ``(NMAX, MMAX)``.
@@ -239,22 +241,34 @@ class Delft3D4GridDriver(BaseDriver):
             missing: The missing-value sentinel, or ``None``.
 
         Returns:
-            tuple[np.ndarray, np.ndarray, np.ndarray]: Flat ``node_x``, ``node_y`` (``NMAX * MMAX``) and the
-                ``(n_face, 4)`` 0-based quad connectivity.
+            tuple[np.ndarray, np.ndarray, np.ndarray]: Flat ``node_x``, ``node_y`` (one per **referenced** grid
+                point) and the ``(n_face, 4)`` 0-based quad connectivity re-indexed onto them.
         """
         nmax, mmax = x.shape
-        node_x = x.reshape(-1)
-        node_y = y.reshape(-1)
+        flat_x = x.reshape(-1)
+        flat_y = y.reshape(-1)
         is_missing = (
             None
             if missing is None
-            else (np.isclose(x, missing) | np.isclose(y, missing))
+            else (np.isclose(flat_x, missing) | np.isclose(flat_y, missing))
         )
-        faces = []
+        grid_faces = []
         for n in range(nmax - 1):
             for m in range(mmax - 1):
-                corners = [(n, m), (n, m + 1), (n + 1, m + 1), (n + 1, m)]
-                if is_missing is not None and any(is_missing[r, c] for r, c in corners):
+                corners = [
+                    n * mmax + m,
+                    n * mmax + (m + 1),
+                    (n + 1) * mmax + (m + 1),
+                    (n + 1) * mmax + m,
+                ]
+                if is_missing is not None and any(is_missing[c] for c in corners):
                     continue
-                faces.append([r * mmax + c for r, c in corners])
-        return node_x, node_y, np.asarray(faces, dtype=np.int64)
+                grid_faces.append(corners)
+        if not grid_faces:
+            return flat_x[:0], flat_y[:0], np.empty((0, 4), dtype=np.int64)
+        grid_faces = np.asarray(grid_faces, dtype=np.int64)
+        # Keep only grid points a surviving face references, and re-index the faces onto them.
+        used = np.unique(grid_faces)
+        remap = np.full(flat_x.shape[0], -1, dtype=np.int64)
+        remap[used] = np.arange(used.shape[0])
+        return flat_x[used], flat_y[used], remap[grid_faces]
