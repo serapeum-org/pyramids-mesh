@@ -32,8 +32,22 @@ returned as a `Mesh1d`; one-node point elements (DEM particles) are refused — 
 is not a mesh.
 
 When no `Begin Elements` block carries connectivity, the mesh is built from `Begin
-Conditions` instead (the IGA / shape-optimisation surface-mesh shape). `Properties` and
-`SubModelPart` blocks are read past.
+Conditions` instead (the IGA / shape-optimisation surface-mesh shape). `Properties` blocks
+are read past.
+
+## Named groups (SubModelParts)
+
+Each `Begin SubModelPart <name>` block becomes a `MeshGroup` on `MeshDataset.groups`
+(pyramids-core ≥ 0.85.0). A SubModelPart is a multi-kind named set (nodes / elements /
+conditions), while a `MeshGroup` names one kind, so a part with members of more than one
+kind becomes one group per kind: a single-kind part keeps its bare name (`Inlet` → a node
+group, `Fluid` → a face group), and a multi-kind part is split into `<name> (nodes)` /
+`<name> (faces)`. Node ids resolve through the node id map and face membership through the
+element-id → face map (a part's element ids for an element-built mesh, its condition ids
+for a condition-built one); a nested part is named by its dotted Kratos path
+(`Fluid.Inlet`), so same-named parts under different parents stay distinct, and member ids
+the mesh never defines are dropped. This applies to the 2-D mesh only — a `Mesh1d` carries
+no groups.
 
 ## Data
 
@@ -49,8 +63,8 @@ only, so no data or metadata is attached to a 1-D result.
 `Begin Nodes`, and one `Begin Elements` block per face width (the element-type name
 round-tripped when the mesh has a single type, else synthesised `Element{dim}D{n}N`). A
 `precision` option sets the coordinate format (`"repr"`, the default, for an exact
-`float64` round-trip; an int for that many significant digits). `SubModelPart` named groups
-are not written — they need an upstream named-set primitive (pyramids-core#1740).
+`float64` round-trip; an int for that many significant digits). The `SubModelPart` named
+sets a read carries as `MeshGroup`s are not yet written back.
 
 ## Documented limitations
 

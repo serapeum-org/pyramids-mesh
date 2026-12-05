@@ -48,6 +48,12 @@ RiverFlow2dDriver().write(mesh, "out.fed")
 - The per-cell data in a `.FED` is **element-located**, so these are **face** variables:
   `MANNINGN` → `manning_n`, `ELZB` → `element_z` (the cell-centred bed elevation),
   `ELINITWSE` → `init_wse`, `ELMINERODELEV` → `min_erode_elev`.
+- The node boundary-condition columns `INITWSE` / `MINERODELEV` / `BCTYPE` → **node**
+  variables `node_init_wse` / `node_min_erode_elev` / `bc_type`, but **only when a mesh
+  populates them** (they are sentinel in every shipped mesh, so an all-sentinel column is
+  dropped and existing reads are unchanged). The `node_` prefix disambiguates from the
+  element `init_wse` / `min_erode_elev`. `BCFILENAME` is left unparsed — the `.TBA` it
+  names is model configuration, not mesh.
 
 ## Documented limitations
 
