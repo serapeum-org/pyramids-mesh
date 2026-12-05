@@ -157,8 +157,13 @@ def test_read_of_a_non_grid_path_is_a_format_error(tmp_path):
 
 
 def test_declares_read_mesh_and_lazy():
-    """The driver advertises read_mesh, read_data and lazy_data."""
-    assert set(AdcircDriver.capabilities) == {"read_mesh", "read_data", "lazy_data"}
+    """The driver advertises read_mesh, read_data, lazy_data and write_mesh."""
+    assert set(AdcircDriver.capabilities) == {
+        "read_mesh",
+        "read_data",
+        "lazy_data",
+        "write_mesh",
+    }
 
 
 @pytest.mark.parametrize(
@@ -207,3 +212,103 @@ def test_read_attr_returns_none_on_runtime_error():
             return [_Attr()]
 
     assert _read_attr(_Array(), "units") is None
+
+
+def test_boundary_sections_become_a_per_node_boundary_marker():
+    """fort.14 NOPE/NBOU sections (S4) surface as a per-node boundary_marker."""
+    dataset = _read()
+    marker = dataset.get("boundary_marker")
+    assert marker is not None
+    assert marker.location == "node"
+    assert marker.shape == (3070,)
+    data = marker.data
+    # The fixture declares one open boundary of 75 nodes (flag 1) and land boundaries
+    # (flag 2); interior nodes stay 0.
+    assert int((data == 1).sum()) == 75
+    assert int((data == 2).sum()) > 0
+    assert int((data == 0).sum()) > 0
+    assert set(np.unique(data).tolist()) <= {0, 1, 2}
+
+
+def test_grid_without_boundary_sections_has_no_boundary_marker(tmp_path):
+    """A fort.14 with no NOPE/NBOU sections (S4) gains no boundary_marker variable."""
+    (tmp_path / "fort.14").write_text(
+        "test grid\n1 3\n1 0.0 0.0 1.0\n2 1.0 0.0 2.0\n3 0.0 1.0 3.0\n1 3 1 2 3\n"
+    )
+    dataset = AdcircDriver().read(str(tmp_path / "fort.14"))
+    assert "boundary_marker" not in dataset.variable_names
+    assert dataset.get("node_z") is not None
+
+
+def _mini_grid():
+    """A minimal valid 3-node/1-triangle fort.14 body (title, counts, nodes, element)."""
+    return "mini\n1 3\n1 0.0 0.0 1.0\n2 1.0 0.0 2.0\n3 0.0 1.0 3.0\n1 3 1 2 3\n"
+
+
+def test_open_boundary_without_a_land_section_flags_only_open(tmp_path):
+    """A grid whose boundary section ends after the open nodes flags open only (S4)."""
+    (tmp_path / "fort.14").write_text(
+        _mini_grid() + "1 ! NOPE\n2 ! NETA\n2 ! NVDLL\n1\n2\n"
+    )
+    marker = AdcircDriver().read(str(tmp_path / "fort.14")).get("boundary_marker")
+    assert marker is not None
+    assert int((marker.data == 1).sum()) == 2
+    assert int((marker.data == 2).sum()) == 0
+
+
+def test_malformed_boundary_tail_never_invalidates_the_grid(tmp_path):
+    """A non-integer boundary-node line is tolerated; the grid still reads (S4)."""
+    (tmp_path / "fort.14").write_text(_mini_grid() + "1\n2\n2\nbogus\n")
+    dataset = AdcircDriver().read(str(tmp_path / "fort.14"))
+    assert dataset.mesh.n_node == 3
+    assert "boundary_marker" not in dataset.variable_names
+
+
+def test_truncated_open_segment_is_tolerated(tmp_path):
+    """An open segment declaring more nodes than it holds stops cleanly (S4)."""
+    # NOPE=1, NETA=2, NVDLL=2, but only one node id before EOF.
+    (tmp_path / "fort.14").write_text(_mini_grid() + "1\n2\n2\n1\n")
+    marker = AdcircDriver().read(str(tmp_path / "fort.14")).get("boundary_marker")
+    assert marker is not None
+    assert int((marker.data == 1).sum()) == 1
+
+
+def test_boundary_header_without_counts_is_tolerated(tmp_path):
+    """A boundary section that ends right after NOPE adds no marker (S4)."""
+    (tmp_path / "fort.14").write_text(_mini_grid() + "1\n")
+    dataset = AdcircDriver().read(str(tmp_path / "fort.14"))
+    assert "boundary_marker" not in dataset.variable_names
+
+
+def test_write_round_trips_nodes_depth_and_triangles(tmp_path):
+    """read -> write -> read reproduces the grid and node_z; boundary grouping is dropped (S7)."""
+    original = _read()
+    out = tmp_path / "fort.14"
+    AdcircDriver().write(original, str(out))
+    assert out.exists()
+    back = AdcircDriver().read(str(out))
+    assert back.mesh.n_node == original.mesh.n_node
+    assert back.mesh.n_face == original.mesh.n_face
+    assert (
+        back.mesh.face_node_connectivity.data.tolist()
+        == original.mesh.face_node_connectivity.data.tolist()
+    )
+    np.testing.assert_allclose(back.get("node_z").data, original.get("node_z").data)
+    # The per-node flag cannot reconstruct NOPE/NBOU grouping (pyramids-core#1741),
+    # so the writer emits empty boundary sections and boundary_marker does not round-trip.
+    assert "boundary_marker" not in back.variable_names
+
+
+def test_write_to_a_directory_creates_fort14(tmp_path):
+    """Writing to a directory places a fort.14 inside it (S7)."""
+    AdcircDriver().write(_read(), str(tmp_path))
+    assert (tmp_path / "fort.14").exists()
+
+
+def test_write_rejects_a_non_grid_path(tmp_path):
+    """Writing to a path that is neither .14 nor a directory is declined (S7)."""
+    dataset = _read()
+    with pytest.raises(
+        FileFormatNotSupportedError, match="fort.14 file or a directory"
+    ):
+        AdcircDriver().write(dataset, str(tmp_path / "grid.txt"))

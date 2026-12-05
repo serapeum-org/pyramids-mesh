@@ -33,9 +33,9 @@ import warnings
 
 import numpy as np
 from pyramids.base._errors import FileFormatNotSupportedError
-from pyramids.netcdf.ugrid import MESH_DRIVER_API_VERSION
+from pyramids.netcdf.ugrid import MESH_DRIVER_API_VERSION, MeshDataset
 
-from pyramids_mesh._base import BaseDriver, ParsedMesh
+from pyramids_mesh._base import BaseDriver, ParsedMesh, ParsedVariable
 from pyramids_mesh._text import iter_records
 
 _NODE = ".n"
@@ -67,9 +67,11 @@ class EasymeshDriver(BaseDriver):
           (C-style), but the base is taken from the first node rather than presumed (the
           remaining ids are assumed contiguous from it, see below), resolved to 0-based
           and recorded for a writer.
-        - **Node markers, element neighbours, side ids, the circumcentre and the sign are
-          ignored**, and no CRS is declared -- the format carries none, so ``crs`` is
-          ``None`` rather than guessed.
+        - **The node marker is read** into a ``node_marker`` integer node variable (the
+          per-node flag Easymesh writes as the third ``.n`` column; a file whose nodes
+          carry no marker column simply has no such variable). **The element neighbours,
+          side ids, the circumcentre and the sign are ignored**, and no CRS is declared --
+          the format carries none, so ``crs`` is ``None`` rather than guessed.
         - **The ``.e`` suffix is shared with the Exodus driver.** Dispatch resolves by
           content, not registration order: an Exodus ``.e`` is binary NetCDF (whose sniff
           declines an ASCII file) and this driver requires a sibling ``.n``, which an
@@ -94,7 +96,7 @@ class EasymeshDriver(BaseDriver):
     long_name = "SWAN Easymesh"
     suffixes = (_NODE, _ELEMENT)
     api_version = MESH_DRIVER_API_VERSION
-    capabilities = frozenset({"read_mesh"})
+    capabilities = frozenset({"read_mesh", "write_mesh"})
 
     def can_open(self, path: str) -> bool:
         """Report whether ``path`` is one half of an Easymesh pair.
@@ -213,8 +215,16 @@ class EasymeshDriver(BaseDriver):
                 f"(or the reverse) must both be present"
             )
         node_path, element_path = pair
-        node_x, node_y, base = self._read_nodes(node_path)
+        node_x, node_y, base, markers = self._read_nodes(node_path)
         faces = self._read_elements(element_path)
+        variables: dict[str, ParsedVariable] = {}
+        if markers is not None:
+            variables["node_marker"] = ParsedVariable(
+                location="node",
+                shape=(int(markers.shape[0]),),
+                values=markers,
+                attributes={"long_name": "Easymesh node boundary marker"},
+            )
         return ParsedMesh(
             node_x=node_x,
             node_y=node_y,
@@ -224,20 +234,101 @@ class EasymeshDriver(BaseDriver):
             start_index=base,
             original_start_index=base,
             crs=None,
+            variables=variables,
             global_attributes={"source": "SWAN Easymesh"},
             topology_dimension=2,
             mesh_name="mesh2d",
         )
 
-    def _read_nodes(self, node_path: str) -> tuple[np.ndarray, np.ndarray, int]:
-        """Parse the ``.n`` file into coordinates and the detected index base.
+    def write(self, dataset: MeshDataset, path: str, **_options: object) -> None:
+        """Write a mesh back to an Easymesh ``.n``/``.e`` pair.
+
+        ``path`` is either half of the pair (``.n`` or ``.e``); both files are written
+        beside each other sharing its stem. Nodes are written ``id:  x y [marker]`` with
+        the ``node_marker`` variable when the dataset carries one (0-based colon ids,
+        scientific-notation coordinates); each triangle is written ``id:  i j k`` -- only
+        the three node ids SWAN reads, since the neighbour/side/Voronoi columns Easymesh
+        also writes are topology pyramids derives and does not hold. Ids are emitted at the
+        connectivity's recorded base (``0`` for a standard Easymesh mesh).
+
+        Args:
+            dataset: The :class:`~pyramids.netcdf.ugrid.MeshDataset` to write.
+            path: The output ``.n`` or ``.e`` path; the sibling is written beside it.
+            **_options: Unused.
+
+        Raises:
+            FileFormatNotSupportedError: If ``path`` does not end in ``.n``/``.e``, or the
+                dataset carries no face connectivity.
+        """
+        lowered = path.lower()
+        if lowered.endswith(_NODE):
+            node_path, element_path = path, path[: -len(_NODE)] + _ELEMENT
+        elif lowered.endswith(_ELEMENT):
+            node_path, element_path = path[: -len(_ELEMENT)] + _NODE, path
+        else:
+            raise FileFormatNotSupportedError(
+                f"cannot write {path!r}: an Easymesh path must end in '.n' or '.e'"
+            )
+        mesh = dataset.mesh
+        connectivity = mesh.face_node_connectivity
+        if connectivity is None or connectivity.data is None:
+            raise FileFormatNotSupportedError(
+                f"cannot write {path!r}: the dataset has no face connectivity to write"
+            )
+        node_x = np.asarray(mesh.node_x, dtype=np.float64)
+        node_y = np.asarray(mesh.node_y, dtype=np.float64)
+        base = connectivity.original_start_index or 0
+        markers = None
+        if "node_marker" in dataset.variable_names:
+            markers = np.asarray(dataset.get("node_marker").data).astype(np.int64)
+        self._write_nodes(node_path, node_x, node_y, base, markers)
+        self._write_elements(element_path, np.asarray(connectivity.data), base)
+
+    @staticmethod
+    def _write_nodes(
+        node_path: str,
+        node_x: np.ndarray,
+        node_y: np.ndarray,
+        base: int,
+        markers: np.ndarray | None,
+    ) -> None:
+        """Write the ``.n`` node file: a count, then ``id:  x y [marker]`` per node."""
+        lines = [f"{len(node_x)}\n"]
+        for i in range(len(node_x)):
+            tail = "" if markers is None else f"  {int(markers[i])}"
+            # 17 significant digits (``.16e``) guarantees an exact float64 round-trip,
+            # keeping Easymesh's scientific-notation column style.
+            lines.append(f"   {i + base}:  {node_x[i]:.16e} {node_y[i]:.16e}{tail}\n")
+        lines.append("-----------------\n")
+        lines.append("   n:  x    y   mark\n")
+        with open(node_path, "w", encoding="ascii") as handle:
+            handle.writelines(lines)
+
+    @staticmethod
+    def _write_elements(element_path: str, faces: np.ndarray, base: int) -> None:
+        """Write the ``.e`` element file: a count, then ``id:  i j k`` per triangle."""
+        lines = [f"{len(faces)}\n"]
+        for i, row in enumerate(faces):
+            ids = [int(value) + base for value in row if int(value) != -1]
+            lines.append(f"   {i + base}:  " + " ".join(str(v) for v in ids) + "\n")
+        lines.append("----------------------------------------\n")
+        lines.append("   e:  i, j, k, ...\n")
+        with open(element_path, "w", encoding="ascii") as handle:
+            handle.writelines(lines)
+
+    def _read_nodes(
+        self, node_path: str
+    ) -> tuple[np.ndarray, np.ndarray, int, np.ndarray | None]:
+        """Parse the ``.n`` file into coordinates, the index base and node markers.
 
         Args:
             node_path: The ``.n`` file.
 
         Returns:
-            tuple: ``(node_x, node_y, base)`` -- the x and y coordinates and the node id
-                base (``0`` for a standard Easymesh file).
+            tuple: ``(node_x, node_y, base, markers)`` -- the x and y coordinates, the node
+                id base (``0`` for a standard Easymesh file), and the per-node integer
+                marker column as an ``int64`` array, or ``None`` when the nodes carry no
+                marker column (or it is not integer).
 
         Raises:
             FileFormatNotSupportedError: On a missing or non-integer count, fewer node
@@ -260,7 +351,30 @@ class EasymeshDriver(BaseDriver):
             raise FileFormatNotSupportedError(
                 f"{node_path!r} has a node line without two numeric coordinates: {error}"
             ) from error
-        return coordinates[:, 0], coordinates[:, 1], base
+        markers = self._read_markers(rows)
+        return coordinates[:, 0], coordinates[:, 1], base, markers
+
+    @staticmethod
+    def _read_markers(rows: list[tuple[str, list[str]]]) -> np.ndarray | None:
+        """Return the third ``.n`` column as an ``int64`` marker array, or ``None``.
+
+        Easymesh writes a per-node boundary marker as the field after ``x`` and ``y``.
+        It is returned only when **every** node row carries that column and all of them
+        parse as integers; a pair whose nodes stop at ``x y`` yields ``None`` (no marker
+        variable) rather than a partial or guessed one.
+
+        Args:
+            rows: The node records, each ``(id, [x, y, marker, ...])``.
+
+        Returns:
+            np.ndarray | None: The markers as ``int64``, shape ``(n_node,)``, or ``None``.
+        """
+        if any(len(fields) < 3 for _, fields in rows):
+            return None
+        try:
+            return np.array([int(fields[2]) for _, fields in rows], dtype=np.int64)
+        except ValueError:
+            return None
 
     def _read_elements(self, element_path: str) -> np.ndarray:
         """Parse the ``.e`` file into the triangular face-node connectivity.

@@ -210,3 +210,146 @@ def test_read_rejects_too_few_element_lines(tmp_path):
     )
     with pytest.raises(FileFormatNotSupportedError, match="declares 2 elements"):
         TriangleDriver().read(node)
+
+
+def _tri_pair(tmp_path, node_text):
+    """Write a .node with the given text plus a one-triangle .ele, return the .node path."""
+    (tmp_path / "t.node").write_text(node_text)
+    (tmp_path / "t.ele").write_text("1 3 0\n0 0 1 2\n")
+    return tmp_path / "t.node"
+
+
+def test_boundary_marker_is_read_as_an_integer_node_variable(tmp_path):
+    """The .node boundary-marker column (S3) becomes an int node_marker variable."""
+    node = "3 2 0 1\n0 0.0 0.0 1\n1 1.0 0.0 0\n2 0.0 1.0 1\n"
+    dataset = _read(_tri_pair(tmp_path, node))
+    marker = dataset.get("node_marker")
+    assert marker is not None
+    assert marker.location == "node"
+    assert marker.shape == (3,)
+    assert marker.data.tolist() == [1, 0, 1]
+
+
+def test_vertex_attributes_are_read_as_node_variables(tmp_path):
+    """The .node attribute columns (S3) become float node_attribute_N variables."""
+    node = "3 2 2 0\n0 0.0 0.0 10.5 1.0\n1 1.0 0.0 11.5 2.0\n2 0.0 1.0 12.5 3.0\n"
+    dataset = _read(_tri_pair(tmp_path, node))
+    first = dataset.get("node_attribute_1")
+    second = dataset.get("node_attribute_2")
+    assert first is not None
+    assert second is not None
+    assert first.location == "node"
+    assert first.shape == (3,)
+    assert first.data.tolist() == pytest.approx([10.5, 11.5, 12.5])
+    assert second.data.tolist() == pytest.approx([1.0, 2.0, 3.0])
+
+
+def test_committed_pair_surfaces_marker_and_attribute():
+    """The committed mesh.node (dim=3, 1 attr, 1 marker) surfaces both (S3)."""
+    dataset = _read(_NODE)
+    assert dataset.get("node_marker") is not None
+    assert dataset.get("node_marker").shape == (89,)
+    assert dataset.get("node_attribute_1") is not None
+    assert dataset.get("node_attribute_1").shape == (89,)
+
+
+def test_plain_node_file_has_no_marker_or_attribute_variables(tmp_path):
+    """A plain 'id x y' .node (0 attrs, 0 markers) is unaffected (S3)."""
+    node = "3 2 0 0\n0 0.0 0.0\n1 1.0 0.0\n2 0.0 1.0\n"
+    dataset = _read(_tri_pair(tmp_path, node))
+    assert "node_marker" not in dataset.variable_names
+    assert not any(n.startswith("node_attribute_") for n in dataset.variable_names)
+
+
+def test_header_declaring_more_columns_than_rows_hold_is_declined(tmp_path):
+    """A .node header declaring an attribute the rows lack is declined (S3 branch)."""
+    node = "3 2 1 0\n0 0.0 0.0\n1 1.0 0.0\n2 0.0 1.0\n"
+    path = _tri_pair(tmp_path, node)
+    with pytest.raises(FileFormatNotSupportedError, match="too few columns"):
+        _read(path)
+
+
+def test_non_numeric_attribute_value_is_declined(tmp_path):
+    """A non-numeric attribute column is declined, not silently read (S3 branch)."""
+    node = "3 2 1 0\n0 0.0 0.0 x\n1 1.0 0.0 y\n2 0.0 1.0 z\n"
+    path = _tri_pair(tmp_path, node)
+    with pytest.raises(FileFormatNotSupportedError, match="non-numeric"):
+        _read(path)
+
+
+def test_zero_vertex_count_is_declined_not_indexerror(tmp_path):
+    """A .node declaring 0 vertices is declined cleanly, not a raw IndexError (S1/#115)."""
+    (tmp_path / "t.node").write_text("0 2 0 0\n")
+    (tmp_path / "t.ele").write_text("1 3 0\n0 0 1 2\n")
+    with pytest.raises(FileFormatNotSupportedError, match="non-positive"):
+        _read(tmp_path / "t.node")
+
+
+def test_negative_vertex_count_is_declined(tmp_path):
+    """A .node declaring a negative vertex count is declined (S1/#115)."""
+    (tmp_path / "t.node").write_text("-3 2 0 0\n0 0.0 0.0\n")
+    (tmp_path / "t.ele").write_text("1 3 0\n0 0 1 2\n")
+    with pytest.raises(FileFormatNotSupportedError, match="non-positive"):
+        _read(tmp_path / "t.node")
+
+
+def test_zero_element_count_is_declined(tmp_path):
+    """An .ele declaring 0 elements is declined cleanly (S1/#115)."""
+    (tmp_path / "t.node").write_text("3 2 0 0\n0 0.0 0.0\n1 1.0 0.0\n2 0.0 1.0\n")
+    (tmp_path / "t.ele").write_text("0 3 0\n")
+    with pytest.raises(FileFormatNotSupportedError, match="non-positive"):
+        _read(tmp_path / "t.node")
+
+
+def test_write_round_trips_nodes_faces_attr_and_marker(tmp_path):
+    """read -> write -> read reproduces the committed TetGen pair incl. z/attr/marker (S6)."""
+    original = _read(_NODE)
+    out = tmp_path / "rt.node"
+    TriangleDriver().write(original, str(out))
+    assert out.exists()
+    assert (tmp_path / "rt.ele").exists()
+    back = _read(str(out))
+    assert back.mesh.n_node == original.mesh.n_node
+    assert back.mesh.n_face == original.mesh.n_face
+    assert (
+        back.mesh.face_node_connectivity.data.tolist()
+        == original.mesh.face_node_connectivity.data.tolist()
+    )
+    np.testing.assert_allclose(back.get("node_z").data, original.get("node_z").data)
+    np.testing.assert_allclose(
+        back.get("node_attribute_1").data, original.get("node_attribute_1").data
+    )
+    assert (
+        back.get("node_marker").data.tolist()
+        == original.get("node_marker").data.tolist()
+    )
+
+
+def test_write_rejects_a_non_pair_path(tmp_path):
+    """Writing to a path that is not .node/.ele is declined (S6)."""
+    dataset = _read(_NODE)
+    with pytest.raises(FileFormatNotSupportedError, match="must end in"):
+        TriangleDriver().write(dataset, str(tmp_path / "mesh.txt"))
+
+
+def test_write_round_trips_a_plain_2d_triangle_mesh(tmp_path):
+    """read -> write -> read reproduces a plain 2-D Triangle mesh (no z/attr/marker) (S6)."""
+    (tmp_path / "in.node").write_text(
+        "4 2 0 0\n0 0.0 0.0\n1 1.0 0.0\n2 1.0 1.0\n3 0.0 1.0\n"
+    )
+    (tmp_path / "in.ele").write_text("2 3 0\n0 0 1 2\n1 0 2 3\n")
+    original = _read(tmp_path / "in.node")
+    out = tmp_path / "out.node"
+    TriangleDriver().write(original, str(out))
+    back = _read(str(out))
+    assert back.mesh.n_node == 4
+    assert back.mesh.n_face == 2
+    assert (
+        back.mesh.face_node_connectivity.data.tolist()
+        == original.mesh.face_node_connectivity.data.tolist()
+    )
+    np.testing.assert_allclose(back.mesh.node_x.data, original.mesh.node_x.data)
+    np.testing.assert_allclose(back.mesh.node_y.data, original.mesh.node_y.data)
+    assert "node_z" not in back.variable_names
+    assert "node_marker" not in back.variable_names
+    assert not any(n.startswith("node_attribute_") for n in back.variable_names)

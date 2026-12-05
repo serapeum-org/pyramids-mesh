@@ -8,9 +8,14 @@ standard library and numpy (no declared dependency).
 |---|---|
 | Driver name | `triangle` |
 | Suffixes | `.node`, `.ele` |
-| Capabilities | `read_mesh` |
+| Capabilities | `read_mesh`, `write_mesh` |
 | Extra required | none |
 | Returns | `MeshDataset` |
+
+`write` emits the `.node`/`.ele` pair beside the path given (either half): the `.node` header
+`<#verts> <dim> <#attrs> <#bndmarkers>` (dim 3 when a `node_z` is present, else 2) then
+`id x y [z] [attrs...] [marker]`, round-tripping the `node_attribute_<n>` and `node_marker` variables; the
+`.ele` header `<#elts> <nodes-per-elt> 0` then `id n1 n2 n3[ n4]`.
 
 `.node` and `.ele` are a pair sharing a stem. Point `read_file` at either file; the sibling
 is read from beside it:
@@ -41,9 +46,12 @@ The formats:
 - **TetGen tetrahedra are read as 4-node faces.** The element node list is taken verbatim
   as the face connectivity; no 3-D cell topology is derived here. Faces are normalised to
   counter-clockwise winding on the `xy` projection.
-- **Per-vertex attributes and boundary markers are ignored**, and no CRS is declared — the
-  format carries none, so `crs` is `None` rather than guessed. For a 3-D mesh the third
-  coordinate becomes a `node_z` variable.
+- **Per-vertex attributes and the boundary marker are read** when the header declares them:
+  each of the `<#attrs>` columns becomes a float `node_attribute_<n>` (1-based) and the
+  `<#bndmarkers>` column becomes an integer `node_marker`. A plain `id x y` file (no
+  attribute or marker columns) gains no such variables. No CRS is declared — the format
+  carries none, so `crs` is `None` rather than guessed. For a 3-D mesh the third coordinate
+  becomes a `node_z` variable.
 
 ## API
 
