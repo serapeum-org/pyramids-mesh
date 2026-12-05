@@ -1,0 +1,12 @@
+Committed DHI MIKE DFSU samples used by tests/drivers/coastal_ocean/test_dfsu.py.
+
+OdenseHD2D.dfsu
+  A 2-D horizontal flexible-mesh hydrodynamic result for the Odense estuary, Denmark
+  (UTM-33). 535 nodes, 724 mixed triangle/quad elements, 3 items over 13 timesteps.
+
+basin_3d.dfsu
+  A uniform-sigma layered 3-D flexible-mesh result (10 sigma layers, no z-layers): 174
+  surface elements x 10 = 1740 3-D elements, 122 surface nodes, projection UTM-32, items
+  U/V/W velocity over 3 timesteps. Exercises the layered-3D read path.
+  Source: DHI `mikeio` test data (github.com/DHI/mikeio, tests/testdata/basin_3d.dfsu),
+  MIT-licensed. Redistributed here under that licence as a read-only test fixture.
