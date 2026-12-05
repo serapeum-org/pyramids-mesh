@@ -462,6 +462,16 @@ class _FeflowReader:
         slices = layers + 1
         nodes_per_slice = n_nodes // slices
         n_columns = n_elements // layers
+        # The connectivity must carry exactly the declared element rows, or the layer-major
+        # footprint slice below reads past the end; raise the documented error (as the flat
+        # _parse_nodes path does) rather than a bare IndexError on a truncated deck.
+        row_count = len(sections.get(_NODE, [])) if elements is None else len(elements)
+        if row_count != n_elements:
+            source = "NODE" if elements is None else "VARNODE"
+            raise FileFormatNotSupportedError(
+                f"{self.path!r} declares {n_elements} elements but its {source} section "
+                f"carries {row_count} element rows"
+            )
         node_x, node_y, _ = self._parse_coor(
             sections.get(_COOR, []), nodes_per_slice, scale
         )

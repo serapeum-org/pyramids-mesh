@@ -12,6 +12,8 @@ import pyramids  # noqa: F401  # isort:skip
 import warnings
 
 import numpy as np
+import pytest
+from pyramids.base._errors import FileFormatNotSupportedError
 from pyramids.netcdf.ugrid import MeshDataset
 
 from pyramids_mesh.drivers.subsurface.feflow import _FeflowReader
@@ -78,6 +80,56 @@ def test_layered_deck_reads_through_the_driver_as_a_volume_mesh(tmp_path):
     assert dataset.n_volume == 4
     assert dataset.mesh.n_node == 3
     assert dataset.mesh.n_face == 1
+
+
+def test_short_node_section_in_a_layered_deck_is_declined(tmp_path):
+    """A layered deck whose NODE rows disagree with DIMENS raises the documented error.
+
+    Regression for the layered path raising a bare ``IndexError`` instead of
+    ``FileFormatNotSupportedError`` on a truncated deck.
+    """
+    short = (
+        "PROBLEM:\nCLASS (v.7.0)\n   2 1 0 3 2 0 8 8 0 0\n"
+        "DIMENS\n  9   4   6\nSCALE\n 1,0,1,0,1,0\n"
+        "NODE\n 1 2 3 4 5 6\n"  # declares 4 elements, carries 1 row
+        "COOR\n 0.0, 1.0, 0.0, 0.0, 0.0, 1.0\n"
+        "ELEV_I\n 0.0\t 1-3\n -5.0\t 4-6\n -10.0\t 7-9\nEND\n"
+    )
+    path = tmp_path / "short.fem"
+    path.write_text(short)
+    with pytest.raises(FileFormatNotSupportedError, match="declares 4 elements"):
+        _FeflowReader(str(path)).build()
+
+
+def test_layered_varnode_count_mismatch_is_declined(tmp_path):
+    """A layered VARNODE deck whose element count disagrees with DIMENS is declined."""
+    bad = (
+        "PROBLEM:\nCLASS (v.7.0)\n   2 1 0 3 2 0 8 8 0 0\n"
+        "DIMENS\n  9   4   0\nSCALE\n 1,0,1,0,1,0\n"
+        "VARNODE\n 1 6 6\n 7 1 2 3 4 5 6\n"  # declares 1 element, DIMENS says 4
+        "COOR\n 0.0, 1.0, 0.0, 0.0, 0.0, 1.0\n"
+        "ELEV_I\n 0.0\t 1-3\n -5.0\t 4-6\n -10.0\t 7-9\nEND\n"
+    )
+    path = tmp_path / "bad.fem"
+    path.write_text(bad)
+    with pytest.raises(FileFormatNotSupportedError, match="VARNODE section carries 1"):
+        _FeflowReader(str(path)).build()
+
+
+def test_layer_counts_that_do_not_divide_fall_back_to_the_flat_path(tmp_path):
+    """CLASS layers + ELEV_I but counts that do not divide the slices → flat 2-D, no volume."""
+    nondividing = (
+        "PROBLEM:\nCLASS (v.7.0)\n   2 1 0 3 2 0 8 8 0 0\n"  # layers=2 → slices=3
+        "DIMENS\n  4   1   3\nSCALE\n 1,0,1,0,1,0\n"  # 4 nodes, 4 % 3 != 0
+        "NODE\n 1 2 3\n"
+        "COOR\n 0.0, 1.0, 0.0, 0.5,  0.0, 0.0, 1.0, 0.5\n"
+        "ELEV_I\n 0.0\t 1-4\nEND\n"
+    )
+    path = tmp_path / "nd.fem"
+    path.write_text(nondividing)
+    parsed = _FeflowReader(str(path)).build()
+    assert parsed.volume is None
+    assert parsed.faces.shape == (1, 3)
 
 
 def test_a_flat_2d_deck_is_not_treated_as_layered(tmp_path):
