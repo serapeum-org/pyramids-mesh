@@ -49,7 +49,7 @@ def test_builtin_reader_reads_fm_restart_single_timestep():
     assert isinstance(ds.mesh, Mesh2d)
     assert ds.n_face == 4
     assert ds.epsg == 28992
-    assert "mesh2d_s1" in ds.variable_names
+    assert set(ds.variable_names) == {"mesh2d_s1"}
     s1 = ds["mesh2d_s1"]
     assert s1.has_time is True
     assert np.asarray(s1.data).shape == (1, 4)  # (time=1, face)

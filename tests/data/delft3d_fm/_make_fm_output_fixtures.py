@@ -1,9 +1,12 @@
 """Generate tiny synthetic D-Flow FM ``*_fou.nc`` (Fourier) and ``*_rst.nc`` (restart) fixtures.
 
-These mirror ``fm2d_small_map.nc`` exactly -- the same 9-node / 4-quad Mesh2d, the ``Mesh2d``
+These mirror the mesh of ``fm2d_small_map.nc`` -- the same 9-node / 4-quad Mesh2d, the ``Mesh2d``
 mesh-topology variable, 1-based ``Mesh2d_face_nodes`` and the ``projected_coordinate_system``
-(EPSG:28992) -- and differ only in the result variables, so they exercise the two shapes a plain
-map file does not:
+(EPSG:28992) -- and carry different result variables, so they exercise the two shapes a plain map
+file does not (below). They deliberately omit the map fixture's cosmetic extras: the
+``institution`` global attribute, and the result variable's ``coordinates`` attribute (which in
+the map fixture dangles at non-existent ``Mesh2d_face_x``/``_y``); ``fou`` also has no ``time``
+dimension.
 
 - ``fm2d_small_fou.nc``: a Fourier-analysis output carries **static** (no time dimension)
   amplitude/phase fields on the faces (``mesh2d_fourier001_amp`` / ``_phs``).
