@@ -712,3 +712,28 @@ def test_write_round_trips_node_bc_columns(tmp_path):
             original.get(name).data,
             err_msg=f"{name} did not round-trip",
         )
+
+
+def test_reads_short_four_field_node_lines(tmp_path):
+    """Node lines carrying only ``IN X Y ZB`` read with the BC columns defaulted.
+
+    Test scenario:
+        A 4-field node line is valid input -- the INITWSE/MINERODELEV/BCTYPE columns are
+        optional. The optional reads fall back to their sentinels, so no node BC variable is
+        surfaced and the file reads as a plain 3-node, 1-triangle surface. Covers the
+        short-line default branches of ``_nodes``.
+    """
+    text = (
+        "1 3 5 5\n"
+        "1 0.0 0.0 1.0\n"
+        "2 1.0 0.0 1.0\n"
+        "3 0.0 1.0 1.0\n"
+        "1 1 2 3 0.03 1.0 0.0 -9999.0 0.0\n"
+    )
+    ds = RiverFlow2dDriver().read(_write(tmp_path, text))
+    assert ds.mesh.n_node == 3
+    assert ds.mesh.n_face == 1
+    names = ds.variable_names
+    assert "node_init_wse" not in names
+    assert "node_min_erode_elev" not in names
+    assert "bc_type" not in names
