@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 from pyramids.base._errors import FileFormatNotSupportedError
-from pyramids.netcdf.ugrid import MeshDataset
+from pyramids.netcdf.ugrid import Mesh1d, MeshDataset
 
 from pyramids_mesh.drivers.finite_element.kratos import KratosDriver
 
@@ -28,6 +28,7 @@ _CONDITIONS_ONLY = _DATA / "conditions_only_no_elements.mdpa"
 _NO_MESH = _DATA / "model_part_data_only_no_mesh.mdpa"
 _HEX = _DATA / "hexahedra_3d8n.mdpa"
 _MIXED = _DATA / "mixed_width_blocks_gapped_ids.mdpa"
+_TRUSS = _DATA / "truss_3d2n.mdpa"
 
 
 def _read(path):
@@ -99,9 +100,9 @@ def test_read_dispatches_to_a_ugrid_dataset():
     assert isinstance(_read(_CUBE), MeshDataset)
 
 
-def test_declares_read_mesh_only():
-    """The driver advertises read_mesh and nothing else."""
-    assert set(KratosDriver.capabilities) == {"read_mesh"}
+def test_declares_read_mesh_read_data_and_write_mesh():
+    """The driver advertises read_mesh, read_data (NodalData) and write_mesh."""
+    assert set(KratosDriver.capabilities) == {"read_mesh", "read_data", "write_mesh"}
     assert KratosDriver.name == "kratos"
     assert KratosDriver.suffixes == (".mdpa",)
 
@@ -413,3 +414,208 @@ def test_model_part_data_only_file_is_refused():
     """A ModelPartData-only stub with no Begin Nodes is not a readable mesh."""
     with pytest.raises(FileFormatNotSupportedError, match="declares no Nodes"):
         KratosDriver().read(str(_NO_MESH))
+
+
+@pytest.mark.parametrize("fixture", [_CUBE, _HEX, _MIXED])
+def test_write_round_trips_nodes_and_faces(tmp_path, fixture):
+    """Read -> write -> read preserves the node count, face count and connectivity."""
+    original = _read(fixture)
+    out = str(tmp_path / "roundtrip.mdpa")
+    KratosDriver().write(original, out)
+    reread = _read(out)
+
+    assert reread.mesh.n_node == original.mesh.n_node
+    assert reread.mesh.n_face == original.mesh.n_face
+
+    def face_sets(ds):
+        return sorted(
+            tuple(sorted(int(v) for v in row if int(v) != -1))
+            for row in ds.mesh.face_node_connectivity.data
+        )
+
+    assert face_sets(reread) == face_sets(original)
+
+    # Elevation must survive the write (a 3D fixture must not come back flattened).
+    had_z = "node_z" in original.variable_names
+    assert ("node_z" in reread.variable_names) == had_z
+    if had_z:
+        before = [float(v) for v in original.get("node_z").data]
+        after = [float(v) for v in reread.get("node_z").data]
+        assert after == before
+
+
+def test_written_mdpa_is_one_based_and_declares_its_element_type(tmp_path):
+    """The writer emits 1-based ids and keeps a single file's element-type name."""
+    out = str(tmp_path / "cube_out.mdpa")
+    KratosDriver().write(_read(_CUBE), out)
+    text = Path(out).read_text(encoding="utf-8")
+
+    assert "Begin Elements Element3D4N" in text  # round-tripped type name
+    assert "\n1 " in f"\n{text}"  # a node/element id of 1 (1-based) is present
+    assert "\n0 " not in f"\n{text}"  # nothing is 0-based
+
+
+def test_write_synthesises_element_type_names_for_a_multi_type_mesh(tmp_path):
+    """With several element types the writer synthesises Element{dim}D{n}N per width."""
+    text = (
+        "Begin Nodes\n"
+        "1 0 0 0\n2 1 0 0\n3 0 1 0\n4 0 0 1\n5 1 1 0\n6 1 0 1\n7 1 1 1\n8 0 1 1\n"
+        "End Nodes\n"
+        "Begin Elements Element3D4N\n1 1 1 2 3 4\nEnd Elements\n"
+        "Begin Elements Element3D8N\n2 1 1 2 5 3 4 6 7 8\nEnd Elements\n"
+    )
+    original = _read(_write(tmp_path, "multi.mdpa", text))
+    out = str(tmp_path / "multi_out.mdpa")
+    KratosDriver().write(original, out)
+    written = Path(out).read_text(encoding="utf-8")
+
+    # Two types -> no single element_types entry -> names synthesised from width and 3D.
+    assert "Begin Elements Element3D4N" in written
+    assert "Begin Elements Element3D8N" in written
+    reread = _read(out)
+    assert reread.mesh.n_face == original.mesh.n_face == 2
+    assert "node_z" in reread.variable_names  # elevation survived the synthesised path
+
+
+def test_write_round_trips_the_property_id(tmp_path):
+    """The per-element property id is written to the rows and re-read in face order."""
+    text = (
+        "Begin Nodes\n1 0 0 0\n2 1 0 0\n3 0 1 0\n4 1 1 0\nEnd Nodes\n"
+        "Begin Elements Element2D3N\n1 7 1 2 3\n2 9 1 3 4\nEnd Elements\n"
+    )
+    original = _read(_write(tmp_path, "pid.mdpa", text))
+    out = str(tmp_path / "pid_out.mdpa")
+    KratosDriver().write(original, out)
+
+    assert [int(v) for v in _read(out).get("property_id").data] == [7, 9]
+
+
+def test_write_precision_option_rounds_coordinates(tmp_path):
+    """A `precision` option rounds coordinates; the default keeps the exact value."""
+    text = (
+        "Begin Nodes\n1 0.123456789 0 0\n2 1 0 0\n3 0 1 0\n"
+        "End Nodes\nBegin Elements Element2D3N\n1 1 1 2 3\nEnd Elements\n"
+    )
+    ds = _read(_write(tmp_path, "pin.mdpa", text))
+    out = str(tmp_path / "p3.mdpa")
+    KratosDriver().write(ds, out, precision=3)
+    written = Path(out).read_text(encoding="utf-8")
+
+    assert "0.123456789" not in written  # rounded to 3 significant digits
+    assert "0.123" in written
+
+
+def test_elemental_data_unlisted_element_stays_nan(tmp_path):
+    """An ElementalData block listing only some elements leaves the rest NaN."""
+    import math
+
+    text = (
+        "Begin Nodes\n1 0 0 0\n2 1 0 0\n3 0 1 0\n4 1 1 0\nEnd Nodes\n"
+        "Begin Elements Element2D3N\n1 1 1 2 3\n2 1 1 3 4\nEnd Elements\n"
+        "Begin ElementalData DENSITY\n1 2.5\nEnd ElementalData\n"
+    )
+    data = _read(_write(tmp_path, "sparse_ed.mdpa", text)).get("DENSITY").data
+
+    assert data[0] == 2.5
+    assert math.isnan(data[1])  # element 2 carried no value
+
+
+def test_nodal_data_is_read_as_a_sparse_node_variable(tmp_path):
+    """`Begin NodalData <VAR>` becomes a node variable; unlisted nodes get the fill value."""
+    import math
+
+    text = (
+        "Begin Nodes\n1 0 0 0\n2 1 0 0\n3 0 1 0\nEnd Nodes\n"
+        "Begin Elements Element2D3N\n1 1 1 2 3\nEnd Elements\n"
+        "Begin NodalData TEMPERATURE\n1 0 20.0\n3 1 5.0\nEnd NodalData\n"
+    )
+    ds = _read(_write(tmp_path, "nd.mdpa", text))
+
+    var = ds.get("TEMPERATURE")
+    assert var.location == "node"
+    assert var.data.shape == (3,)
+    assert var.data[0] == 20.0
+    assert var.data[2] == 5.0
+    assert math.isnan(var.data[1])  # node 2 carried no value
+
+
+def test_nodal_data_vector_is_split_into_components(tmp_path):
+    """A multi-column NodalData block splits into per-component scalar node variables."""
+    text = (
+        "Begin Nodes\n1 0 0 0\n2 1 0 0\n3 0 1 0\nEnd Nodes\n"
+        "Begin Elements Element2D3N\n1 1 1 2 3\nEnd Elements\n"
+        "Begin NodalData VELOCITY\n1 0 1.0 2.0 3.0\nEnd NodalData\n"
+    )
+    ds = _read(_write(tmp_path, "nv.mdpa", text))
+
+    vx, vy, vz = ds.get("VELOCITY_X"), ds.get("VELOCITY_Y"), ds.get("VELOCITY_Z")
+    assert vx.location == "node"
+    assert vx.data.shape == (3,)
+    assert (vx.data[0], vy.data[0], vz.data[0]) == (1.0, 2.0, 3.0)
+
+
+def test_elemental_data_is_read_as_a_face_variable(tmp_path):
+    """`Begin ElementalData <VAR>` becomes a face variable keyed by element id."""
+    text = (
+        "Begin Nodes\n1 0 0 0\n2 1 0 0\n3 0 1 0\n4 1 1 0\nEnd Nodes\n"
+        "Begin Elements Element2D3N\n1 1 1 2 3\n2 1 1 3 4\nEnd Elements\n"
+        "Begin ElementalData DENSITY\n1 2.5\n2 3.5\nEnd ElementalData\n"
+    )
+    ds = _read(_write(tmp_path, "ed.mdpa", text))
+
+    var = ds.get("DENSITY")
+    assert var.location == "face"
+    assert [float(v) for v in var.data] == [2.5, 3.5]
+
+
+def test_two_node_elements_build_a_one_dimensional_mesh():
+    """A pure 2-node (truss/beam/line) .mdpa reads as a Mesh1d, not a rejected face mesh."""
+    result = _read(_TRUSS)
+
+    assert isinstance(result, Mesh1d)
+    assert result.n_node == 3
+    assert result.n_edge == 2
+
+
+def test_property_id_is_kept_as_a_face_variable(tmp_path):
+    """The per-element property/material id survives as a face-located variable."""
+    text = (
+        "Begin Nodes\n1 0 0 0\n2 1 0 0\n3 0 1 0\n4 1 1 0\nEnd Nodes\n"
+        "Begin Elements Element2D3N\n1 7 1 2 3\n2 9 1 3 4\nEnd Elements\n"
+    )
+    ds = _read(_write(tmp_path, "props.mdpa", text))
+
+    var = ds.get("property_id")
+    assert var.location == "face"
+    assert [int(v) for v in var.data] == [7, 9]
+
+
+def test_one_dimensional_read_is_clean_of_data_drop_warnings():
+    """A 1D read attaches no data/metadata, so pyramids-core emits no drop warning.
+
+    ``Mesh1d`` carries topology and a CRS only; attaching ``property_id`` or global
+    attributes to it would be dropped upstream with a ``UserWarning`` on every read.
+    """
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result = KratosDriver().read(str(_TRUSS))
+
+    assert isinstance(result, Mesh1d)
+    dropped = [
+        str(w.message) for w in caught if "could not be attached" in str(w.message)
+    ]
+    assert dropped == [], dropped
+
+
+def test_two_node_element_edges_resolve_through_the_id_map(tmp_path):
+    """The 1D edges carry the file's node ids resolved by position, 0-based."""
+    text = (
+        "Begin Nodes\n7 0 0 0\n3 1 0 0\n5 2 0 0\nEnd Nodes\n"
+        "Begin Elements TrussElement3D2N\n1 1 7 3\n2 1 3 5\nEnd Elements\n"
+    )
+    result = _read(_write(tmp_path, "edges.mdpa", text))
+
+    assert isinstance(result, Mesh1d)
+    edges = result.edge_node_connectivity.data
+    # ids 7,3,5 -> positions 0,1,2; edges (7,3) and (3,5) -> (0,1) and (1,2).
+    assert sorted(map(sorted, edges.tolist())) == [[0, 1], [1, 2]]

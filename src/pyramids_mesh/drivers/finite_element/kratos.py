@@ -1,4 +1,4 @@
-"""Kratos Multiphysics ``.mdpa`` reader.
+"""Kratos Multiphysics ``.mdpa`` reader and writer.
 
 An ``.mdpa`` is Kratos' flat, block-keyed ASCII model part: ``//`` comments (whole-line
 or inline -- GiD glues an inline ``// GUI group ...`` onto the element-type token) and
@@ -9,17 +9,26 @@ paired ``Begin <Block> ... End <Block>`` sections. ``Begin Nodes`` holds
 when it does not (``VMS3D``, ``MonolithicPFEM22D``) the count is taken from the width of
 the first row. ``Begin Conditions`` is read only when the file has no ``Begin Elements``
 with connectivity -- a condition-only mesh (IGA, some shape-optimisation cases) builds
-from its conditions; ``Begin Properties`` and ``Begin SubModelPart`` are always read past.
+from its conditions. ``Begin NodalData`` and ``Begin ElementalData`` become node- and
+face-located data variables, and the per-element property id is kept as a ``property_id``
+variable; ``Begin Properties`` and ``Begin SubModelPart`` are read past.
 
-Each element (or, in the fallback, each condition) is mapped straight to a fill-padded
-face row -- following the Exodus precedent (``exodus.py``) -- rather than expanded into
-bounding polygons: boundary extraction is pyramids' job, not a driver's (ADR-0005). When
-the file carries 2D surface elements (``Element2D3N``/``Element2D4N``) those become the
-faces; otherwise the 3D volume elements are mapped verbatim, a tetrahedron's four node ids
-read as a four-node face. Point elements (one node per row -- DEM particles) are refused:
-a point cloud is not a mesh. Node ids are 1-based and resolved through
-:func:`~pyramids_mesh._text.native_id_map`. The coordinates carry no datum, so ``crs`` is
+Connectivity drives the topology. A file of three-or-more-node elements becomes a 2D face
+mesh -- each element a fill-padded face row, the Exodus precedent (``exodus.py``), not
+expanded into bounding polygons, because boundary extraction is pyramids' job, not a
+driver's (ADR-0005); when it carries 2D surface elements (``Element2D3N``/``Element2D4N``)
+those become the faces, else the 3D volume elements are mapped verbatim (a tetrahedron's
+four node ids a four-node face). A file of only two-node elements (truss/beam/line) becomes
+a 1D ``Mesh1d``, which carries topology and a CRS only -- node elevation, metadata and data
+variables are not attached to a 1D mesh. One-node point elements (DEM particles) are
+refused -- a point cloud is not a mesh. Node ids are 1-based and resolved through
+:func:`~pyramids_mesh._text.native_id_map`; the coordinates carry no datum, so ``crs`` is
 ``None``.
+
+Writing (:meth:`KratosDriver.write`) emits a geometry model part -- nodes and one
+``Begin Elements`` block per face width -- round-tripping a mesh this driver read. Named
+``SubModelPart`` groups need the upstream pyramids-core named-set primitive and are not
+yet carried.
 """
 
 from __future__ import annotations
@@ -27,12 +36,13 @@ from __future__ import annotations
 import pyramids  # noqa: F401  # isort:skip
 
 import re
+from collections.abc import Callable
 
 import numpy as np
 from pyramids.base._errors import FileFormatNotSupportedError
-from pyramids.netcdf.ugrid import MESH_DRIVER_API_VERSION
+from pyramids.netcdf.ugrid import MESH_DRIVER_API_VERSION, MeshDataset
 
-from pyramids_mesh._base import BaseDriver, ParsedMesh
+from pyramids_mesh._base import BaseDriver, ParsedMesh, ParsedVariable
 from pyramids_mesh._text import iter_records, native_id_map
 
 # Kratos comments open with `//`, C++-style, not `#`.
@@ -43,6 +53,8 @@ _END = "END"
 _NODES = "NODES"
 _ELEMENTS = "ELEMENTS"
 _CONDITIONS = "CONDITIONS"
+_NODAL_DATA = "NODALDATA"
+_ELEMENTAL_DATA = "ELEMENTALDATA"
 
 # An element type name usually ends in the node count followed by `N`: Element3D4N is
 # four nodes, Element2D3N three. Names that do not (VMS3D, MonolithicPFEM22D) take the
@@ -52,22 +64,28 @@ _NODE_COUNT_RE = re.compile(r"(\d+)N$")
 _TWO_DIMENSIONAL = "2D"
 # A mesh element needs at least an edge; one node per row is a point cloud, not a mesh.
 _MIN_NODES_PER_ELEMENT = 2
+# A face needs at least three nodes; a two-node element is a 1D edge (truss/beam/line),
+# built as a Mesh1d rather than a degenerate face.
+_MIN_FACE_NODES = 3
 
 
 class KratosDriver(BaseDriver):
-    """Reader for the Kratos Multiphysics model part (``.mdpa``).
+    """Reader and writer for the Kratos Multiphysics model part (``.mdpa``).
 
     ``Begin Nodes`` rows become ``node_x``/``node_y`` and, when any is non-zero,
-    ``node_z``; the elements become the fill-padded ``face_node_connectivity``, one face
-    row per element with its leading element and property ids dropped. A file mixing
-    element widths pads the short rows to the widest with ``-1``.
+    ``node_z``; three-or-more-node elements become the fill-padded
+    ``face_node_connectivity`` (one face row per element, the leading element id dropped),
+    while a file of only two-node elements becomes a 1D ``Mesh1d``. A file mixing face
+    widths pads the short rows to the widest with ``-1``. The per-element property id and
+    any ``NodalData``/``ElementalData`` ride along as data variables.
 
-    Documented limitations:
-        - **2D surface elements are preferred, else 3D volume elements become faces.**
-          When the file declares any ``Element2D*`` type those build the mesh; otherwise
-          the 3D elements are mapped verbatim -- a ``Element3D4N`` tetrahedron's four node
-          ids read as a four-node face (the Exodus precedent), not expanded into its
-          bounding triangles. Winding is judged in the ``xy`` plane like any other face.
+    Documented behaviour:
+        - **Faces beat edges; 2D surface faces beat 3D volumes.** Any element with three or
+          more nodes builds a 2D mesh and wins over two-node line elements (which, alone,
+          build a 1D ``Mesh1d``). Among faces, an ``Element2D*`` surface is preferred to a
+          3D volume, which is otherwise mapped verbatim -- a ``Element3D4N`` tetrahedron's
+          four node ids a four-node face (the Exodus precedent), not expanded into bounding
+          triangles. Winding is judged in the ``xy`` plane.
         - **The element type usually names the node count, else the row width gives it.**
           ``Element2D3N`` is three nodes; a name without a trailing ``<count>N``
           (``VMS3D``, ``MonolithicPFEM22D``) takes its node count from the first row. One
@@ -75,11 +93,19 @@ class KratosDriver(BaseDriver):
           is refused.
         - **Node ids are resolved through an id map.** Kratos numbers from 1 and may gap
           or reorder ids, so connectivity is resolved by position; the ``1`` base is
-          recorded for a writer.
+          recorded for the writer.
         - **Elements build the mesh; Conditions are a fallback.** A file with no
           ``Begin Elements`` connectivity builds from its ``Begin Conditions`` instead
-          (IGA / shape-optimisation surface meshes). ``Properties``, ``ModelPartData``
-          and ``SubModelPart`` blocks are read past.
+          (IGA / shape-optimisation surface meshes). ``Properties`` and ``SubModelPart``
+          are read past.
+        - **Data rides along as variables (2D only).** The property id is a ``property_id``
+          variable; ``NodalData``/``ElementalData`` become node/face variables (a vector
+          block split into per-component scalars). The ``NodalData`` fixity flag is dropped.
+          A 1D ``Mesh1d`` carries topology and a CRS only, so none of this is attached to a
+          network.
+        - **Writing emits a geometry model part.** :meth:`write` round-trips nodes and
+          elements; ``SubModelPart`` groups (need upstream pyramids-core#1740) are not yet
+          written.
         - The format carries no datum, so ``crs`` is ``None``.
 
     Example:
@@ -96,7 +122,7 @@ class KratosDriver(BaseDriver):
     long_name = "Kratos Multiphysics model part"
     suffixes = (".mdpa",)
     api_version = MESH_DRIVER_API_VERSION
-    capabilities = frozenset({"read_mesh"})
+    capabilities = frozenset({"read_mesh", "read_data", "write_mesh"})
 
     def _sniff(self, path: str) -> bool:
         """Report whether the file carries ``Begin Nodes`` and Elements or Conditions.
@@ -140,9 +166,11 @@ class KratosDriver(BaseDriver):
             lazy: Ignored -- an ``.mdpa`` is plain text and read eagerly.
 
         Returns:
-            ParsedMesh: Nodes, the fill-padded face connectivity built from the preferred
-                element set (or the conditions, when no elements carry connectivity), and
-                the element type recorded as metadata.
+            ParsedMesh: Nodes, plus either the fill-padded face connectivity (a 2D mesh) or
+                the edge connectivity (a 1D ``Mesh1d``), built from the preferred element
+                set -- or the conditions, when no elements carry connectivity. Element
+                types ride as metadata; the property id and any ``NodalData``/
+                ``ElementalData`` ride as data variables.
 
         Raises:
             FileFormatNotSupportedError: If the file declares no nodes, or no elements or
@@ -153,6 +181,103 @@ class KratosDriver(BaseDriver):
         scan = _Scan(path)
         scan.run()
         return scan.build()
+
+    def write(self, dataset: MeshDataset, path: str, **options: object) -> None:
+        """Write a 2D mesh back to a Kratos ``.mdpa`` model part.
+
+        Emits a ``ModelPartData``/``Properties`` preamble, one ``Begin Nodes`` row per node
+        (``id x y z``, 1-based) and one ``Begin Elements <type>`` block per distinct face
+        width. The element-type name is round-tripped from the single ``element_types``
+        metadata entry when the mesh has exactly one, else synthesised as
+        ``Element{dim}D{n}N`` from the face width and whether the mesh carries elevation.
+        The per-element property id comes from a ``property_id`` variable when present, else
+        ``0``; node elevation from a ``node_z`` variable, else ``0``. Coordinates are
+        written at full ``float64`` precision, so a projected easting in the millions does
+        not lose metres to a fixed number of decimals.
+
+        This writes a geometry model part: ``SubModelPart`` groups (needs the upstream
+        named-set primitive) and arbitrary ``NodalData``/``ElementalData`` are not emitted.
+
+        Args:
+            dataset: The :class:`~pyramids.netcdf.ugrid.MeshDataset` to write.
+            path: The output ``.mdpa`` path.
+            **options: ``precision`` sets the coordinate format -- an int number of
+                significant digits, or the default ``"repr"`` for an exact float64
+                round-trip (so a projected easting in the millions keeps every metre).
+
+        Raises:
+            FileFormatNotSupportedError: If the dataset has no face connectivity (writing a
+                1D network to ``.mdpa`` is not supported).
+        """
+        mesh = dataset.mesh
+        connectivity = getattr(mesh, "face_node_connectivity", None)
+        if connectivity is None or connectivity.data is None:
+            raise FileFormatNotSupportedError(
+                f"cannot write {path!r}: the dataset has no face connectivity; writing a "
+                f"1D network to .mdpa is not supported"
+            )
+        faces = np.asarray(connectivity.data)
+        node_x = np.asarray(mesh.node_x, dtype=np.float64)
+        node_y = np.asarray(mesh.node_y, dtype=np.float64)
+        node_z = _writer_column(dataset, "node_z", len(node_x))
+        prop = _writer_column(dataset, "property_id", len(faces))
+        dimension = 3 if node_z is not None and bool(np.any(node_z)) else 2
+        single_type = self._single_element_type(dataset)
+        fmt = _coordinate_formatter(options.get("precision", "repr"))
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("Begin ModelPartData\nEnd ModelPartData\n\n")
+            handle.write("Begin Properties 0\nEnd Properties\n\n")
+            handle.write("Begin Nodes\n")
+            for index in range(len(node_x)):
+                z = 0.0 if node_z is None else float(node_z[index])
+                handle.write(
+                    f"{index + 1} {fmt(node_x[index])} {fmt(node_y[index])} {fmt(z)}\n"
+                )
+            handle.write("End Nodes\n")
+            self._write_element_blocks(handle, faces, prop, dimension, single_type)
+
+    @staticmethod
+    def _single_element_type(dataset: MeshDataset) -> str | None:
+        """Return the sole ``element_types`` metadata entry, or ``None`` if not exactly one.
+
+        A file read with one element type round-trips its name; a mixed-type mesh cannot,
+        because the reader merged the blocks, so each width's name is synthesised instead.
+        """
+        types = dataset.global_attributes.get("element_types")
+        if isinstance(types, (list, tuple)) and len(types) == 1:
+            return str(types[0])
+        return None
+
+    @staticmethod
+    def _write_element_blocks(
+        handle: object,
+        faces: np.ndarray,
+        prop: np.ndarray | None,
+        dimension: int,
+        single_type: str | None,
+    ) -> None:
+        """Write one ``Begin Elements`` block per distinct real face width.
+
+        Element ids are sequential and 1-based across all blocks; node ids are the mesh's
+        0-based indices written 1-based; the property column is the ``property_id`` value
+        or ``0``. The single committed element-type name is reused only when the mesh has
+        exactly one width, else each block's name is synthesised from its width.
+        """
+        by_width: dict[int, list[tuple[int, list[int]]]] = {}
+        for face_index, row in enumerate(faces):
+            vertices = [int(v) for v in row if int(v) != -1]
+            by_width.setdefault(len(vertices), []).append((face_index, vertices))
+        reuse = single_type is not None and len(by_width) == 1
+        elem_id = 1
+        for width in sorted(by_width):
+            name = single_type if reuse else f"Element{dimension}D{width}N"
+            handle.write(f"\nBegin Elements {name}\n")
+            for face_index, vertices in by_width[width]:
+                pid = 0 if prop is None else int(prop[face_index])
+                ids = " ".join(str(v + 1) for v in vertices)
+                handle.write(f"{elem_id} {pid} {ids}\n")
+                elem_id += 1
+            handle.write("End Elements\n")
 
 
 class _ElementGroup:
@@ -169,6 +294,8 @@ class _ElementGroup:
         self.node_count = node_count
         self.two_dimensional = two_dimensional
         self.vertices: list[list[int]] = []
+        self.prop_ids: list[int] = []
+        self.elem_ids: list[int] = []
 
 
 class _Scan:
@@ -182,10 +309,14 @@ class _Scan:
         self.node_z: list[float] = []
         self.groups: list[_ElementGroup] = []
         self.cond_groups: list[_ElementGroup] = []
-        # The block currently open: `_NODES`, `_ELEMENTS`, `_CONDITIONS`, or None/other
-        # (read past).
+        # Data blocks: (variable_name, [(entity_id, [values...]), ...]).
+        self.nodal_data: list[tuple[str, list[tuple[int, list[float]]]]] = []
+        self.elemental_data: list[tuple[str, list[tuple[int, list[float]]]]] = []
+        # The block currently open: `_NODES`, `_ELEMENTS`, `_CONDITIONS`, `_NODAL_DATA`,
+        # `_ELEMENTAL_DATA`, or None/other (read past).
         self._block: str | None = None
         self._group: _ElementGroup | None = None
+        self._data_rows: list[tuple[int, list[float]]] | None = None
 
     def run(self) -> None:
         """Stream the file, routing each row by the block it sits in.
@@ -200,10 +331,15 @@ class _Scan:
             elif upper == _END:
                 self._block = None
                 self._group = None
+                self._data_rows = None
             elif self._block == _NODES:
                 self._add_node(keyword, fields)
             elif self._block in (_ELEMENTS, _CONDITIONS) and self._group is not None:
                 self._add_element(keyword, fields)
+            elif self._block == _NODAL_DATA and self._data_rows is not None:
+                self._add_data_row(keyword, fields, has_fixity=True)
+            elif self._block == _ELEMENTAL_DATA and self._data_rows is not None:
+                self._add_data_row(keyword, fields, has_fixity=False)
 
     def _open_block(self, fields: list[str]) -> None:
         """Begin a block, tracking ``Nodes``, ``Elements`` and ``Conditions``.
@@ -212,6 +348,7 @@ class _Scan:
         as a fallback (see :meth:`build`). ``Properties``/``SubModelPart`` are read past.
         """
         block = fields[0].upper() if fields else ""
+        self._data_rows = None
         if block == _NODES:
             self._block = _NODES
             self._group = None
@@ -221,6 +358,16 @@ class _Scan:
             self._group = self._start_group(element_type)
             target = self.groups if block == _ELEMENTS else self.cond_groups
             target.append(self._group)
+        elif block in (_NODAL_DATA, _ELEMENTAL_DATA):
+            # `Begin NodalData <VAR>` / `Begin ElementalData <VAR>`: collect the rows under
+            # the variable name for :meth:`build` to turn into a data variable.
+            self._block = block
+            self._group = None
+            variable = fields[1] if len(fields) > 1 else ""
+            rows: list[tuple[int, list[float]]] = []
+            target = self.nodal_data if block == _NODAL_DATA else self.elemental_data
+            target.append((variable, rows))
+            self._data_rows = rows
         else:
             # A Properties/SubModelPart block (possibly nested): read past it until its
             # End. A nested opener resets the tracker the same way.
@@ -289,9 +436,30 @@ class _Scan:
                 f"{self.path!r} has a short {self._group.element_type} row: expected an "
                 f"element id, a property id and {count} node ids, found {len(tokens)}"
             )
+        self._group.elem_ids.append(_as_int(self.path, self._block, tokens[0]))
+        self._group.prop_ids.append(_as_int(self.path, self._block, tokens[1]))
         self._group.vertices.append(
             [_as_int(self.path, self._block, tok) for tok in tokens[2 : 2 + count]]
         )
+
+    def _add_data_row(
+        self, keyword: str, fields: list[str], *, has_fixity: bool
+    ) -> None:
+        """Collect one ``NodalData``/``ElementalData`` row as ``(id, [values])``.
+
+        A ``NodalData`` row is ``<node_id> <is_fixed> <value...>`` -- the fixity flag is
+        dropped; an ``ElementalData`` row is ``<elem_id> <value...>`` with no flag. Both
+        may be scalar or vector, and both are sparse (only the listed entities carry a
+        value). A row with no value at all is skipped.
+        """
+        assert self._data_rows is not None  # guarded by the caller
+        tokens = [keyword, *fields]
+        value_tokens = tokens[2:] if has_fixity else tokens[1:]
+        if not value_tokens:
+            return
+        native = _as_int(self.path, self._block, tokens[0])
+        values = [_as_float(self.path, self._block, tok) for tok in value_tokens]
+        self._data_rows.append((native, values))
 
     def build(self) -> ParsedMesh:
         """Assemble the parsed mesh from the nodes and the preferred element set.
@@ -312,10 +480,10 @@ class _Scan:
             )
         # Elements build the mesh; fall back to Conditions only when no element block
         # carries connectivity (a condition-only mesh: IGA, some shape optimisation).
-        chosen = self._chosen_groups(self.groups)
+        chosen, kind = self._mesh_candidates(self.groups)
         from_conditions = not chosen
         if from_conditions:
-            chosen = self._chosen_groups(self.cond_groups)
+            chosen, kind = self._mesh_candidates(self.cond_groups)
         if not chosen:
             if self._has_only_point_groups():
                 raise FileFormatNotSupportedError(
@@ -327,6 +495,20 @@ class _Scan:
                 f"there is nothing to build a mesh from"
             )
         node_map = native_id_map(self.node_ids)
+        if kind == "edge":
+            return self._build_network(chosen, node_map)
+        nodal = self._nodal_variables(node_map, len(self.node_ids))
+        data_variables = {**nodal, **self._elemental_variables(chosen)}
+        return self._build_mesh2d(chosen, node_map, from_conditions, data_variables)
+
+    def _build_mesh2d(
+        self,
+        chosen: list[_ElementGroup],
+        node_map: dict[int, int],
+        from_conditions: bool,
+        data_variables: dict[str, ParsedVariable],
+    ) -> ParsedMesh:
+        """Build the 2D face mesh from the chosen face groups (>= three nodes each)."""
         faces = self._resolve_faces(chosen, node_map)
         node_z = np.array(self.node_z, dtype=np.float64)
         types = sorted({group.element_type for group in chosen})
@@ -339,8 +521,9 @@ class _Scan:
             # 0-based; Kratos numbers from 1, recorded for a writer to restore.
             start_index=0,
             original_start_index=1,
-            node_z=node_z if np.any(node_z != 0.0) else None,
+            node_z=node_z if bool(np.any(node_z)) else None,
             crs=None,
+            variables={**self._property_id_variable(chosen, "face"), **data_variables},
             global_attributes={
                 "source": "Kratos",
                 "element_types": types,
@@ -350,23 +533,114 @@ class _Scan:
             mesh_name="mesh2d",
         )
 
-    def _chosen_groups(self, groups: list[_ElementGroup]) -> list[_ElementGroup]:
-        """Return the groups that build the mesh: 2D surface ones, else the rest.
+    @staticmethod
+    def _property_id_variable(
+        chosen: list[_ElementGroup], location: str
+    ) -> dict[str, ParsedVariable]:
+        """Return the per-element Kratos property (material) id as an int variable.
 
-        Only groups with at least :data:`_MIN_NODES_PER_ELEMENT` nodes per element are
-        mesh-building candidates; 1-node point blocks (DEM particles, point-load
-        conditions) are excluded so they neither build nor shadow a real mesh. Among the
-        candidates, any 2D surface groups win -- a file carrying any 2D surface element
-        uses only those for the faces; a purely volumetric file maps its 3D elements
-        verbatim. Used for the element groups and, as a fallback, the condition groups.
+        The second column of every element/condition row is the property id Kratos binds
+        a material/region to; it is kept here as a ``location`` variable (``"face"`` for a
+        2D mesh, ``"edge"`` for a 1D network) in element order.
         """
-        with_rows = [
-            group
-            for group in groups
-            if group.vertices and (group.node_count or 0) >= _MIN_NODES_PER_ELEMENT
-        ]
-        two_dimensional = [group for group in with_rows if group.two_dimensional]
-        return two_dimensional or with_rows
+        prop_ids = np.array(
+            [pid for group in chosen for pid in group.prop_ids], dtype=np.int64
+        )
+        return {
+            "property_id": ParsedVariable(
+                location=location, shape=prop_ids.shape, values=prop_ids
+            )
+        }
+
+    def _nodal_variables(
+        self, node_map: dict[int, int], n_node: int
+    ) -> dict[str, ParsedVariable]:
+        """Turn each ``Begin NodalData`` block into a node-located data variable.
+
+        Each block is sparse -- only the listed nodes carry a value -- so the array is
+        ``NaN``-filled and the listed nodes are written at their id-mapped positions. A
+        one-column block is a scalar ``(n_node,)`` variable; a vector block splits into
+        per-component scalars (see :func:`_data_variables`).
+        """
+        return _data_variables(self.nodal_data, node_map, n_node, "node")
+
+    def _elemental_variables(
+        self, chosen: list[_ElementGroup]
+    ) -> dict[str, ParsedVariable]:
+        """Turn each ``Begin ElementalData`` block into a face-located data variable.
+
+        Element ids are mapped to face positions in the order the chosen groups emit their
+        faces (the same order :meth:`_resolve_faces` uses), so a value lands on its
+        element's face; unlisted elements keep ``NaN``.
+        """
+        element_index = {
+            elem_id: face
+            for face, elem_id in enumerate(
+                eid for group in chosen for eid in group.elem_ids
+            )
+        }
+        n_face = len(element_index)
+        return _data_variables(self.elemental_data, element_index, n_face, "face")
+
+    def _build_network(
+        self, chosen: list[_ElementGroup], node_map: dict[int, int]
+    ) -> ParsedMesh:
+        """Build a 1D network from the chosen two-node (truss/beam/line) groups.
+
+        A Kratos model whose connectivity is all two-node elements is a 1D line model, not
+        a surface mesh; its edges go in ``network_edges`` with ``topology_dimension=1`` so
+        the base driver returns a :class:`~pyramids.netcdf.ugrid.Mesh1d`. A ``Mesh1d``
+        carries topology and a CRS only, so node elevation, element-type metadata and the
+        ``property_id``/``NodalData`` variables are **not** attached here -- pyramids-core
+        drops them from a 1D mesh (with a warning), so attaching them would be noise. Data
+        on a 1D network needs the upstream ``Mesh1d`` variable support.
+        """
+        edges = np.array(
+            [
+                [_index_of(native, node_map, self.path) for native in vertices]
+                for group in chosen
+                for vertices in group.vertices
+            ],
+            dtype=np.int64,
+        )
+        return ParsedMesh(
+            node_x=np.array(self.node_x, dtype=np.float64),
+            node_y=np.array(self.node_y, dtype=np.float64),
+            network_edges=edges,
+            fill_value=-1,
+            start_index=0,
+            original_start_index=1,
+            crs=None,
+            topology_dimension=1,
+        )
+
+    def _mesh_candidates(
+        self, groups: list[_ElementGroup]
+    ) -> tuple[list[_ElementGroup], str | None]:
+        """Pick the groups that build the mesh and whether they are faces or edges.
+
+        Face groups (>= :data:`_MIN_FACE_NODES` nodes) win over edge groups: a file that
+        carries any surface/volume elements builds a 2D mesh from those and leaves its
+        two-node line elements (boundary edges, trusses) out. Among the faces, 2D surface
+        groups win over 3D volume ones (a surface mesh is preferred to the volume it
+        bounds), and a purely volumetric file maps its 3D elements verbatim. A file whose
+        only connectivity is two-node elements builds a 1D network instead. 1-node point
+        blocks (DEM particles, point-load conditions) qualify as neither, so they neither
+        build nor shadow a real mesh.
+
+        Returns:
+            tuple[list[_ElementGroup], str | None]: the chosen groups and ``"face"`` or
+                ``"edge"``; ``([], None)`` when nothing qualifies.
+        """
+        populated = [group for group in groups if group.vertices]
+        faces = [g for g in populated if (g.node_count or 0) >= _MIN_FACE_NODES]
+        if faces:
+            two_dimensional = [g for g in faces if g.two_dimensional]
+            return (two_dimensional or faces), "face"
+        edges = [g for g in populated if (g.node_count or 0) == _MIN_NODES_PER_ELEMENT]
+        if edges:
+            return edges, "edge"
+        return [], None
 
     def _has_only_point_groups(self) -> bool:
         """Whether every block that held rows was a 1-node point block.
@@ -404,6 +678,103 @@ class _Scan:
             for column, native in enumerate(vertices):
                 faces[row, column] = _index_of(native, node_map, self.path)
         return faces
+
+
+def _coordinate_formatter(precision: object) -> Callable[[object], str]:
+    """Return a coordinate formatter from a ``precision`` option.
+
+    ``"repr"`` (the default) writes the exact ``float64`` round-trip, so a projected
+    easting in the millions keeps every metre; an integer writes that many significant
+    digits.
+    """
+    if precision == "repr":
+        return lambda value: repr(float(value))
+    digits = int(precision)
+    return lambda value: format(float(value), f".{digits}g")
+
+
+def _writer_column(dataset: MeshDataset, name: str, expected: int) -> np.ndarray | None:
+    """Return a data variable's array for the writer, or ``None`` if unusable.
+
+    Used for ``node_z`` and ``property_id`` on write: the variable must exist, carry an
+    array, and hold one value per entity (``expected``); otherwise the column defaults.
+    """
+    if name not in dataset.variable_names:
+        return None
+    variable = dataset.get(name)
+    data = None if variable is None else variable.data
+    if data is None or len(data) != expected:
+        return None
+    return np.asarray(data)
+
+
+# Component suffixes for a vector data block: the mesh model stores one scalar per
+# entity, so a k-column NodalData/ElementalData block becomes k scalar variables.
+_COMPONENT_SUFFIXES = {2: ("_X", "_Y"), 3: ("_X", "_Y", "_Z")}
+
+
+def _data_variables(
+    blocks: list[tuple[str, list[tuple[int, list[float]]]]],
+    index_map: dict[int, int],
+    count: int,
+    location: str,
+) -> dict[str, ParsedVariable]:
+    """Build sparse scalar data variables from ``NodalData``/``ElementalData`` blocks.
+
+    Each named block becomes one variable per value column, ``NaN``-filled over ``count``
+    entities and written at the id-mapped positions. A one-column block is the scalar
+    ``<name>``; a k-column (vector) block is split into scalars -- ``<name>_X/_Y/_Z`` for
+    two or three columns, else ``<name>_1``..``<name>_k`` -- because the mesh model stores
+    one value per entity, not an ``(n, k)`` array. Entities a block does not list keep
+    ``NaN``, and an id the mesh never defined is skipped rather than guessed.
+
+    Args:
+        blocks: The collected ``(variable_name, [(entity_id, [values]), ...])`` blocks.
+        index_map: Entity id -> 0-based position (``node_map`` for nodes, the element-id
+            -> face-index map for elements).
+        count: The number of entities a variable spans (``n_node`` or ``n_face``).
+        location: The mesh location the variables live on (``"node"`` or ``"face"``).
+
+    Returns:
+        dict[str, ParsedVariable]: One entry per value column of each named block.
+    """
+    variables: dict[str, ParsedVariable] = {}
+    for name, rows in blocks:
+        if name and rows:
+            variables.update(_block_columns(name, rows, index_map, count, location))
+    return variables
+
+
+def _block_columns(
+    name: str,
+    rows: list[tuple[int, list[float]]],
+    index_map: dict[int, int],
+    count: int,
+    location: str,
+) -> dict[str, ParsedVariable]:
+    """Build the per-column variables for one NodalData/ElementalData block.
+
+    The block's widest row sets the column count: one column is the scalar ``name``, more
+    become ``name_X/_Y/_Z`` (or ``name_1``..``name_k``). Each column is ``NaN``-filled over
+    ``count`` entities and written at the id-mapped positions; an id the mesh never defined
+    is skipped.
+    """
+    width = max(len(values) for _id, values in rows)
+    suffixes = (
+        ("",)
+        if width == 1
+        else _COMPONENT_SUFFIXES.get(width, tuple(f"_{i + 1}" for i in range(width)))
+    )
+    columns = [np.full((count,), np.nan, dtype=np.float64) for _ in suffixes]
+    for native, values in rows:
+        index = index_map.get(native)
+        if index is not None:
+            for column, value in zip(columns, values):
+                column[index] = value
+    return {
+        name + suffix: ParsedVariable(location=location, shape=(count,), values=column)
+        for suffix, column in zip(suffixes, columns)
+    }
 
 
 def _index_of(native: int, node_map: dict[int, int], path: str) -> int:
