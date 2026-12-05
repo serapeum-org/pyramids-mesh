@@ -751,3 +751,21 @@ def test_unrecognised_inner_block_does_not_break_submodelpart_collection(tmp_pat
 
     assert groups["Part"].kind == "node"
     assert sorted(groups["Part"].members.tolist()) == [0, 2]
+
+
+def test_multi_kind_submodelpart_on_a_condition_built_mesh(tmp_path):
+    """On a condition-built mesh a node+condition part splits into node and face groups."""
+    text = (
+        "Begin Nodes\n1 0 0 0\n2 1 0 0\n3 0 1 0\n4 1 1 0\nEnd Nodes\n"
+        "Begin Conditions SurfaceCondition3D3N\n1 1 1 2 3\n2 1 2 4 3\nEnd Conditions\n"
+        "Begin SubModelPart Patch\n"
+        "Begin SubModelPartNodes\n1\n4\nEnd SubModelPartNodes\n"
+        "Begin SubModelPartConditions\n2\nEnd SubModelPartConditions\n"
+        "End SubModelPart\n"
+    )
+    groups = _read(_write(tmp_path, "cond_multi.mdpa", text)).groups
+
+    assert groups["Patch (nodes)"].kind == "node"
+    assert sorted(groups["Patch (nodes)"].members.tolist()) == [0, 3]
+    assert groups["Patch (faces)"].kind == "face"
+    assert groups["Patch (faces)"].members.tolist() == [1]
