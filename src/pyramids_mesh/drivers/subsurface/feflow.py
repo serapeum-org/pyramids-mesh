@@ -40,7 +40,7 @@ import numpy as np
 from pyramids.base._errors import FileFormatNotSupportedError
 from pyramids.netcdf.ugrid import MESH_DRIVER_API_VERSION
 
-from pyramids_mesh._base import BaseDriver, ParsedMesh
+from pyramids_mesh._base import BaseDriver, ParsedMesh, ParsedVariable
 
 # Section headers. A FEFLOW deck opens each section with an all-caps keyword line and the
 # section runs until the next keyword; only these four carry the geometry this reader
@@ -51,6 +51,10 @@ _DIMENS = "DIMENS"
 _SCALE = "SCALE"
 _NODE = "NODE"
 _COOR = "COOR"
+
+# Parameter/data distribution sections (plan task 9). FEFLOW writes these as run-length
+# ``<value> <id-list>`` rows: INIT_I_FLOW is node-located (initial hydraulic head).
+_INIT_FLOW = "INIT_I_FLOW"
 
 # A FEFLOW v6/v7 deck may store its mesh in a BINARY block (marked by a ``BINARY`` section
 # header and carrying NUL bytes) instead of the ASCII NODE/COOR sections. This reader parses
@@ -206,7 +210,7 @@ class _FeflowReader:
             original_start_index=1,
             node_z=node_z,
             crs=None,
-            variables={},  # the geometry sections carry no data variables
+            variables=self._parse_data_variables(sections, n_nodes),
             global_attributes={"source": "DHI FEFLOW .fem"},
             topology_dimension=2,
             mesh_name="mesh2d",
@@ -438,3 +442,107 @@ class _FeflowReader:
         if n_dims == 3:
             node_z = stream[2 * n_nodes : 3 * n_nodes] * scale[4] + scale[5]
         return node_x, node_y, node_z
+
+    def _parse_data_variables(
+        self, sections: dict[str, list[str]], n_nodes: int
+    ) -> dict[str, ParsedVariable]:
+        """Surface FEFLOW parameter/data distributions as mesh variables.
+
+        Reads the run-length data sections into :class:`ParsedVariable` objects keyed by a
+        readable name. Currently ``INIT_I_FLOW`` becomes a node-located ``initial_head``; a
+        deck without the section yields no variable.
+
+        Args:
+            sections: The grouped keyword sections.
+            n_nodes: The node count -- the length of a node-located distribution.
+
+        Returns:
+            dict[str, ParsedVariable]: Data variables, empty when the deck carries none.
+        """
+        variables: dict[str, ParsedVariable] = {}
+        init = sections.get(_INIT_FLOW)
+        if init:
+            variables["initial_head"] = ParsedVariable(
+                location="node",
+                shape=(n_nodes,),
+                values=self._parse_runlength(init, n_nodes),
+                attributes={"long_name": "FEFLOW initial hydraulic head (INIT_I_FLOW)"},
+            )
+        return variables
+
+    def _parse_runlength(self, lines: list[str], length: int) -> np.ndarray:
+        """Expand a run-length ``<value> <id-list>`` section into a dense array.
+
+        Each row either opens a new assignment -- a leading float value followed by the ids
+        it applies to -- or continues the current value's id-list (a row of ids only, as
+        FEFLOW wraps long lists across lines). Ids are 1-based; unassigned entries stay
+        ``NaN``.
+
+        Args:
+            lines: The data rows of the section.
+            length: The count the ids index into (``n_nodes`` for a node section).
+
+        Returns:
+            np.ndarray: ``(length,)`` float64, ``NaN`` where no value was assigned.
+        """
+        values = np.full(length, np.nan, dtype=np.float64)
+        current: float | None = None
+        for line in lines:
+            tokens = line.replace("\t", " ").split()
+            if not tokens:
+                continue
+            if self._is_value_token(tokens[0]):
+                current = float(tokens[0])
+                id_tokens = tokens[1:]
+            else:
+                id_tokens = tokens
+            if current is None:
+                continue
+            for identifier in self._parse_id_list(id_tokens):
+                if 1 <= identifier <= length:
+                    values[identifier - 1] = current
+        return values
+
+    @staticmethod
+    def _is_value_token(token: str) -> bool:
+        """Report whether a token is a float *value* rather than an integer id or range.
+
+        FEFLOW writes distribution values in decimal/scientific form (``8.64e-04``,
+        ``1.0``), while ids and ranges are plain integers (``102``, ``6-9``). A decimal
+        point or exponent is what tells them apart.
+
+        Args:
+            token: A whitespace-delimited token from a data row.
+
+        Returns:
+            bool: ``True`` if the token is a value literal.
+        """
+        return any(character in token for character in ".eE")
+
+    @staticmethod
+    def _parse_id_list(tokens: list[str]) -> list[int]:
+        """Expand a FEFLOW id-list into explicit 1-based ids.
+
+        The grammar mixes glued ranges (``6-9``), split ranges (``6-`` then ``9``) and bare
+        singles (``102``). A token ending in ``-`` opens a range the next token closes.
+
+        Args:
+            tokens: The id tokens of one or more rows, in order.
+
+        Returns:
+            list[int]: The expanded 1-based ids, in the order written.
+        """
+        ids: list[int] = []
+        pending_start: int | None = None
+        for token in tokens:
+            if pending_start is not None:
+                ids.extend(range(pending_start, int(token) + 1))
+                pending_start = None
+            elif token.endswith("-"):
+                pending_start = int(token[:-1])
+            elif "-" in token:
+                start, end = token.split("-", 1)
+                ids.extend(range(int(start), int(end) + 1))
+            else:
+                ids.append(int(token))
+        return ids
