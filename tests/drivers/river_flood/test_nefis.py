@@ -36,9 +36,11 @@ def test_elements_carry_type_dims_and_unit():
         xcor = nf.elements["XCOR"]
         s1 = nf.elements["S1"]
         kcs = nf.elements["KCS"]
-    assert xcor["dtype"] == np.float32 and xcor["dims"] == [3, 4]
+    assert xcor["dtype"] == np.float32
+    assert xcor["dims"] == [3, 4]
     assert xcor["unit"] == "[   M   ]"
-    assert s1["dtype"] == np.float32 and s1["dims"] == [3, 4]
+    assert s1["dtype"] == np.float32
+    assert s1["dims"] == [3, 4]
     assert kcs["dtype"] == np.int32
 
 

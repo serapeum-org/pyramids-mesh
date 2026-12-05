@@ -188,7 +188,8 @@ def test_a_hash_collision_chain_is_followed(tmp_path):
         tmp_path, gen, elements=elements, cells=[], groups=[], data=[]
     )
     with NefisFile(def_path, dat_path) as nf:
-        assert pair[0] in nf.elements and pair[1] in nf.elements
+        assert pair[0] in nf.elements
+        assert pair[1] in nf.elements
 
 
 def test_reading_an_element_absent_from_the_group_raises(tmp_path):

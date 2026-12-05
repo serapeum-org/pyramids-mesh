@@ -428,7 +428,9 @@ class Delft3D4MapDriver(BaseDriver):
         """
         nmax, mmax = xcor.shape
         flat_x, flat_y = xcor.ravel(), ycor.ravel()
-        is_fill = (flat_x == 0.0) & (flat_y == 0.0)
+        # Delft3D writes inactive points as exactly (0, 0); isclose tolerates a float round-trip
+        # and the active domain never sits at the origin, so no real point is misread as fill.
+        is_fill = np.isclose(flat_x, 0.0) & np.isclose(flat_y, 0.0)
         rows, cols = np.meshgrid(
             np.arange(nmax - 1), np.arange(mmax - 1), indexing="ij"
         )

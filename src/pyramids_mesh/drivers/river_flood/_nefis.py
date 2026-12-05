@@ -334,6 +334,23 @@ class NefisFile:
         """Cell geometry of a data group: shape, strides, cell size and element offsets."""
         if group_name in self._layouts:
             return self._layouts[group_name]
+        grp, gdef, cell_elements = self._resolve_definition(group_name)
+        dims, order, var_dim = self._resolve_dims(group_name, grp, gdef)
+        elm_offsets, cell_bytes = self._cell_offsets(gdef["cell"], cell_elements)
+        lay = {
+            "shape": dims,
+            "var_dim": var_dim,
+            "strides": self._strides(dims, order, var_dim),
+            "cell_bytes": cell_bytes,
+            "elm_offsets": elm_offsets,
+        }
+        self._layouts[group_name] = lay
+        return lay
+
+    def _resolve_definition(
+        self, group_name: str
+    ) -> tuple[dict[str, Any], dict[str, Any], list[str]]:
+        """Return the data group, its ``.def`` group definition, and its cell's element names."""
         grp = self._data_groups.get(group_name)
         if grp is None:
             raise KeyError(
@@ -349,7 +366,12 @@ class NefisFile:
             raise NefisError(
                 f"cell '{gdef['cell']}' of group '{group_name}' is undefined"
             )
+        return grp, gdef, cell_elements
 
+    def _resolve_dims(
+        self, group_name: str, grp: dict[str, Any], gdef: dict[str, Any]
+    ) -> tuple[list[int], list[int], int | None]:
+        """Group dimensions (variable dim resolved to its written size), order, and var-dim index."""
         dims = list(gdef["dims"]) or [1]
         order = list(gdef["order"])
         if len(order) != len(dims) or sorted(order) != list(range(1, len(dims) + 1)):
@@ -365,7 +387,11 @@ class NefisFile:
                 )  # pragma: no cover - a corrupt group with several variable dimensions
             var_dim = zeros[0]
             dims[var_dim] = self._max_var_index(grp)
+        return dims, order, var_dim
 
+    @staticmethod
+    def _strides(dims: list[int], order: list[int], var_dim: int | None) -> list[int]:
+        """Per-dimension stride in cells within a block, by dimension order (var dim counts as 1)."""
         key = list(order)
         if var_dim is not None and key[var_dim] != 1:
             key[var_dim] = (
@@ -376,27 +402,21 @@ class NefisFile:
         for k in sorted(range(len(dims)), key=lambda k: key[k]):
             strides[k] = step
             step *= 1 if k == var_dim else dims[k]
+        return strides
 
+    def _cell_offsets(
+        self, cell_name: str, cell_elements: list[str]
+    ) -> tuple[dict[str, int], int]:
+        """Byte offset of each element within the cell, and the cell's total byte size."""
         elm_offsets: dict[str, int] = {}
         off = 0
         for name in cell_elements:
             elm_offsets.setdefault(name, off)
             el = self._elements.get(name)
             if el is None:
-                raise NefisError(
-                    f"element '{name}' of cell '{gdef['cell']}' is undefined"
-                )
+                raise NefisError(f"element '{name}' of cell '{cell_name}' is undefined")
             off += el["num_bytes"]
-
-        lay = {
-            "shape": dims,
-            "var_dim": var_dim,
-            "strides": strides,
-            "cell_bytes": off,
-            "elm_offsets": elm_offsets,
-        }
-        self._layouts[group_name] = lay
-        return lay
+        return elm_offsets, off
 
     # ---- public API ----------------------------------------------------------------------
 
