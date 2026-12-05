@@ -53,6 +53,12 @@ _SCALE = "SCALE"
 _NODE = "NODE"
 _COOR = "COOR"
 
+# VARNODE (plan task 3): variable-valence connectivity for a mixed-element deck (prism + hex,
+# tri + quad). Its first data row is ``<n_elements> <min_valence> <max_valence>``; each element
+# row is ``<element-type-code> <node id>...`` where the node-id count is that element's valence.
+# DIMENS carries ``nodes_per_element = 0`` for such a deck, so connectivity comes from here.
+_VARNODE = "VARNODE"
+
 # Parameter/data distribution sections (plan task 9). FEFLOW writes these as run-length
 # ``<value> <id-list>`` rows: INIT_I_FLOW is node-located (initial hydraulic head); MAT_I_FLOW
 # is element-located and nests one named material property per ``<code> <default> "<name>"``
@@ -200,18 +206,34 @@ class _FeflowReader:
             FileFormatNotSupportedError: If a required section is missing or malformed.
         """
         sections = self._read_sections()
-        n_nodes, n_elements, nodes_per_element = self._parse_dimens(
-            sections.get(_DIMENS, [])
-        )
         scale = self._parse_scale(sections.get(_SCALE, []))
-        layers = self._class_layers(sections)
-        if self._is_layered(sections, n_nodes, n_elements, layers):
-            return self._build_layered(
-                sections, n_nodes, n_elements, nodes_per_element, scale, layers
+        elements = self._parse_varnode(sections)
+        if elements is not None:
+            # VARNODE deck: DIMENS valence is 0; take the counts and derive the valence here.
+            n_nodes, n_elements = self._dimens_counts(sections.get(_DIMENS, []))
+            nodes_per_element = max((len(ids) for ids in elements), default=0)
+        else:
+            n_nodes, n_elements, nodes_per_element = self._parse_dimens(
+                sections.get(_DIMENS, [])
             )
-        faces = self._parse_nodes(
-            sections.get(_NODE, []), n_elements, nodes_per_element
-        )
+        layers = self._class_layers(sections)
+        has_connectivity = elements is not None or bool(sections.get(_NODE))
+        if self._is_layered(sections, n_nodes, n_elements, layers, has_connectivity):
+            return self._build_layered(
+                sections,
+                n_nodes,
+                n_elements,
+                nodes_per_element,
+                scale,
+                layers,
+                elements,
+            )
+        if elements is not None:
+            faces = self._faces_from_lists(elements)
+        else:
+            faces = self._parse_nodes(
+                sections.get(_NODE, []), n_elements, nodes_per_element
+            )
         node_x, node_y, node_z = self._parse_coor(
             sections.get(_COOR, []), n_nodes, scale
         )
@@ -257,6 +279,7 @@ class _FeflowReader:
         n_nodes: int,
         n_elements: int,
         layers: int,
+        has_connectivity: bool,
     ) -> bool:
         """Report whether the deck is a 3-D layered mesh this reader reconstructs.
 
@@ -270,11 +293,13 @@ class _FeflowReader:
             n_nodes: Total node count from ``DIMENS``.
             n_elements: Total element count from ``DIMENS``.
             layers: The ``CLASS`` layer count.
+            has_connectivity: Whether the deck carries element connectivity (``NODE`` or
+                ``VARNODE``).
 
         Returns:
             bool: ``True`` for a reconstructable layered deck.
         """
-        if layers < 1 or _ELEV not in sections or not sections.get(_NODE):
+        if layers < 1 or _ELEV not in sections or not has_connectivity:
             return False
         slices = layers + 1
         if n_nodes % slices or n_elements % layers:
@@ -296,25 +321,29 @@ class _FeflowReader:
         nodes_per_element: int,
         scale: np.ndarray,
         layers: int,
+        elements: list[list[int]] | None,
     ) -> ParsedMesh:
         """Reconstruct a 3-D layered deck as a 2-D footprint plus vertical layering.
 
         The mesh is a 2-D slice (``COOR``) extruded through ``layers`` layers; node ids are
-        slice-major (``slice = (id-1)//nodes_per_slice``) and the ``NODE`` elements are
-        layer-major (element ``e`` is layer ``e // n_columns`` of column ``e % n_columns``).
-        The 2-D footprint is the slice mesh -- nodes are the slice coordinates, faces are
-        each column's base face (its top-slice nodes, re-indexed slice-local) -- and a
+        slice-major (``slice = (id-1)//nodes_per_slice``) and the elements are layer-major
+        (element ``e`` is layer ``e // n_columns`` of column ``e % n_columns``). The 2-D
+        footprint is the slice mesh -- nodes are the slice coordinates, faces are each
+        column's base face (its top-slice nodes, re-indexed slice-local) -- and a
         :class:`~pyramids_mesh._base.VolumeLayers` records the ``layers`` cells stacked in
-        each column. Per-node elevations (``ELEV_I``) are a follow-up; the topology lands
-        first.
+        each column. A mixed deck (prism + hex, via ``VARNODE``) yields a fill-padded footprint
+        (triangles beside quads). Per-node elevations (``ELEV_I``) are a follow-up; the
+        topology lands first.
 
         Args:
             sections: The grouped keyword sections.
             n_nodes: Total 3-D node count from ``DIMENS``.
             n_elements: Total 3-D element count from ``DIMENS``.
-            nodes_per_element: Element valence (prism 6, hex 8).
+            nodes_per_element: Element valence (prism 6, hex 8); the widest for a mixed deck.
             scale: The per-axis ``SCALE`` transform.
             layers: The layer count from ``CLASS``.
+            elements: The ``VARNODE`` per-element node-id lists, or ``None`` for a ``NODE``
+                deck (its rows are read here).
 
         Returns:
             ParsedMesh: The 2-D footprint carrying a ``VolumeLayers`` layering payload.
@@ -325,24 +354,35 @@ class _FeflowReader:
         node_x, node_y, _ = self._parse_coor(
             sections.get(_COOR, []), nodes_per_slice, scale
         )
-        base_width = nodes_per_element // 2
-        faces = np.full((n_columns, base_width), _FILL, dtype=np.int64)
-        node_rows = sections.get(_NODE, [])
-        for column in range(n_columns):
-            ids = [
-                int(token)
-                for token in node_rows[column]
-                .replace(",", " ")
-                .split()[:nodes_per_element]
+        if elements is None:
+            node_rows = sections.get(_NODE, [])
+            column_ids = [
+                [
+                    int(token)
+                    for token in node_rows[column]
+                    .replace(",", " ")
+                    .split()[:nodes_per_element]
+                ]
+                for column in range(n_columns)
             ]
+        else:
+            # Layer-major: the first n_columns elements are the base (layer-0) cells.
+            column_ids = elements[:n_columns]
+        base_faces = []
+        for ids in column_ids:
             slice_index = [(identifier - 1) // nodes_per_slice for identifier in ids]
             top = min(slice_index)
-            base_locals = [
-                ((identifier - 1) % nodes_per_slice) + 1
-                for identifier, sl in zip(ids, slice_index)
-                if sl == top
-            ]
-            faces[column, : len(base_locals)] = base_locals[:base_width]
+            base_faces.append(
+                [
+                    ((identifier - 1) % nodes_per_slice) + 1
+                    for identifier, sl in zip(ids, slice_index)
+                    if sl == top
+                ]
+            )
+        base_width = max((len(face) for face in base_faces), default=0)
+        faces = np.full((n_columns, base_width), _FILL, dtype=np.int64)
+        for column, base_face in enumerate(base_faces):
+            faces[column, : len(base_face)] = base_face
         volume = VolumeLayers(
             layer_count=np.full(n_columns, layers, dtype=np.int64),
             volume_offset=np.arange(
@@ -420,6 +460,40 @@ class _FeflowReader:
             ) from error
         return sections
 
+    def _dimens_counts(self, lines: list[str]) -> tuple[int, int]:
+        """Read ``(n_nodes, n_elements)`` from the ``DIMENS`` row, ignoring the valence.
+
+        This is the part a ``VARNODE`` deck still carries (its valence field is ``0``); the
+        ``NODE`` path layers the valence check on top via :meth:`_parse_dimens`.
+
+        Args:
+            lines: The data rows of the ``DIMENS`` section.
+
+        Returns:
+            tuple[int, int]: The node count and element count.
+
+        Raises:
+            FileFormatNotSupportedError: If the section is missing, the first two fields are
+                not integers, or either count is not positive.
+        """
+        if not lines:
+            raise FileFormatNotSupportedError(f"{self.path!r} has no DIMENS section")
+        parts = lines[0].replace(",", " ").split()
+        try:
+            n_nodes = int(parts[0])
+            n_elements = int(parts[1])
+        except (IndexError, ValueError) as error:
+            raise FileFormatNotSupportedError(
+                f"{self.path!r} DIMENS row {lines[0]!r} is not "
+                f"'<n_nodes> <n_elements> ...': {error}"
+            ) from error
+        if n_nodes <= 0 or n_elements <= 0:
+            raise FileFormatNotSupportedError(
+                f"{self.path!r} DIMENS declares n_nodes {n_nodes}, n_elements "
+                f"{n_elements}; both must be positive"
+            )
+        return n_nodes, n_elements
+
     def _parse_dimens(self, lines: list[str]) -> tuple[int, int, int]:
         """Read the ``DIMENS`` row into ``(n_nodes, n_elements, nodes_per_element)``.
 
@@ -431,27 +505,84 @@ class _FeflowReader:
 
         Raises:
             FileFormatNotSupportedError: If the section is missing or its first row has
-                fewer than three integers.
+                fewer than three integers, or the valence is below three (a ``VARNODE`` deck,
+                whose valence is ``0``, never reaches here).
         """
-        if not lines:
-            raise FileFormatNotSupportedError(f"{self.path!r} has no DIMENS section")
+        n_nodes, n_elements = self._dimens_counts(lines)
         parts = lines[0].replace(",", " ").split()
         try:
-            n_nodes = int(parts[0])
-            n_elements = int(parts[1])
             nodes_per_element = int(parts[2])
         except (IndexError, ValueError) as error:
             raise FileFormatNotSupportedError(
                 f"{self.path!r} DIMENS row {lines[0]!r} is not "
                 f"'<n_nodes> <n_elements> <nodes_per_element> ...': {error}"
             ) from error
-        if n_nodes <= 0 or n_elements <= 0 or nodes_per_element < 3:
+        if nodes_per_element < 3:
             raise FileFormatNotSupportedError(
-                f"{self.path!r} DIMENS declares n_nodes {n_nodes}, n_elements "
-                f"{n_elements}, nodes_per_element {nodes_per_element}; all must be "
-                f"positive and an element needs at least three nodes"
+                f"{self.path!r} DIMENS declares nodes_per_element {nodes_per_element}; "
+                f"an element needs at least three nodes"
             )
         return n_nodes, n_elements, nodes_per_element
+
+    def _parse_varnode(self, sections: dict[str, list[str]]) -> list[list[int]] | None:
+        """Parse a ``VARNODE`` section into one 1-based node-id list per element.
+
+        The first data row is ``<n_elements> <min_valence> <max_valence>``; each of the
+        following ``n_elements`` rows is ``<element-type-code> <node id>...`` -- the leading
+        token names the FEFLOW element type and the rest are the element's 1-based node ids
+        (a prism has six, a hexahedron eight, so rows vary in length). Returns ``None`` when
+        the deck has no ``VARNODE`` section (it uses the fixed-valence ``NODE`` layout).
+
+        Args:
+            sections: The grouped keyword sections.
+
+        Returns:
+            list[list[int]] | None: One node-id list per element, or ``None`` when absent.
+
+        Raises:
+            FileFormatNotSupportedError: If the header count is not an integer or the section
+                holds fewer element rows than it declares.
+        """
+        rows = sections.get(_VARNODE)
+        if not rows:
+            return None
+        header = rows[0].replace(",", " ").split()
+        try:
+            declared = int(header[0])
+        except (IndexError, ValueError) as error:
+            raise FileFormatNotSupportedError(
+                f"{self.path!r} VARNODE header {rows[0]!r} is not "
+                f"'<n_elements> <min_valence> <max_valence>': {error}"
+            ) from error
+        element_rows = rows[1 : 1 + declared]
+        if len(element_rows) < declared:
+            raise FileFormatNotSupportedError(
+                f"{self.path!r} VARNODE declares {declared} elements but carries "
+                f"{len(element_rows)} element rows"
+            )
+        return [
+            [int(token) for token in row.replace(",", " ").split()][1:]
+            for row in element_rows
+        ]
+
+    def _faces_from_lists(self, elements: list[list[int]]) -> np.ndarray:
+        """Pack ragged per-element node-id lists into a fill-padded face table.
+
+        Each list stays 1-based (pyramids re-bases); a list shorter than the widest element
+        is padded with :data:`_FILL`, so a mixed triangle/quad (or prism/hex) deck comes back
+        rectangular.
+
+        Args:
+            elements: One 1-based node-id list per element.
+
+        Returns:
+            np.ndarray: The ``(n_elements, max_width)`` int64 connectivity table.
+        """
+        width = max((len(ids) for ids in elements), default=0)
+        faces = np.full((len(elements), width), _FILL, dtype=np.int64)
+        for row, ids in enumerate(elements):
+            faces[row, : len(ids)] = ids
+        return faces
 
     def _parse_scale(self, lines: list[str]) -> np.ndarray:
         """Read the ``SCALE`` row into six ``(scale, offset)`` numbers per axis.
