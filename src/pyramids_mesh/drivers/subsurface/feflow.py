@@ -524,7 +524,7 @@ class _FeflowReader:
             if current_name is None:
                 continue
             tokens = line.replace("\t", " ").split()
-            if not tokens:
+            if not tokens:  # pragma: no cover - a stored section row is never blank
                 continue
             if self._is_value_token(tokens[0]):
                 current_value = float(tokens[0])
@@ -574,7 +574,7 @@ class _FeflowReader:
         current: float | None = None
         for line in lines:
             tokens = line.replace("\t", " ").split()
-            if not tokens:
+            if not tokens:  # pragma: no cover - a stored section row is never blank
                 continue
             if self._is_value_token(tokens[0]):
                 current = float(tokens[0])
