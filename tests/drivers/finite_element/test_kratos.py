@@ -29,6 +29,7 @@ _NO_MESH = _DATA / "model_part_data_only_no_mesh.mdpa"
 _HEX = _DATA / "hexahedra_3d8n.mdpa"
 _MIXED = _DATA / "mixed_width_blocks_gapped_ids.mdpa"
 _TRUSS = _DATA / "truss_3d2n.mdpa"
+_SUBMODELPARTS = _DATA / "submodelparts.mdpa"
 
 
 def _read(path):
@@ -619,3 +620,174 @@ def test_two_node_element_edges_resolve_through_the_id_map(tmp_path):
     edges = result.edge_node_connectivity.data
     # ids 7,3,5 -> positions 0,1,2; edges (7,3) and (3,5) -> (0,1) and (1,2).
     assert sorted(map(sorted, edges.tolist())) == [[0, 1], [1, 2]]
+
+
+def test_node_only_submodelpart_becomes_a_node_group():
+    """A node-only SubModelPart surfaces as a node MeshGroup with 0-based members."""
+    groups = _read(_SUBMODELPARTS).groups
+
+    assert "Inlet" in groups
+    assert groups["Inlet"].kind == "node"
+    # Nodes 1 and 3 -> 0-based indices 0 and 2.
+    assert sorted(groups["Inlet"].members.tolist()) == [0, 2]
+
+
+def test_element_only_submodelpart_becomes_a_face_group():
+    """An element-only SubModelPart surfaces as a face MeshGroup indexing faces."""
+    groups = _read(_SUBMODELPARTS).groups
+
+    assert groups["Fluid"].kind == "face"
+    # Elements 1 and 2 -> faces 0 and 1.
+    assert sorted(groups["Fluid"].members.tolist()) == [0, 1]
+
+
+def test_multi_kind_submodelpart_splits_into_suffixed_groups():
+    """A part carrying both nodes and elements becomes two kind-suffixed groups."""
+    groups = _read(_SUBMODELPARTS).groups
+
+    assert "Interface" not in groups
+    assert groups["Interface (nodes)"].kind == "node"
+    assert sorted(groups["Interface (nodes)"].members.tolist()) == [1, 3]
+    assert groups["Interface (faces)"].kind == "face"
+    assert groups["Interface (faces)"].members.tolist() == [0]
+
+
+def test_nested_submodelparts_each_become_their_own_group():
+    """A nested SubModelPart surfaces under its dotted path alongside its parent."""
+    groups = _read(_SUBMODELPARTS).groups
+
+    assert groups["Outer"].kind == "node"
+    assert groups["Outer"].members.tolist() == [0]
+    assert groups["Outer.Inner"].kind == "node"
+    assert groups["Outer.Inner"].members.tolist() == [3]
+
+
+def test_submodelpart_ids_the_mesh_never_defines_are_dropped(tmp_path):
+    """A member id with no matching node/element is dropped, not guessed or raised."""
+    text = (
+        "Begin Nodes\n1 0 0 0\n2 1 0 0\n3 0 1 0\nEnd Nodes\n"
+        "Begin Elements Element2D3N\n1 1 1 2 3\nEnd Elements\n"
+        "Begin SubModelPart Wall\n"
+        "Begin SubModelPartNodes\n1\n99\nEnd SubModelPartNodes\n"
+        "End SubModelPart\n"
+    )
+    groups = _read(_write(tmp_path, "ghost.mdpa", text)).groups
+
+    # Node 99 is never defined; only node 1 (index 0) survives.
+    assert groups["Wall"].members.tolist() == [0]
+
+
+def test_one_d_network_drops_submodelpart_groups(tmp_path):
+    """A 1D (two-node) model with a SubModelPart still returns a Mesh1d, groups dropped."""
+    text = (
+        "Begin Nodes\n1 0 0 0\n2 1 0 0\n3 2 0 0\nEnd Nodes\n"
+        "Begin Elements TrussElement3D2N\n1 1 1 2\n2 1 2 3\nEnd Elements\n"
+        "Begin SubModelPart Cable\n"
+        "Begin SubModelPartNodes\n1\n2\nEnd SubModelPartNodes\n"
+        "End SubModelPart\n"
+    )
+    result = _read(_write(tmp_path, "truss_smp.mdpa", text))
+
+    assert isinstance(result, Mesh1d)
+
+
+def test_a_mesh_without_submodelparts_has_no_groups():
+    """A file carrying no SubModelPart yields an empty groups mapping, not an error."""
+    assert _read(_CUBE).groups == {}
+
+
+def test_submodelpart_conditions_index_faces_for_a_condition_built_mesh(tmp_path):
+    """For a condition-built mesh a part's condition ids (not element ids) index faces."""
+    text = (
+        "Begin Nodes\n1 0 0 0\n2 1 0 0\n3 0 1 0\n4 1 1 0\nEnd Nodes\n"
+        "Begin Conditions SurfaceCondition3D3N\n1 1 1 2 3\n2 1 2 4 3\nEnd Conditions\n"
+        "Begin SubModelPart Boundary\n"
+        "Begin SubModelPartConditions\n1\n2\nEnd SubModelPartConditions\n"
+        "End SubModelPart\n"
+    )
+    groups = _read(_write(tmp_path, "cond_smp.mdpa", text)).groups
+
+    assert groups["Boundary"].kind == "face"
+    assert sorted(groups["Boundary"].members.tolist()) == [0, 1]
+
+
+def test_submodelpart_member_block_without_an_open_part_is_ignored(tmp_path):
+    """A member block with no enclosing SubModelPart is ignored, not a crash."""
+    text = (
+        "Begin Nodes\n1 0 0 0\n2 1 0 0\n3 0 1 0\nEnd Nodes\n"
+        "Begin Elements Element2D3N\n1 1 1 2 3\nEnd Elements\n"
+        "Begin SubModelPartNodes\n1\n2\nEnd SubModelPartNodes\n"
+    )
+    result = _read(_write(tmp_path, "stray.mdpa", text))
+
+    assert result.groups == {}
+
+
+def test_duplicate_submodelpart_member_ids_are_deduped(tmp_path):
+    """A member id listed twice appears once in the group, in first-seen order."""
+    text = (
+        "Begin Nodes\n1 0 0 0\n2 1 0 0\n3 0 1 0\nEnd Nodes\n"
+        "Begin Elements Element2D3N\n1 1 1 2 3\nEnd Elements\n"
+        "Begin SubModelPart Dup\n"
+        "Begin SubModelPartNodes\n1\n1\n2\nEnd SubModelPartNodes\n"
+        "End SubModelPart\n"
+    )
+    groups = _read(_write(tmp_path, "dup.mdpa", text)).groups
+
+    assert groups["Dup"].members.tolist() == [0, 1]
+
+
+def test_unrecognised_inner_block_does_not_break_submodelpart_collection(tmp_path):
+    """A SubModelPartData block inside a part is skipped; its member lists still collect."""
+    text = (
+        "Begin Nodes\n1 0 0 0\n2 1 0 0\n3 0 1 0\nEnd Nodes\n"
+        "Begin Elements Element2D3N\n1 1 1 2 3\nEnd Elements\n"
+        "Begin SubModelPart Part\n"
+        "Begin SubModelPartData\nWEIGHT 1.0\nEnd SubModelPartData\n"
+        "Begin SubModelPartNodes\n1\n3\nEnd SubModelPartNodes\n"
+        "End SubModelPart\n"
+    )
+    groups = _read(_write(tmp_path, "smp_data.mdpa", text)).groups
+
+    assert groups["Part"].kind == "node"
+    assert sorted(groups["Part"].members.tolist()) == [0, 2]
+
+
+def test_multi_kind_submodelpart_on_a_condition_built_mesh(tmp_path):
+    """On a condition-built mesh a node+condition part splits into node and face groups."""
+    text = (
+        "Begin Nodes\n1 0 0 0\n2 1 0 0\n3 0 1 0\n4 1 1 0\nEnd Nodes\n"
+        "Begin Conditions SurfaceCondition3D3N\n1 1 1 2 3\n2 1 2 4 3\nEnd Conditions\n"
+        "Begin SubModelPart Patch\n"
+        "Begin SubModelPartNodes\n1\n4\nEnd SubModelPartNodes\n"
+        "Begin SubModelPartConditions\n2\nEnd SubModelPartConditions\n"
+        "End SubModelPart\n"
+    )
+    groups = _read(_write(tmp_path, "cond_multi.mdpa", text)).groups
+
+    assert groups["Patch (nodes)"].kind == "node"
+    assert sorted(groups["Patch (nodes)"].members.tolist()) == [0, 3]
+    assert groups["Patch (faces)"].kind == "face"
+    assert groups["Patch (faces)"].members.tolist() == [1]
+
+
+def test_nested_submodelparts_sharing_a_leaf_name_do_not_merge(tmp_path):
+    """Two nested parts with the same leaf name stay distinct via their dotted path."""
+    text = (
+        "Begin Nodes\n1 0 0 0\n2 1 0 0\n3 0 1 0\n4 1 1 0\nEnd Nodes\n"
+        "Begin Elements Element2D3N\n1 1 1 2 3\n2 1 2 4 3\nEnd Elements\n"
+        "Begin SubModelPart Fluid\n"
+        "Begin SubModelPart Inlet\n"
+        "Begin SubModelPartNodes\n1\nEnd SubModelPartNodes\n"
+        "End SubModelPart\n"
+        "End SubModelPart\n"
+        "Begin SubModelPart Thermal\n"
+        "Begin SubModelPart Inlet\n"
+        "Begin SubModelPartNodes\n4\nEnd SubModelPartNodes\n"
+        "End SubModelPart\n"
+        "End SubModelPart\n"
+    )
+    groups = _read(_write(tmp_path, "collide.mdpa", text)).groups
+
+    assert groups["Fluid.Inlet"].members.tolist() == [0]
+    assert groups["Thermal.Inlet"].members.tolist() == [3]

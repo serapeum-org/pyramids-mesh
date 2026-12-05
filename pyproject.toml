@@ -57,7 +57,7 @@ dependencies = [
     # standalone `Network` (0.83.0 shipped the TYPES but no entry point that returned them). The
     # driver's 1D2D read, network-layer return and 1D write all require these, so the floor is
     # 0.84.0.
-    "pyramids-core >=0.84.0",
+    "pyramids-core >=0.85.0",
     "numpy >=2.0.0",
 ]
 # scipy, shapely and geopandas are deliberately NOT declared yet. The UGRID
@@ -147,7 +147,7 @@ notebook = [
     # pulls no plotting stack (ADR-0005), so the notebook runtime adds it here rather than
     # the package declaring a plotting dependency. This replaces the standalone
     # `xyzservices` pin — `cleopatra[tiles]` already carries it.
-    "pyramids-core[viz]>=0.84.0",
+    "pyramids-core[viz]>=0.85.0",
 ]
 # Local-only group for exercising the example notebooks against digitalearth's optional
 # plotting backends (interactive / 3d / web) through `ds.plot(..., backend=...)`. This is a
