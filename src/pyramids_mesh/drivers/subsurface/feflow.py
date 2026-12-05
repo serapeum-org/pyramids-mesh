@@ -41,7 +41,7 @@ import numpy as np
 from pyramids.base._errors import FileFormatNotSupportedError
 from pyramids.netcdf.ugrid import MESH_DRIVER_API_VERSION
 
-from pyramids_mesh._base import BaseDriver, ParsedMesh, ParsedVariable
+from pyramids_mesh._base import BaseDriver, ParsedMesh, ParsedVariable, VolumeLayers
 
 # Section headers. A FEFLOW deck opens each section with an all-caps keyword line and the
 # section runs until the next keyword; only these four carry the geometry this reader
@@ -59,6 +59,11 @@ _COOR = "COOR"
 # header (conductivities, etc.).
 _INIT_FLOW = "INIT_I_FLOW"
 _MAT_FLOW = "MAT_I_FLOW"
+
+# A 3-D LAYERED deck (prism/hex): the mesh is a 2-D slice extruded through ``CLASS`` field 5
+# layers. ``COOR`` holds only the slice (x, y); ``ELEV_I`` holds the per-node elevation. The
+# reader builds the 2-D footprint plus a VolumeTopology of ``layers`` cells per column.
+_ELEV = "ELEV_I"
 
 # A FEFLOW v6/v7 deck may store its mesh in a BINARY block (marked by a ``BINARY`` section
 # header and carrying NUL bytes) instead of the ASCII NODE/COOR sections. This reader parses
@@ -199,6 +204,11 @@ class _FeflowReader:
             sections.get(_DIMENS, [])
         )
         scale = self._parse_scale(sections.get(_SCALE, []))
+        layers = self._class_layers(sections)
+        if self._is_layered(sections, n_nodes, n_elements, layers):
+            return self._build_layered(
+                sections, n_nodes, n_elements, nodes_per_element, scale, layers
+            )
         faces = self._parse_nodes(
             sections.get(_NODE, []), n_elements, nodes_per_element
         )
@@ -218,6 +228,140 @@ class _FeflowReader:
             global_attributes={"source": "DHI FEFLOW .fem"},
             topology_dimension=2,
             mesh_name="mesh2d",
+        )
+
+    def _class_layers(self, sections: dict[str, list[str]]) -> int:
+        """Read the layer count from the ``CLASS`` row (field 5); ``0`` if absent.
+
+        A layered FEFLOW deck records its number of vertical layers ``L`` as the fifth field
+        of the ``CLASS`` data row (so ``slices = L + 1``). A 2-D deck leaves it ``0``.
+
+        Args:
+            sections: The grouped keyword sections.
+
+        Returns:
+            int: The declared layer count, or ``0`` when there is none.
+        """
+        rows = sections.get(_CLASS, [])
+        if not rows:
+            return 0
+        parts = rows[0].replace(",", " ").split()
+        try:
+            return int(parts[4])
+        except (IndexError, ValueError):
+            return 0
+
+    def _is_layered(
+        self,
+        sections: dict[str, list[str]],
+        n_nodes: int,
+        n_elements: int,
+        layers: int,
+    ) -> bool:
+        """Report whether the deck is a 3-D layered mesh this reader reconstructs.
+
+        True only when ``CLASS`` declares layers, an ``ELEV_I`` section is present, the node
+        and element counts divide by the slice and layer counts, and ``COOR`` carries just
+        the 2-D slice (``2 * nodes_per_slice`` values) rather than a full 3-D stream.
+        Anything else takes the flat 2-D path.
+
+        Args:
+            sections: The grouped keyword sections.
+            n_nodes: Total node count from ``DIMENS``.
+            n_elements: Total element count from ``DIMENS``.
+            layers: The ``CLASS`` layer count.
+
+        Returns:
+            bool: ``True`` for a reconstructable layered deck.
+        """
+        if layers < 1 or _ELEV not in sections or not sections.get(_NODE):
+            return False
+        slices = layers + 1
+        if n_nodes % slices or n_elements % layers:
+            return False
+        nodes_per_slice = n_nodes // slices
+        coor_count = sum(
+            1
+            for line in sections.get(_COOR, [])
+            for token in line.replace(",", " ").split()
+            if token.strip()
+        )
+        return coor_count == 2 * nodes_per_slice
+
+    def _build_layered(
+        self,
+        sections: dict[str, list[str]],
+        n_nodes: int,
+        n_elements: int,
+        nodes_per_element: int,
+        scale: np.ndarray,
+        layers: int,
+    ) -> ParsedMesh:
+        """Reconstruct a 3-D layered deck as a 2-D footprint plus vertical layering.
+
+        The mesh is a 2-D slice (``COOR``) extruded through ``layers`` layers; node ids are
+        slice-major (``slice = (id-1)//nodes_per_slice``) and the ``NODE`` elements are
+        layer-major (element ``e`` is layer ``e // n_columns`` of column ``e % n_columns``).
+        The 2-D footprint is the slice mesh -- nodes are the slice coordinates, faces are
+        each column's base face (its top-slice nodes, re-indexed slice-local) -- and a
+        :class:`~pyramids_mesh._base.VolumeLayers` records the ``layers`` cells stacked in
+        each column. Per-node elevations (``ELEV_I``) are a follow-up; the topology lands
+        first.
+
+        Args:
+            sections: The grouped keyword sections.
+            n_nodes: Total 3-D node count from ``DIMENS``.
+            n_elements: Total 3-D element count from ``DIMENS``.
+            nodes_per_element: Element valence (prism 6, hex 8).
+            scale: The per-axis ``SCALE`` transform.
+            layers: The layer count from ``CLASS``.
+
+        Returns:
+            ParsedMesh: The 2-D footprint carrying a ``VolumeLayers`` layering payload.
+        """
+        slices = layers + 1
+        nodes_per_slice = n_nodes // slices
+        n_columns = n_elements // layers
+        node_x, node_y, _ = self._parse_coor(
+            sections.get(_COOR, []), nodes_per_slice, scale
+        )
+        base_width = nodes_per_element // 2
+        faces = np.full((n_columns, base_width), _FILL, dtype=np.int64)
+        node_rows = sections.get(_NODE, [])
+        for column in range(n_columns):
+            ids = [
+                int(token)
+                for token in node_rows[column]
+                .replace(",", " ")
+                .split()[:nodes_per_element]
+            ]
+            slice_index = [(identifier - 1) // nodes_per_slice for identifier in ids]
+            top = min(slice_index)
+            base_locals = [
+                ((identifier - 1) % nodes_per_slice) + 1
+                for identifier, sl in zip(ids, slice_index)
+                if sl == top
+            ]
+            faces[column, : len(base_locals)] = base_locals[:base_width]
+        volume = VolumeLayers(
+            layer_count=np.full(n_columns, layers, dtype=np.int64),
+            volume_offset=np.arange(
+                0, (n_columns + 1) * layers, layers, dtype=np.int64
+            ),
+        )
+        return ParsedMesh(
+            node_x=node_x,
+            node_y=node_y,
+            faces=faces,
+            fill_value=_FILL,
+            start_index=1,
+            original_start_index=1,
+            crs=None,
+            variables={},
+            global_attributes={"source": "DHI FEFLOW .fem (layered)"},
+            topology_dimension=2,
+            mesh_name="mesh2d",
+            volume=volume,
         )
 
     def _read_sections(self) -> dict[str, list[str]]:
