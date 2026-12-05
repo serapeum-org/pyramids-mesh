@@ -550,19 +550,21 @@ def _node_bc_variables(node_fields: dict) -> dict:
             ``node_init_wse`` (node INITWSE), ``node_min_erode_elev`` (node MINERODELEV,
             ``-9999`` nodata) and ``bc_type`` (node BCTYPE). Empty when all are sentinel.
     """
+    # A column is surfaced only when some node departs from the sentinel. np.isclose, not
+    # ==/!=, so the float comparison is tolerant (and satisfies SonarCloud S1244).
     surfaced: dict = {}
     init_wse = node_fields["init_wse"]
-    if np.any(init_wse != 0.0):
+    if np.any(~np.isclose(init_wse, 0.0)):
         surfaced["node_init_wse"] = ParsedVariable(
             location="node", shape=init_wse.shape, values=init_wse
         )
     min_erode = node_fields["min_erode"]
-    if np.any(min_erode != _FILL):
+    if np.any(~np.isclose(min_erode, _FILL)):
         surfaced["node_min_erode_elev"] = ParsedVariable(
             location="node", shape=min_erode.shape, values=min_erode, nodata=_FILL
         )
     bc_type = node_fields["bc_type"]
-    if np.any(bc_type != 0.0):
+    if np.any(~np.isclose(bc_type, 0.0)):
         surfaced["bc_type"] = ParsedVariable(
             location="node", shape=bc_type.shape, values=bc_type
         )
