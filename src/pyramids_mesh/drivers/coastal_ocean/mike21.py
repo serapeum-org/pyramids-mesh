@@ -386,12 +386,23 @@ def _writer_boundary_code(dataset, expected: int):
 
 
 def _crs_to_projection(dataset) -> str:
-    """Return the header projection field: the dataset CRS as WKT, else a placeholder.
+    """Return the header projection field for the dataset's CRS.
 
-    A WKT is collapsed onto one line so it stays within the single-line header the reader
-    expects; a dataset with no resolvable CRS writes the DHI-internal ``LONG/LAT`` name,
-    which the reader maps back to ``None``.
+    An integer EPSG on the wrapped mesh (as the reader now produces for a numeric or a bare
+    ``UTM-NN`` / ``LONG/LAT`` projection -- the latter resolved to its WGS84 code) is written
+    as that numeric EPSG, which the reader validates straight back with no datum guess. A WKT
+    is collapsed onto one line so it stays within the single-line header. A dataset with no
+    resolvable CRS writes the DHI-internal ``LONG/LAT`` placeholder, which the reader maps to
+    ``EPSG:4326``.
+
+    Writing the numeric EPSG (rather than re-deriving a DHI name) is what keeps a ``UTM-33``
+    file from round-tripping to a silently wrong projection: ``mesh.crs`` holds ``32633`` but
+    ``crs_wkt`` is unset for an int EPSG, so a WKT-only writer would fall through to the
+    placeholder.
     """
+    crs = getattr(getattr(dataset, "mesh", None), "crs", None)
+    if isinstance(crs, int):
+        return str(crs)
     wkt = getattr(dataset, "crs_wkt", None)
     if wkt:
         return " ".join(str(wkt).split())

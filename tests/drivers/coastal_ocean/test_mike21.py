@@ -805,6 +805,23 @@ class TestMike21Writer:
         dataset = type("_Dataset", (), {"variable_names": ()})()
         assert mike21._writer_boundary_code(dataset, 4) is None
 
+    def test_round_trip_preserves_an_epsg_projection(self, tmp_path):
+        """A UTM-33 mesh round-trips to EPSG:32633, not the LONG/LAT placeholder (review H1).
+
+        S1 resolves ``UTM-33`` to an int ``mesh.crs`` (32633) with ``crs_wkt`` unset; the
+        writer must serialise that EPSG (as a numeric projection the reader validates), not
+        fall through to ``LONG/LAT`` and silently rewrite the file to EPSG:4326.
+        """
+        with pytest.warns(UserWarning, match="assuming WGS84"):
+            before = Mike21Driver().read(_write(tmp_path, _UNIT_SQUARE_LEGACY))
+        assert before.mesh.crs == 32633
+
+        out = tmp_path / "out.mesh"
+        before.io.to_file(str(out), driver="mike21")
+        # the projection is written as the numeric EPSG, so the re-read needs no warning
+        after = Mike21Driver().read(str(out))
+        assert after.mesh.crs == 32633
+
     def test_round_trip_preserves_eum_codes(self, tmp_path):
         """Non-default EUM item/unit codes survive read -> write -> read (M3)."""
         text = (
