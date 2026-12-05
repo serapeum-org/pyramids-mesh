@@ -35,6 +35,7 @@ from __future__ import annotations
 import pyramids  # noqa: F401  # isort:skip
 
 import os
+import re
 
 import numpy as np
 from pyramids.base._errors import FileFormatNotSupportedError
@@ -53,8 +54,11 @@ _NODE = "NODE"
 _COOR = "COOR"
 
 # Parameter/data distribution sections (plan task 9). FEFLOW writes these as run-length
-# ``<value> <id-list>`` rows: INIT_I_FLOW is node-located (initial hydraulic head).
+# ``<value> <id-list>`` rows: INIT_I_FLOW is node-located (initial hydraulic head); MAT_I_FLOW
+# is element-located and nests one named material property per ``<code> <default> "<name>"``
+# header (conductivities, etc.).
 _INIT_FLOW = "INIT_I_FLOW"
+_MAT_FLOW = "MAT_I_FLOW"
 
 # A FEFLOW v6/v7 deck may store its mesh in a BINARY block (marked by a ``BINARY`` section
 # header and carrying NUL bytes) instead of the ASCII NODE/COOR sections. This reader parses
@@ -210,7 +214,7 @@ class _FeflowReader:
             original_start_index=1,
             node_z=node_z,
             crs=None,
-            variables=self._parse_data_variables(sections, n_nodes),
+            variables=self._parse_data_variables(sections, n_nodes, n_elements),
             global_attributes={"source": "DHI FEFLOW .fem"},
             topology_dimension=2,
             mesh_name="mesh2d",
@@ -444,17 +448,19 @@ class _FeflowReader:
         return node_x, node_y, node_z
 
     def _parse_data_variables(
-        self, sections: dict[str, list[str]], n_nodes: int
+        self, sections: dict[str, list[str]], n_nodes: int, n_elements: int
     ) -> dict[str, ParsedVariable]:
         """Surface FEFLOW parameter/data distributions as mesh variables.
 
         Reads the run-length data sections into :class:`ParsedVariable` objects keyed by a
-        readable name. Currently ``INIT_I_FLOW`` becomes a node-located ``initial_head``; a
-        deck without the section yields no variable.
+        readable name: ``INIT_I_FLOW`` becomes a node-located ``initial_head``, and each
+        named property inside ``MAT_I_FLOW`` becomes a face-located (element) variable. A
+        deck without those sections yields no variable.
 
         Args:
             sections: The grouped keyword sections.
             n_nodes: The node count -- the length of a node-located distribution.
+            n_elements: The element count -- the length of an element-located distribution.
 
         Returns:
             dict[str, ParsedVariable]: Data variables, empty when the deck carries none.
@@ -468,7 +474,86 @@ class _FeflowReader:
                 values=self._parse_runlength(init, n_nodes),
                 attributes={"long_name": "FEFLOW initial hydraulic head (INIT_I_FLOW)"},
             )
+        material = sections.get(_MAT_FLOW)
+        if material:
+            for name, values in self._parse_material(material, n_elements).items():
+                variables[self._sanitize_name(name)] = ParsedVariable(
+                    location="face",
+                    shape=(n_elements,),
+                    values=values,
+                    attributes={
+                        "long_name": f"FEFLOW material property (MAT_I_FLOW): {name}"
+                    },
+                )
         return variables
+
+    def _parse_material(
+        self, lines: list[str], n_elements: int
+    ) -> dict[str, np.ndarray]:
+        """Read ``MAT_I_FLOW`` into one element array per named material property.
+
+        The section nests properties: a header row ``<code> <default> "<name>"`` opens a
+        property (its array starts filled with the default), then run-length
+        ``<value> <id-list>`` rows (with wrapped continuation id rows) assign values to
+        elements until the next header. Unassigned elements keep the default.
+
+        Args:
+            lines: The data rows of the ``MAT_I_FLOW`` section.
+            n_elements: The element count the ids index into.
+
+        Returns:
+            dict[str, np.ndarray]: Each property name mapped to its ``(n_elements,)`` array.
+        """
+        properties: dict[str, np.ndarray] = {}
+        current_name: str | None = None
+        current_value: float | None = None
+        for line in lines:
+            if '"' in line:
+                before = line[: line.index('"')].split()
+                current_name = line.split('"')[1]
+                default = (
+                    float(before[1])
+                    if len(before) >= 2 and self._is_value_token(before[1])
+                    else np.nan
+                )
+                properties[current_name] = np.full(
+                    n_elements, default, dtype=np.float64
+                )
+                current_value = None
+                continue
+            if current_name is None:
+                continue
+            tokens = line.replace("\t", " ").split()
+            if not tokens:
+                continue
+            if self._is_value_token(tokens[0]):
+                current_value = float(tokens[0])
+                id_tokens = tokens[1:]
+            else:
+                id_tokens = tokens
+            if current_value is None:
+                continue
+            for identifier in self._parse_id_list(id_tokens):
+                if 1 <= identifier <= n_elements:
+                    properties[current_name][identifier - 1] = current_value
+        return properties
+
+    @staticmethod
+    def _sanitize_name(name: str) -> str:
+        """Turn a FEFLOW property name into a safe, lower-case variable key.
+
+        ``"Conductivity [max]"`` -> ``conductivity_max``: non-alphanumeric runs collapse to
+        a single underscore and the edges are trimmed, so the key is a valid identifier
+        while the original name is kept in the variable's ``long_name`` attribute.
+
+        Args:
+            name: The raw property name from the file.
+
+        Returns:
+            str: The sanitised, lower-case key.
+        """
+        key = re.sub(r"[^0-9a-zA-Z]+", "_", name).strip("_").lower()
+        return key or "property"
 
     def _parse_runlength(self, lines: list[str], length: int) -> np.ndarray:
         """Expand a run-length ``<value> <id-list>`` section into a dense array.

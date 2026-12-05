@@ -71,6 +71,39 @@ def test_initial_head_on_the_committed_disv_nodes_deck():
     assert np.allclose(var.values, 10.0)
 
 
+def test_mat_i_flow_becomes_named_face_variables(tmp_path):
+    """Each named MAT_I_FLOW property becomes a face variable; the default fills the rest."""
+    fem = (
+        f"{_HEADER}DIMENS\n  3   4   3\nSCALE\n 1,0,1,0,1,0\n"
+        "NODE\n 1 2 3\n 1 2 3\n 1 2 3\n 1 2 3\n"
+        "COOR\n 0.0, 1.0, 0.0, 0.0, 0.0, 1.0\n"
+        'MAT_I_FLOW\n100  1.0 "Conductivity [max]"\n  7.0\t 2- 3\n'
+        '102  0.0 "Anisotropy"\n  5.0\t4\nEND\n'
+    )
+    path = tmp_path / "mat.fem"
+    path.write_text(fem)
+    parsed = _FeflowReader(str(path)).build()
+    assert parsed.variables["conductivity_max"].location == "face"
+    assert parsed.variables["conductivity_max"].values.tolist() == [1.0, 7.0, 7.0, 1.0]
+    assert parsed.variables["anisotropy"].values.tolist() == [0.0, 0.0, 0.0, 5.0]
+
+
+def test_mat_i_flow_conductivity_on_the_committed_disv_nodes_deck():
+    """disv_nodes MAT_I_FLOW surfaces 'Conductivity [max]' (default 1.0, 8.64e-04 at id 3)."""
+    from pathlib import Path
+
+    fem = Path(__file__).parent.parent.parent / "data" / "feflow" / "disv_nodes.fem"
+    parsed = _FeflowReader(str(fem)).build()
+    cond = parsed.variables["conductivity_max"]
+    assert cond.location == "face"
+    assert cond.shape == (4842,)
+    assert cond.values[2] == pytest.approx(8.64e-04)  # element id 3 is listed first
+    assert np.isfinite(
+        cond.values
+    ).all()  # every element filled (default where unlisted)
+    assert len(parsed.variables) >= 2  # at least initial_head + a material property
+
+
 def test_a_deck_without_data_sections_has_no_variables(tmp_path):
     """A geometry-only deck surfaces no data variables."""
     parsed = _reader(tmp_path, "").build()
