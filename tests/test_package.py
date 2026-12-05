@@ -42,6 +42,18 @@ def test_ugrid_tier_is_available():
     assert MeshDataset is not None
 
 
+def test_boundary_node_string_primitive_is_available():
+    """`BoundaryNodeString` requires the pyramids-core >=0.85.0 floor (S10).
+
+    The ADCIRC boundary round-trip (S8) builds and reads this primitive, which
+    only exists from pyramids-core 0.85.0 (issue #1741); this asserts the dep
+    floor the package declares actually delivers it.
+    """
+    from pyramids.netcdf.ugrid import BoundaryNodeString
+
+    assert BoundaryNodeString is not None
+
+
 def test_private_upstream_api_this_package_depends_on_still_exists():
     """Canary for the private upstream names the drivers have no public route to.
 
