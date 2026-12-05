@@ -203,13 +203,20 @@ class TestDfsuProjectionWrite:
             (32633, "UTM-33"),
             (32601, "UTM-1"),
             (32660, "UTM-60"),
-            (2271, "LONG/LAT"),  # a non-WGS84 EPSG falls back to the placeholder
-            (None, "LONG/LAT"),
-            ("a wkt string", "LONG/LAT"),
+            (
+                2271,
+                "NON-UTM",
+            ),  # a non-WGS84 EPSG cannot be named -> no-datum placeholder
+            (None, "NON-UTM"),  # no CRS -> placeholder the reader maps back to None
+            ("a wkt string", "NON-UTM"),
         ],
     )
     def test_dfsu_projection(self, crs, expected):
-        """A WGS84 UTM/geographic EPSG inverts to its DHI name; anything else is LONG/LAT."""
+        """A WGS84 UTM/geographic EPSG inverts to its DHI name; anything else is NON-UTM.
+
+        The fallback is NON-UTM, not LONG/LAT: LONG/LAT now resolves to EPSG:4326, so using
+        it for a no-CRS mesh would fabricate a CRS on the round trip.
+        """
         mesh = types.SimpleNamespace(crs=crs)
         assert _dfsu_projection(mesh) == expected
 

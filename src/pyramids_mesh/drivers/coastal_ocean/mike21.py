@@ -36,18 +36,22 @@ _ELEMENT_HEADER = "element header"
 # Default EUM item/unit codes, the fallback the writer emits only when a dataset carries no
 # ``eum_item`` / ``eum_unit`` global attributes -- a read of an EUM header carries them, so a
 # round trip restores the file's own codes. The element type code is chosen from the face
-# width (triangle vs quad) and is not read back. The ``LONG/LAT`` placeholder
-# stands in for a mesh with no resolvable CRS. ``_DEFAULT_BOUNDARY`` is the fallback the
+# width (triangle vs quad) and is not read back. ``_PLACEHOLDER_PROJECTION`` stands in for a
+# mesh with no resolvable CRS. ``_DEFAULT_BOUNDARY`` is the fallback the
 # writer emits only when a dataset carries no ``boundary_code`` variable -- a read of a
 # Mike21 file does carry one, so a round trip restores the real per-node codes.
 _DEFAULT_ITEM = 100079
 _DEFAULT_UNIT = 1000
 _DEFAULT_BOUNDARY = 1
 _MIKE21_ELEMENT_TYPE = {3: 21, 4: 25}
-_PLACEHOLDER_PROJECTION = "LONG/LAT"
+# The projection written for a mesh with no resolvable CRS. It must be a DHI label the
+# reader leaves as None -- NOT ``LONG/LAT``, which now resolves to EPSG:4326 (S1) and would
+# fabricate a CRS on the round trip. ``NON-UTM`` is DHI's non-georeferenced-local name and
+# maps back to None.
+_PLACEHOLDER_PROJECTION = "NON-UTM"
 
 # The smallest valid Mike21 mesh: the unit square split into two counter-clockwise
-# triangles. The projection is a DHI-internal name, so the read leaves `crs` None.
+# triangles. The ``LONG/LAT`` projection resolves to WGS84 geographic (EPSG:4326).
 _MINIMAL_MIKE21_FIXTURE = """100079 1000 4 LONG/LAT
 1 0.0 0.0 0.0 1
 2 1.0 0.0 0.0 1
@@ -79,10 +83,12 @@ class Mike21Driver(BaseDriver):
         (see :func:`_classify_header`). The writer emits the current form.
 
     Documented limitations:
-        - **The projection is mapped to a CRS only when it is real.** A WKT string or an
-          EPSG code that the vendored PROJ validates is carried; a DHI-internal name
-          such as ``UTM-32`` or ``LONG/LAT`` carries no datum and leaves ``crs`` as
-          ``None`` rather than being guessed at.
+        - **The projection is mapped to a CRS.** A WKT string or an EPSG code the vendored
+          PROJ validates is carried as-is; a bare DHI label (``UTM-NN`` / ``LONG/LAT``) is
+          resolved to its WGS84 EPSG with a warning (see
+          :func:`~pyramids_mesh.drivers.coastal_ocean._mike_projection._projection_to_crs`);
+          any other/unknown label (``NON-UTM``, a datum-qualified name) carries no assumable
+          datum and leaves ``crs`` ``None``.
         - The boundary code in each node record (``0`` internal, a positive value for an
           open/land boundary) is carried as a node-located ``boundary_code`` variable and
           round-tripped by the writer. A file whose boundary column is not an integer
@@ -134,11 +140,13 @@ class Mike21Driver(BaseDriver):
             >>> dataset.get("node_z").location
             'node'
 
-        - A DHI-internal projection name carries no datum, so the CRS is left unset
-          rather than guessed:
+        - A bare DHI projection label is resolved to its WGS84 EPSG (``LONG/LAT`` ->
+          ``4326``); a warning, suppressed here to keep the output clean, notes the
+          assumption:
 
             >>> import os
             >>> import tempfile
+            >>> import warnings
             >>> from pyramids_mesh.drivers.coastal_ocean.mike21 import (
             ...     Mike21Driver,
             ...     build_minimal_fixture_mike21,
@@ -146,9 +154,11 @@ class Mike21Driver(BaseDriver):
             >>> with tempfile.TemporaryDirectory() as directory:
             ...     path = os.path.join(directory, "domain.mesh")
             ...     build_minimal_fixture_mike21(path)
-            ...     dataset = Mike21Driver().read(path)
-            >>> dataset.crs_wkt is None
-            True
+            ...     with warnings.catch_warnings():
+            ...         warnings.simplefilter("ignore")
+            ...         dataset = Mike21Driver().read(path)
+            >>> dataset.mesh.crs
+            4326
 
         - The legacy 2-field header -- node count first, then projection, as DHI's own
           ``Oresund.mesh`` and ``odense_rough.mesh`` are written -- reads just like the
@@ -253,8 +263,10 @@ class Mike21Driver(BaseDriver):
         come from the dataset's ``eum_item`` / ``eum_unit`` global attributes (carried by a
         read of an EUM header) and the boundary code from a node-located ``boundary_code``
         variable, each falling back to the documented default when absent.
-        A real CRS (EPSG or WKT) is written as the projection field, else the DHI-internal
-        ``LONG/LAT`` placeholder.
+        A CRS is written as the projection field -- an int EPSG as its numeric code, a WKT
+        string as itself -- else the DHI-internal ``NON-UTM`` placeholder, which the reader
+        maps back to ``None`` (``LONG/LAT`` would be wrong here: it now resolves to
+        EPSG:4326, fabricating a CRS on the round trip).
 
         Args:
             dataset: The :class:`~pyramids.netcdf.ugrid.MeshDataset` to write.
@@ -392,8 +404,9 @@ def _crs_to_projection(dataset) -> str:
     ``UTM-NN`` / ``LONG/LAT`` projection -- the latter resolved to its WGS84 code) is written
     as that numeric EPSG, which the reader validates straight back with no datum guess. A WKT
     is collapsed onto one line so it stays within the single-line header. A dataset with no
-    resolvable CRS writes the DHI-internal ``LONG/LAT`` placeholder, which the reader maps to
-    ``EPSG:4326``.
+    resolvable CRS writes the DHI-internal ``NON-UTM`` placeholder, which the reader maps back
+    to ``None`` -- ``LONG/LAT`` would be wrong, since it now resolves to ``EPSG:4326`` and
+    would fabricate a CRS on the round trip.
 
     Writing the numeric EPSG (rather than re-deriving a DHI name) is what keeps a ``UTM-33``
     file from round-tripping to a silently wrong projection: ``mesh.crs`` holds ``32633`` but

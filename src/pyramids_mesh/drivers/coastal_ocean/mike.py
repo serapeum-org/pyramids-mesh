@@ -271,7 +271,8 @@ class DfsuDriver(BaseDriver):
         ``node_z`` becomes the node elevation and ``boundary_code`` the per-node codes (zeros
         when absent) -- and writes each face-located variable as a DFSU item through
         ``mikeio.Dataset.to_dfs``. The projection is the DHI name for the dataset's CRS
-        (``UTM-NN`` / ``LONG/LAT``), else ``LONG/LAT``.
+        (``UTM-NN`` / ``LONG/LAT``), else the ``NON-UTM`` placeholder (which re-reads as no
+        CRS).
 
         Args:
             dataset: The :class:`~pyramids.netcdf.ugrid.MeshDataset` to write. It must carry
@@ -533,10 +534,12 @@ def _dfsu_projection(mesh) -> str:
     """Return the DHI projection string to write for a mesh's CRS.
 
     Inverts the bare-label resolution the reader does (:func:`_geometry_crs`): a WGS84 UTM
-    EPSG (``326NN``) becomes ``UTM-NN`` and ``EPSG:4326`` becomes ``LONG/LAT``, so a file
-    read and written back keeps its projection name. Any other CRS -- a non-WGS84 EPSG, a
-    WKT string, or ``None`` -- falls back to ``LONG/LAT``, the documented placeholder, since
-    this writer does not translate an arbitrary CRS into a DHI projection.
+    EPSG (``326NN``) becomes ``UTM-NN`` and ``EPSG:4326`` becomes ``LONG/LAT`` (both
+    lossless, since the reader resolves them straight back), so a file read and written back
+    keeps its projection. Any other CRS -- a non-WGS84 EPSG, a WKT string, or ``None`` --
+    falls back to ``NON-UTM``, the no-datum placeholder the reader maps to ``None``. (It must
+    not be ``LONG/LAT``: that now resolves to ``EPSG:4326`` and would fabricate a CRS on the
+    round trip for a mesh that had none.)
 
     Args:
         mesh: The dataset's mesh, carrying ``crs``.
@@ -550,7 +553,7 @@ def _dfsu_projection(mesh) -> str:
             return "LONG/LAT"
         if 32601 <= crs <= 32660:
             return f"UTM-{crs - 32600}"
-    return "LONG/LAT"
+    return "NON-UTM"
 
 
 class _DfsuWriter:

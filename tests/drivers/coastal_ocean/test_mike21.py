@@ -822,6 +822,31 @@ class TestMike21Writer:
         after = Mike21Driver().read(str(out))
         assert after.mesh.crs == 32633
 
+    def test_round_trip_preserves_absent_crs(self, tmp_path):
+        """A mesh with no resolvable CRS round-trips to None, not a fabricated 4326 (review M1).
+
+        S1 maps ``LONG/LAT`` to EPSG:4326, so the writer's no-CRS placeholder must be a label
+        the reader leaves ``None`` (``NON-UTM``) -- writing ``LONG/LAT`` would fabricate 4326.
+        """
+        import warnings as _w
+
+        text = (
+            "999 42 3 NON-UTM\n"
+            "1 0.0 0.0 0.0 1\n2 1.0 0.0 0.0 1\n3 0.0 1.0 0.0 1\n"
+            "1 3 21\n1 1 2 3\n"
+        )
+        with _w.catch_warnings():
+            _w.simplefilter("error")  # NON-UTM must not warn (stays None)
+            before = Mike21Driver().read(_write(tmp_path, text))
+        assert before.mesh.crs is None
+
+        out = tmp_path / "out.mesh"
+        before.io.to_file(str(out), driver="mike21")
+        with _w.catch_warnings():
+            _w.simplefilter("error")
+            after = Mike21Driver().read(str(out))
+        assert after.mesh.crs is None
+
     def test_round_trip_preserves_eum_codes(self, tmp_path):
         """Non-default EUM item/unit codes survive read -> write -> read (M3)."""
         text = (
