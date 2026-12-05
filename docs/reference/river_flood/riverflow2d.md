@@ -68,9 +68,11 @@ RiverFlow2dDriver().write(mesh, "out.fed")
   on `min_erode_elev`.
 - **Boundary conditions are not here.** They live in the companion `.TBA` file, which this
   reader does not consult.
-- **Results are not read here.** RiverFlow2D's native results are a per-timestep
+- **Results are read by a companion driver.** RiverFlow2D's native results are a per-timestep
   `cell_*_[timestamp].textout` series indexed by an `.OUTFILES` file (`.vtk` is an opt-in
-  ParaView export); reading them is not yet implemented.
+  ParaView export). A single `.textout` timestep is read/written by the
+  [`riverflow2d-results`](riverflow2d-results.md) driver; `.OUTFILES`-indexed multi-timestep
+  discovery is a documented follow-up.
 - **No CRS.** A `.FED` carries projected metric coordinates but declares no authority, so
   `crs` is `None` rather than guessed.
 
