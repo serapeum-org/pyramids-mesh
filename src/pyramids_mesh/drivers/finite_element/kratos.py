@@ -11,7 +11,8 @@ the first row. ``Begin Conditions`` is read only when the file has no ``Begin El
 with connectivity -- a condition-only mesh (IGA, some shape-optimisation cases) builds
 from its conditions. ``Begin NodalData`` and ``Begin ElementalData`` become node- and
 face-located data variables, and the per-element property id is kept as a ``property_id``
-variable; ``Begin Properties`` and ``Begin SubModelPart`` are read past.
+variable; ``Begin Properties`` is read past, and each ``Begin SubModelPart`` named set
+becomes a :class:`~pyramids.netcdf.ugrid.MeshGroup` of its nodes or faces on the mesh.
 
 Connectivity drives the topology. A file of three-or-more-node elements becomes a 2D face
 mesh -- each element a fill-padded face row, the Exodus precedent (``exodus.py``), not
@@ -26,9 +27,8 @@ refused -- a point cloud is not a mesh. Node ids are 1-based and resolved throug
 ``None``.
 
 Writing (:meth:`KratosDriver.write`) emits a geometry model part -- nodes and one
-``Begin Elements`` block per face width -- round-tripping a mesh this driver read. Named
-``SubModelPart`` groups need the upstream pyramids-core named-set primitive and are not
-yet carried.
+``Begin Elements`` block per face width -- round-tripping a mesh this driver read. The
+``SubModelPart`` named sets a read carries as ``MeshGroup``s are not yet written back.
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ from collections.abc import Callable
 
 import numpy as np
 from pyramids.base._errors import FileFormatNotSupportedError
-from pyramids.netcdf.ugrid import MESH_DRIVER_API_VERSION, MeshDataset
+from pyramids.netcdf.ugrid import MESH_DRIVER_API_VERSION, MeshDataset, MeshGroup
 
 from pyramids_mesh._base import BaseDriver, ParsedMesh, ParsedVariable
 from pyramids_mesh._text import iter_records, native_id_map
@@ -55,6 +55,19 @@ _ELEMENTS = "ELEMENTS"
 _CONDITIONS = "CONDITIONS"
 _NODAL_DATA = "NODALDATA"
 _ELEMENTAL_DATA = "ELEMENTALDATA"
+# A `Begin SubModelPart <name>` names a set of entities (an inlet, a wall, a material); its
+# nested `Begin SubModelPartNodes`/`SubModelPartElements`/`SubModelPartConditions` blocks
+# list the member ids. Parts may nest.
+_SUBMODELPART = "SUBMODELPART"
+_SUBMODELPART_NODES = "SUBMODELPARTNODES"
+_SUBMODELPART_ELEMENTS = "SUBMODELPARTELEMENTS"
+_SUBMODELPART_CONDITIONS = "SUBMODELPARTCONDITIONS"
+# The inner id-list blocks keyed to the member kind they fill on a part.
+_SUBMODELPART_MEMBER_KEY = {
+    _SUBMODELPART_NODES: "node",
+    _SUBMODELPART_ELEMENTS: "element",
+    _SUBMODELPART_CONDITIONS: "condition",
+}
 
 # An element type name usually ends in the node count followed by `N`: Element3D4N is
 # four nodes, Element2D3N three. Names that do not (VMS3D, MonolithicPFEM22D) take the
@@ -96,16 +109,23 @@ class KratosDriver(BaseDriver):
           recorded for the writer.
         - **Elements build the mesh; Conditions are a fallback.** A file with no
           ``Begin Elements`` connectivity builds from its ``Begin Conditions`` instead
-          (IGA / shape-optimisation surface meshes). ``Properties`` and ``SubModelPart``
-          are read past.
+          (IGA / shape-optimisation surface meshes). ``Properties`` is read past; each
+          ``SubModelPart`` becomes a ``MeshGroup`` (see below).
+        - **SubModelParts become named groups (2D only).** Each ``Begin SubModelPart
+          <name>`` block (its node / element id lists) becomes a
+          :class:`~pyramids.netcdf.ugrid.MeshGroup` per populated kind on
+          ``MeshDataset.groups`` -- a single-kind part under its name, a multi-kind one
+          split into ``"<name> (nodes)"`` / ``"<name> (faces)"``. A nested part is named
+          by its dotted Kratos path (``Fluid.Inlet``), so same-named parts under
+          different parents stay distinct. A 1D ``Mesh1d`` carries no groups.
         - **Data rides along as variables (2D only).** The property id is a ``property_id``
           variable; ``NodalData``/``ElementalData`` become node/face variables (a vector
           block split into per-component scalars). The ``NodalData`` fixity flag is dropped.
           A 1D ``Mesh1d`` carries topology and a CRS only, so none of this is attached to a
           network.
         - **Writing emits a geometry model part.** :meth:`write` round-trips nodes and
-          elements; ``SubModelPart`` groups (need upstream pyramids-core#1740) are not yet
-          written.
+          elements; the ``SubModelPart`` named sets a read carries as ``MeshGroup``s are
+          not yet written back.
         - The format carries no datum, so ``crs`` is ``None``.
 
     Example:
@@ -195,8 +215,8 @@ class KratosDriver(BaseDriver):
         written at full ``float64`` precision, so a projected easting in the millions does
         not lose metres to a fixed number of decimals.
 
-        This writes a geometry model part: ``SubModelPart`` groups (needs the upstream
-        named-set primitive) and arbitrary ``NodalData``/``ElementalData`` are not emitted.
+        This writes a geometry model part: the ``SubModelPart`` named sets a read carries
+        as ``MeshGroup``s, and arbitrary ``NodalData``/``ElementalData``, are not emitted.
 
         Args:
             dataset: The :class:`~pyramids.netcdf.ugrid.MeshDataset` to write.
@@ -312,6 +332,14 @@ class _Scan:
         # Data blocks: (variable_name, [(entity_id, [values...]), ...]).
         self.nodal_data: list[tuple[str, list[tuple[int, list[float]]]]] = []
         self.elemental_data: list[tuple[str, list[tuple[int, list[float]]]]] = []
+        # SubModelParts, keyed by dotted path in file order -> the native member ids of
+        # each kind. A nested part is keyed by its full `Parent.Child` path (Kratos's own
+        # identity), so same-named parts under different parents stay distinct.
+        # `_smp_stack` tracks the open parts for nesting; `_smp_target` is the id list the
+        # current inner block fills.
+        self.submodelparts: dict[str, dict[str, list[int]]] = {}
+        self._smp_stack: list[str] = []
+        self._smp_target: list[int] | None = None
         # The block currently open: `_NODES`, `_ELEMENTS`, `_CONDITIONS`, `_NODAL_DATA`,
         # `_ELEMENTAL_DATA`, or None/other (read past).
         self._block: str | None = None
@@ -329,9 +357,7 @@ class _Scan:
             if upper == _BEGIN:
                 self._open_block(fields)
             elif upper == _END:
-                self._block = None
-                self._group = None
-                self._data_rows = None
+                self._close_block(fields)
             elif self._block == _NODES:
                 self._add_node(keyword, fields)
             elif self._block in (_ELEMENTS, _CONDITIONS) and self._group is not None:
@@ -340,15 +366,22 @@ class _Scan:
                 self._add_data_row(keyword, fields, has_fixity=True)
             elif self._block == _ELEMENTAL_DATA and self._data_rows is not None:
                 self._add_data_row(keyword, fields, has_fixity=False)
+            elif self._smp_target is not None:
+                self._add_submodelpart_id(keyword)
 
     def _open_block(self, fields: list[str]) -> None:
-        """Begin a block, tracking ``Nodes``, ``Elements`` and ``Conditions``.
+        """Begin a block, tracking ``Nodes``, ``Elements``, ``Conditions`` and SubModelParts.
 
         ``Elements`` build the mesh; ``Conditions`` are collected separately and used only
-        as a fallback (see :meth:`build`). ``Properties``/``SubModelPart`` are read past.
+        as a fallback (see :meth:`build`). A ``Begin SubModelPart <name>`` opens a named
+        set whose inner ``SubModelPart{Nodes,Elements,Conditions}`` blocks list member
+        ids; ``Properties`` and any other block are read past.
         """
         block = fields[0].upper() if fields else ""
         self._data_rows = None
+        self._smp_target = None
+        if self._open_submodelpart(block, fields):
+            return
         if block == _NODES:
             self._block = _NODES
             self._group = None
@@ -369,10 +402,78 @@ class _Scan:
             target.append((variable, rows))
             self._data_rows = rows
         else:
-            # A Properties/SubModelPart block (possibly nested): read past it until its
-            # End. A nested opener resets the tracker the same way.
+            # A Properties block, or an unrecognised one (e.g. SubModelPartData inside a
+            # part): read past its rows until its End. The SubModelPart stack is left
+            # untouched, so a part's member blocks are still collected around it.
             self._block = None
             self._group = None
+
+    def _open_submodelpart(self, block: str, fields: list[str]) -> bool:
+        """Open a SubModelPart or one of its member blocks; report whether it was one.
+
+        A ``Begin SubModelPart <name>`` pushes the part onto the stack and registers it
+        keyed by its dotted path (Kratos's own identity), so two nested parts sharing a
+        leaf name -- ``Fluid.Inlet`` vs ``Thermal.Inlet`` -- stay distinct rather than
+        merging. A ``Begin SubModelPart{Nodes,Elements,Conditions}`` points
+        ``_smp_target`` at that part's id list of the matching kind. Any other block is
+        not ours: return ``False`` so :meth:`_open_block` handles it.
+        """
+        if block == _SUBMODELPART:
+            self._smp_stack.append(fields[1] if len(fields) > 1 else "")
+            self.submodelparts.setdefault(
+                ".".join(self._smp_stack),
+                {"node": [], "element": [], "condition": []},
+            )
+            self._block = _SUBMODELPART
+            self._group = None
+            return True
+        if block in _SUBMODELPART_MEMBER_KEY:
+            self._block = block
+            self._group = None
+            self._smp_target = self._submodelpart_id_list(block)
+            return True
+        return False
+
+    def _submodelpart_id_list(self, block: str) -> list[int] | None:
+        """Return the open part's id list for an inner Nodes/Elements/Conditions block.
+
+        ``None`` when no SubModelPart is open (a stray inner block), so its rows are
+        ignored rather than mis-filed.
+        """
+        if not self._smp_stack:
+            return None
+        members = self.submodelparts[".".join(self._smp_stack)]
+        return members[_SUBMODELPART_MEMBER_KEY[block]]
+
+    def _add_submodelpart_id(self, keyword: str) -> None:
+        """Collect one entity id inside a SubModelPart member block.
+
+        Each row is a single native id (a node, element or condition id); the id map
+        resolves it to a 0-based index only at build time, once the mesh is known.
+        """
+        assert self._smp_target is not None  # guarded by the caller
+        self._smp_target.append(_as_int(self.path, self._block, keyword))
+
+    def _close_block(self, fields: list[str]) -> None:
+        """Close the block an ``End`` ends, keeping the SubModelPart stack consistent.
+
+        ``End SubModelPart`` pops the innermost part, so a nested part returns to its
+        parent; ``End SubModelPart{Nodes,Elements,Conditions}`` closes an inner id list
+        but stays inside the part; every other ``End`` just resets the row-routing state.
+        """
+        ending = fields[0].upper() if fields else ""
+        if ending == _SUBMODELPART:
+            if self._smp_stack:
+                self._smp_stack.pop()
+            self._smp_target = None
+            self._block = _SUBMODELPART if self._smp_stack else None
+        elif ending in _SUBMODELPART_MEMBER_KEY:
+            self._smp_target = None
+            self._block = _SUBMODELPART if self._smp_stack else None
+        else:
+            self._block = None
+            self._group = None
+            self._data_rows = None
 
     def _start_group(self, element_type: str) -> _ElementGroup:
         """Build the group for an ``Elements``/``Conditions`` block from its type name.
@@ -499,7 +600,10 @@ class _Scan:
             return self._build_network(chosen, node_map)
         nodal = self._nodal_variables(node_map, len(self.node_ids))
         data_variables = {**nodal, **self._elemental_variables(chosen)}
-        return self._build_mesh2d(chosen, node_map, from_conditions, data_variables)
+        groups = self._submodelpart_groups(node_map, chosen, from_conditions)
+        return self._build_mesh2d(
+            chosen, node_map, from_conditions, data_variables, groups
+        )
 
     def _build_mesh2d(
         self,
@@ -507,6 +611,7 @@ class _Scan:
         node_map: dict[int, int],
         from_conditions: bool,
         data_variables: dict[str, ParsedVariable],
+        groups: list[MeshGroup],
     ) -> ParsedMesh:
         """Build the 2D face mesh from the chosen face groups (>= three nodes each)."""
         faces = self._resolve_faces(chosen, node_map)
@@ -529,6 +634,7 @@ class _Scan:
                 "element_types": types,
                 "geometry_from": "Conditions" if from_conditions else "Elements",
             },
+            groups=groups,
             topology_dimension=2,
             mesh_name="mesh2d",
         )
@@ -573,14 +679,77 @@ class _Scan:
         faces (the same order :meth:`_resolve_faces` uses), so a value lands on its
         element's face; unlisted elements keep ``NaN``.
         """
-        element_index = {
+        element_index = self._element_index(chosen)
+        n_face = len(element_index)
+        return _data_variables(self.elemental_data, element_index, n_face, "face")
+
+    @staticmethod
+    def _element_index(chosen: list[_ElementGroup]) -> dict[int, int]:
+        """Map each chosen element's native id to its 0-based face position.
+
+        The order is the one :meth:`_resolve_faces` emits faces in, so an element id
+        resolves to the face built from that element.
+        """
+        return {
             elem_id: face
             for face, elem_id in enumerate(
                 eid for group in chosen for eid in group.elem_ids
             )
         }
-        n_face = len(element_index)
-        return _data_variables(self.elemental_data, element_index, n_face, "face")
+
+    def _submodelpart_groups(
+        self,
+        node_map: dict[int, int],
+        chosen: list[_ElementGroup],
+        from_conditions: bool,
+    ) -> list[MeshGroup]:
+        """Turn each parsed SubModelPart into a :class:`MeshGroup` per populated kind.
+
+        A Kratos SubModelPart is a multi-kind named set (nodes + elements + conditions),
+        while a ``MeshGroup`` names entities of a single kind, so a part with members of
+        more than one kind becomes one group per kind: a single-kind part keeps its bare
+        name, and a multi-kind part is split into ``"<name> (nodes)"`` / ``"<name>
+        (faces)"`` to keep names unique. Node ids resolve through ``node_map``; face
+        membership resolves through the element-id -> face map, reading a part's element
+        ids for an element-built mesh or its condition ids for a condition-built one
+        (:meth:`build`'s ``from_conditions``). An id the mesh never defined is dropped,
+        and a kind with no surviving member yields no group. A nested part is named by its
+        dotted Kratos path (``Fluid.Inlet``), so same-named parts under different parents
+        do not collide.
+
+        Args:
+            node_map: The node-id -> 0-based-index mapping.
+            chosen: The element groups that built the mesh (their ids index the faces).
+            from_conditions: Whether the mesh was built from conditions, so a part's
+                condition ids (not its element ids) index the faces.
+
+        Returns:
+            list[MeshGroup]: One group per populated kind of each part, in file order.
+        """
+        element_index = self._element_index(chosen)
+        face_kind = "condition" if from_conditions else "element"
+        groups: list[MeshGroup] = []
+        for name, members in self.submodelparts.items():
+            node_members = [node_map[i] for i in members["node"] if i in node_map]
+            face_members = [
+                element_index[i] for i in members[face_kind] if i in element_index
+            ]
+            present = [
+                (kind, found)
+                for kind, found in (("node", node_members), ("face", face_members))
+                if found
+            ]
+            multi = len(present) > 1
+            for kind, found in present:
+                label = "nodes" if kind == "node" else "faces"
+                groups.append(
+                    MeshGroup(
+                        name=f"{name} ({label})" if multi else name,
+                        kind=kind,
+                        members=np.array(list(dict.fromkeys(found)), dtype=np.int64),
+                    )
+                )
+        return groups
 
     def _build_network(
         self, chosen: list[_ElementGroup], node_map: dict[int, int]

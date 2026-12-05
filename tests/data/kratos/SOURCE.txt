@@ -27,6 +27,10 @@ Valid meshes (parse):
   conditions_only_no_elements.mdpa    connectivity only in Begin Conditions (SurfaceCondition3D3N),
                                           no Begin Elements -- the IGA / shape-opt shape; the mesh
                                           is built from the conditions.
+  submodelparts.mdpa                  Begin SubModelPart named sets -> MeshGroups: a node-only part
+                                          (Inlet), an element-only part (Fluid), a multi-kind part
+                                          split into "<name> (nodes)"/"(faces)" (Interface), and a
+                                          nested part (Outer/Inner). A 2-triangle Element2D3N mesh.
 
 Refused (raise FileFormatNotSupportedError):
   model_part_data_only_no_mesh.mdpa   ModelPartData-only auxiliary file, no Begin Nodes -> "no Nodes".
