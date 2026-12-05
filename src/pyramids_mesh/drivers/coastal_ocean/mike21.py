@@ -33,20 +33,25 @@ _NODE_FIELDS = 5
 _ELEMENT_HEADER_FIELDS = 3
 _ELEMENT_HEADER = "element header"
 
-# EUM item/unit codes the reader does not keep; written as documented defaults on a round
-# trip, since the mesh model carries none of them. The element type code is chosen from the
-# face width (triangle vs quad) and is likewise not read back. The ``LONG/LAT`` placeholder
-# stands in for a mesh with no resolvable CRS. ``_DEFAULT_BOUNDARY`` is the fallback the
+# Default EUM item/unit codes, the fallback the writer emits only when a dataset carries no
+# ``eum_item`` / ``eum_unit`` global attributes -- a read of an EUM header carries them, so a
+# round trip restores the file's own codes. The element type code is chosen from the face
+# width (triangle vs quad) and is not read back. ``_PLACEHOLDER_PROJECTION`` stands in for a
+# mesh with no resolvable CRS. ``_DEFAULT_BOUNDARY`` is the fallback the
 # writer emits only when a dataset carries no ``boundary_code`` variable -- a read of a
 # Mike21 file does carry one, so a round trip restores the real per-node codes.
 _DEFAULT_ITEM = 100079
 _DEFAULT_UNIT = 1000
 _DEFAULT_BOUNDARY = 1
 _MIKE21_ELEMENT_TYPE = {3: 21, 4: 25}
-_PLACEHOLDER_PROJECTION = "LONG/LAT"
+# The projection written for a mesh with no resolvable CRS. It must be a DHI label the
+# reader leaves as None -- NOT ``LONG/LAT``, which now resolves to EPSG:4326 (S1) and would
+# fabricate a CRS on the round trip. ``NON-UTM`` is DHI's non-georeferenced-local name and
+# maps back to None.
+_PLACEHOLDER_PROJECTION = "NON-UTM"
 
 # The smallest valid Mike21 mesh: the unit square split into two counter-clockwise
-# triangles. The projection is a DHI-internal name, so the read leaves `crs` None.
+# triangles. The ``LONG/LAT`` projection resolves to WGS84 geographic (EPSG:4326).
 _MINIMAL_MIKE21_FIXTURE = """100079 1000 4 LONG/LAT
 1 0.0 0.0 0.0 1
 2 1.0 0.0 0.0 1
@@ -78,10 +83,12 @@ class Mike21Driver(BaseDriver):
         (see :func:`_classify_header`). The writer emits the current form.
 
     Documented limitations:
-        - **The projection is mapped to a CRS only when it is real.** A WKT string or an
-          EPSG code that the vendored PROJ validates is carried; a DHI-internal name
-          such as ``UTM-32`` or ``LONG/LAT`` carries no datum and leaves ``crs`` as
-          ``None`` rather than being guessed at.
+        - **The projection is mapped to a CRS.** A WKT string or an EPSG code the vendored
+          PROJ validates is carried as-is; a bare DHI label (``UTM-NN`` / ``LONG/LAT``) is
+          resolved to its WGS84 EPSG with a warning (see
+          :func:`~pyramids_mesh.drivers.coastal_ocean._mike_projection._projection_to_crs`);
+          any other/unknown label (``NON-UTM``, a datum-qualified name) carries no assumable
+          datum and leaves ``crs`` ``None``.
         - The boundary code in each node record (``0`` internal, a positive value for an
           open/land boundary) is carried as a node-located ``boundary_code`` variable and
           round-tripped by the writer. A file whose boundary column is not an integer
@@ -133,11 +140,13 @@ class Mike21Driver(BaseDriver):
             >>> dataset.get("node_z").location
             'node'
 
-        - A DHI-internal projection name carries no datum, so the CRS is left unset
-          rather than guessed:
+        - A bare DHI projection label is resolved to its WGS84 EPSG (``LONG/LAT`` ->
+          ``4326``); a warning, suppressed here to keep the output clean, notes the
+          assumption:
 
             >>> import os
             >>> import tempfile
+            >>> import warnings
             >>> from pyramids_mesh.drivers.coastal_ocean.mike21 import (
             ...     Mike21Driver,
             ...     build_minimal_fixture_mike21,
@@ -145,9 +154,11 @@ class Mike21Driver(BaseDriver):
             >>> with tempfile.TemporaryDirectory() as directory:
             ...     path = os.path.join(directory, "domain.mesh")
             ...     build_minimal_fixture_mike21(path)
-            ...     dataset = Mike21Driver().read(path)
-            >>> dataset.crs_wkt is None
-            True
+            ...     with warnings.catch_warnings():
+            ...         warnings.simplefilter("ignore")
+            ...         dataset = Mike21Driver().read(path)
+            >>> dataset.mesh.crs
+            4326
 
         - The legacy 2-field header -- node count first, then projection, as DHI's own
           ``Oresund.mesh`` and ``odense_rough.mesh`` are written -- reads just like the
@@ -247,12 +258,15 @@ class Mike21Driver(BaseDriver):
         present, else ``0``; a triangle in a quad-width table is padded with a trailing
         ``0`` node id, the format's own convention.
 
-        The EUM item and unit codes and the element type code are not carried on the mesh
-        model, so they are written as documented defaults; the reader does not read them
-        back. The per-node boundary code *is* round-tripped: it is taken from a
-        node-located ``boundary_code`` variable when present, else the documented default.
-        A real CRS (EPSG or WKT) is written as the projection field, else the DHI-internal
-        ``LONG/LAT`` placeholder.
+        The element type code is chosen from the face width and is not read back. The EUM
+        item/unit codes and the per-node boundary code *are* round-tripped: the EUM codes
+        come from the dataset's ``eum_item`` / ``eum_unit`` global attributes (carried by a
+        read of an EUM header) and the boundary code from a node-located ``boundary_code``
+        variable, each falling back to the documented default when absent.
+        A CRS is written as the projection field -- an int EPSG as its numeric code, a WKT
+        string as itself -- else the DHI-internal ``NON-UTM`` placeholder, which the reader
+        maps back to ``None`` (``LONG/LAT`` would be wrong here: it now resolves to
+        EPSG:4326, fabricating a CRS on the round trip).
 
         Args:
             dataset: The :class:`~pyramids.netcdf.ugrid.MeshDataset` to write.
@@ -292,13 +306,12 @@ class Mike21Driver(BaseDriver):
         node_y = np.asarray(mesh.node_y, dtype=np.float64)
         node_z = _writer_node_z(dataset, len(node_x))
         boundary = _writer_boundary_code(dataset, len(node_x))
+        eum_item, eum_unit = _writer_eum_codes(dataset)
         max_nodes = faces.shape[1] if faces.ndim == 2 else 3
         type_code = _MIKE21_ELEMENT_TYPE.get(max_nodes, _MIKE21_ELEMENT_TYPE[3])
         projection = _crs_to_projection(dataset)
         with open(path, "w", encoding="utf-8") as handle:
-            handle.write(
-                f"{_DEFAULT_ITEM} {_DEFAULT_UNIT} {len(node_x)} {projection}\n"
-            )
+            handle.write(f"{eum_item} {eum_unit} {len(node_x)} {projection}\n")
             for index in range(len(node_x)):
                 z = 0.0 if node_z is None else float(node_z[index])
                 code = _DEFAULT_BOUNDARY if boundary is None else int(boundary[index])
@@ -343,6 +356,26 @@ def _boundary_code_variables(codes: list[int | None]) -> dict[str, ParsedVariabl
     }
 
 
+def _writer_eum_codes(dataset) -> tuple[int, int]:
+    """Return the EUM (item, unit) codes to write: the dataset's carried pair, else defaults.
+
+    A dataset read from a Mike21 EUM header carries ``eum_item`` / ``eum_unit`` in its
+    global attributes (see :meth:`_Mike21Scan.build`), so a round trip restores the file's
+    original codes; a mesh built elsewhere, or read from a legacy header, has none and the
+    documented defaults are written.
+
+    Args:
+        dataset: The dataset being written.
+
+    Returns:
+        tuple[int, int]: The ``(item, unit)`` codes for the header line.
+    """
+    attributes = getattr(dataset, "global_attributes", None) or {}
+    item = attributes.get("eum_item", _DEFAULT_ITEM)
+    unit = attributes.get("eum_unit", _DEFAULT_UNIT)
+    return int(item), int(unit)
+
+
 def _writer_node_z(dataset, expected: int):
     """Return the ``node_z`` column for a writer, or ``None`` when absent or mis-sized."""
     if "node_z" not in dataset.variable_names:
@@ -365,12 +398,24 @@ def _writer_boundary_code(dataset, expected: int):
 
 
 def _crs_to_projection(dataset) -> str:
-    """Return the header projection field: the dataset CRS as WKT, else a placeholder.
+    """Return the header projection field for the dataset's CRS.
 
-    A WKT is collapsed onto one line so it stays within the single-line header the reader
-    expects; a dataset with no resolvable CRS writes the DHI-internal ``LONG/LAT`` name,
-    which the reader maps back to ``None``.
+    An integer EPSG on the wrapped mesh (as the reader now produces for a numeric or a bare
+    ``UTM-NN`` / ``LONG/LAT`` projection -- the latter resolved to its WGS84 code) is written
+    as that numeric EPSG, which the reader validates straight back with no datum guess. A WKT
+    is collapsed onto one line so it stays within the single-line header. A dataset with no
+    resolvable CRS writes the DHI-internal ``NON-UTM`` placeholder, which the reader maps back
+    to ``None`` -- ``LONG/LAT`` would be wrong, since it now resolves to ``EPSG:4326`` and
+    would fabricate a CRS on the round trip.
+
+    Writing the numeric EPSG (rather than re-deriving a DHI name) is what keeps a ``UTM-33``
+    file from round-tripping to a silently wrong projection: ``mesh.crs`` holds ``32633`` but
+    ``crs_wkt`` is unset for an int EPSG, so a WKT-only writer would fall through to the
+    placeholder.
     """
+    crs = getattr(getattr(dataset, "mesh", None), "crs", None)
+    if isinstance(crs, int):
+        return str(crs)
     wkt = getattr(dataset, "crs_wkt", None)
     if wkt:
         return " ".join(str(wkt).split())
@@ -523,6 +568,93 @@ def _classify_header(tokens: list[str]) -> tuple[int, int] | None:
     return (node_count, projection_index) if node_count > 0 else None
 
 
+def _header_candidates(
+    tokens: list[str], classified: tuple[int, int]
+) -> list[tuple[int, int]]:
+    """Return the header interpretations to try, in priority order.
+
+    Most headers have a single interpretation. A header that :func:`_classify_header` read
+    as EUM (projection at index 3) but whose first field is itself a positive integer is
+    *also* a plausible legacy header (count at index 0) -- the ambiguous ``399 123 456
+    Zone`` case -- so the legacy reading is offered as a fallback candidate. EUM stays
+    first, so a genuine EUM header whose count is consistent is still chosen.
+
+    Args:
+        tokens: The whitespace-split header fields.
+        classified: The primary ``(node_count, projection_index)`` from
+            :func:`_classify_header`.
+
+    Returns:
+        list[tuple[int, int]]: ``[(count, projection_index), ...]``, EUM-first when
+        ambiguous.
+    """
+    candidates = [classified]
+    _, projection_index = classified
+    if (
+        projection_index == 3
+        and len(tokens) >= 2
+        and _is_int(tokens[0])
+        and int(tokens[0]) > 0
+    ):
+        legacy = (int(tokens[0]), 1)
+        if legacy != classified:
+            candidates.append(legacy)
+    return candidates
+
+
+def _node_count_consumes_file(lines: list[list[str]], node_count: int) -> bool:
+    """Report whether ``node_count`` leaves a consistent element block to the file's end.
+
+    A well-formed Mike21 file is one header line, ``node_count`` node records, one element
+    header, then that header's element count of records -- so the total non-blank line count
+    is fully determined by ``node_count`` and the element count. The check reads only the
+    element header at ``1 + node_count`` and compares the implied total to the real one, so
+    it can disambiguate two candidate counts without parsing every record.
+
+    Args:
+        lines: The file's non-blank lines, whitespace-split (the header included).
+        node_count: The candidate node count to test.
+
+    Returns:
+        bool: ``True`` when the candidate yields an element header in place and consumes the
+        file exactly.
+    """
+    element_header_index = 1 + node_count
+    if element_header_index >= len(lines):
+        return False
+    element_header = lines[element_header_index]
+    if len(element_header) < _ELEMENT_HEADER_FIELDS or not (
+        _is_int(element_header[0]) and _is_int(element_header[1])
+    ):
+        return False
+    element_count = int(element_header[0])
+    if element_count <= 0:
+        return False
+    return len(lines) == 1 + node_count + 1 + element_count
+
+
+def _pick_consistent_header(
+    lines: list[list[str]], candidates: list[tuple[int, int]]
+) -> tuple[int, int]:
+    """Choose the first candidate whose node count is consistent with the file.
+
+    Returns the first candidate that :func:`_node_count_consumes_file` accepts, else the
+    first candidate unchanged -- so an unambiguous header is returned as-is and a genuinely
+    malformed file falls back to the primary classification (keeping its error message).
+
+    Args:
+        lines: The file's non-blank, whitespace-split lines.
+        candidates: The ordered candidates from :func:`_header_candidates`.
+
+    Returns:
+        tuple[int, int]: The chosen ``(node_count, projection_index)``.
+    """
+    for candidate in candidates:
+        if _node_count_consumes_file(lines, candidate[0]):
+            return candidate
+    return candidates[0]
+
+
 class _Mike21Scan:
     """One Mike21 file's records, read in the fixed order the format lays them out."""
 
@@ -578,9 +710,15 @@ class _Mike21Scan:
             raise FileFormatNotSupportedError(
                 f"{self.path!r} is empty: a Mike21 mesh starts with a header line"
             )
-        node_count, crs = self._read_header()
+        node_count, crs, eum_item, eum_unit = self._read_header()
         node_ids, node_x, node_y, node_z, boundary_codes = self._read_nodes(node_count)
         faces = self._read_elements(native_id_map(node_ids))
+        global_attributes: dict[str, object] = {"source": "DHI Mike21 mesh"}
+        # The header's EUM item/unit codes are carried so the writer round-trips them
+        # instead of overwriting with the defaults; a legacy header has none.
+        if eum_item is not None:
+            global_attributes["eum_item"] = eum_item
+            global_attributes["eum_unit"] = eum_unit
         return ParsedMesh(
             node_x=np.array(node_x, dtype=np.float64),
             node_y=np.array(node_y, dtype=np.float64),
@@ -594,12 +732,12 @@ class _Mike21Scan:
             node_z=np.array(node_z, dtype=np.float64),
             crs=crs,
             variables=_boundary_code_variables(boundary_codes),
-            global_attributes={"source": "DHI Mike21 mesh"},
+            global_attributes=global_attributes,
             topology_dimension=2,
             mesh_name="mesh2d",
         )
 
-    def _read_header(self) -> tuple[int, str | int | None]:
+    def _read_header(self) -> tuple[int, str | int | None, int | None, int | None]:
         """Read the header in either layout: EUM 4-field or legacy 2-field.
 
         The current form is ``<eum_item> <eum_unit> <node_count> <projection...>`` and
@@ -607,7 +745,9 @@ class _Mike21Scan:
         tells them apart and locates the node count and the projection field.
 
         Returns:
-            tuple[int, str | int | None]: The node count and the mapped CRS.
+            tuple[int, str | int | None, int | None, int | None]: The node count, the mapped
+            CRS, and the EUM item and unit codes -- the latter two present only for an EUM
+            header (``None`` for a legacy one), so the writer can round-trip them.
 
         Raises:
             FileFormatNotSupportedError: If the first line is neither header layout.
@@ -630,7 +770,20 @@ class _Mike21Scan:
                 f"either '<eum_item> <eum_unit> <node_count> <projection>' or the "
                 f"legacy '<node_count> <projection>', found {header!r}"
             )
-        node_count, projection_index = classified
+        # The EUM and legacy layouts can collide: `399 123 456 Zone` classifies as EUM
+        # (count 456) but is also a plausible legacy header (count 399, projection
+        # `123 456 Zone`). Resolve it by the records actually present -- the count that
+        # consumes the file wins -- so a legacy header whose projection starts with integers
+        # is not misread as EUM. Unambiguous headers have a single candidate and are
+        # unaffected; a genuinely malformed file falls back to the primary classification so
+        # its error message is unchanged.
+        node_count, projection_index = _pick_consistent_header(
+            self.lines, _header_candidates(header, classified)
+        )
+        # An EUM header (projection at index 3) leads with the item and unit codes; a legacy
+        # header (projection at index 1) carries neither.
+        eum_item = int(header[0]) if projection_index == 3 else None
+        eum_unit = int(header[1]) if projection_index == 3 else None
         # The projection is everything after the node count, taken from the raw header
         # line so a WKT string keeps its internal spacing rather than being re-joined on
         # single spaces. The header is always the first non-blank line, so raw_lines[0].
@@ -639,7 +792,12 @@ class _Mike21Scan:
         projection_text = (
             projection[projection_index] if len(projection) > projection_index else ""
         )
-        return node_count, _projection_to_crs(projection_text.strip())
+        return (
+            node_count,
+            _projection_to_crs(projection_text.strip()),
+            eum_item,
+            eum_unit,
+        )
 
     def _read_nodes(
         self, node_count: int

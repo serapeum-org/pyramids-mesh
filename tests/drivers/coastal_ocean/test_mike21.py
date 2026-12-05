@@ -33,7 +33,8 @@ _UNIT_SQUARE = """100079 1000 4 LONG/LAT
 """
 
 # The same unit square under the legacy 2-field header "<n_nodes> <projection>" (issue
-# #92). ``UTM-33`` is a DHI-internal name, so the read leaves ``crs`` None.
+# #92). ``UTM-33`` is a bare DHI label, now resolved to WGS84 UTM-33 (EPSG:32633) with a
+# warning (S1).
 _UNIT_SQUARE_LEGACY = """4 UTM-33
 1 0.0 0.0 0.0 1
 2 1.0 0.0 0.0 1
@@ -117,9 +118,25 @@ def test_mike21_quad_padding_zero_becomes_fill(tmp_path):
     assert rows[1] == [0, 2, 3, -1]
 
 
-def test_mike21_unknown_projection_leaves_crs_none(tmp_path):
-    """A DHI-internal projection name carries no datum, so the CRS is left unset."""
-    dataset = Mike21Driver().read(_write(tmp_path, _UNIT_SQUARE))
+def test_mike21_bare_longlat_resolves_to_wgs84(tmp_path):
+    """The bare ``LONG/LAT`` label resolves to WGS84 geographic (EPSG:4326), with a warning (S1)."""
+    with pytest.warns(UserWarning, match="assuming WGS84"):
+        dataset = Mike21Driver().read(_write(tmp_path, _UNIT_SQUARE))
+
+    # The resolved EPSG lands on the wrapped mesh, like the existing EPSG-code path. (The
+    # dataset-level crs_wkt/epsg stays unset for an int EPSG in the 2-D construct path --
+    # a pre-existing _base contract, guarded by test_base.py, not S1's to change.)
+    assert dataset.mesh.crs == 4326
+
+
+def test_mike21_unknown_projection_label_leaves_crs_none(tmp_path):
+    """A label whose datum cannot be assumed (``NON-UTM``) leaves the CRS unset, no warning."""
+    import warnings as _w
+
+    text = _UNIT_SQUARE.replace("LONG/LAT", "NON-UTM")
+    with _w.catch_warnings():
+        _w.simplefilter("error")
+        dataset = Mike21Driver().read(_write(tmp_path, text))
 
     assert dataset.crs_wkt is None
     assert dataset.mesh.crs is None
@@ -435,11 +452,29 @@ def test_mike21_legacy_header_epsg_projection_is_carried(tmp_path):
     assert dataset.mesh.crs == 32632
 
 
-def test_mike21_legacy_header_internal_name_leaves_crs_none(tmp_path):
-    """A DHI-internal projection name after a legacy header leaves ``crs`` None."""
-    dataset = Mike21Driver().read(_write(tmp_path, _UNIT_SQUARE_LEGACY))
+def test_mike21_ambiguous_header_disambiguated_by_records(tmp_path):
+    """An ambiguous header is read with the count the records actually support (M4).
 
-    assert dataset.mesh.crs is None
+    ``3 11 22 ZONE`` classifies as EUM (count 22) but is also a plausible legacy header
+    (count 3, projection ``11 22 ZONE``). The file holds 3 node records, so the EUM reading
+    runs out and only the legacy count 3 consumes the file; the reader must pick legacy.
+    """
+    text = (
+        "3 11 22 ZONE\n"
+        "1 0.0 0.0 0.0 1\n2 1.0 0.0 0.0 1\n3 0.0 1.0 0.0 1\n"
+        "1 3 21\n1 1 2 3\n"
+    )
+    dataset = Mike21Driver().read(_write(tmp_path, text))
+
+    assert (dataset.mesh.n_node, dataset.mesh.n_face) == (3, 1)
+
+
+def test_mike21_legacy_header_bare_utm_resolves_to_wgs84(tmp_path):
+    """A bare ``UTM-33`` after a legacy header resolves to WGS84 UTM-33 (EPSG:32633) (S1)."""
+    with pytest.warns(UserWarning, match="assuming WGS84"):
+        dataset = Mike21Driver().read(_write(tmp_path, _UNIT_SQUARE_LEGACY))
+
+    assert dataset.mesh.crs == 32633
 
 
 def test_mike21_legacy_header_reads_mixed_quad_and_triangle(tmp_path):
@@ -769,6 +804,94 @@ class TestMike21Writer:
         """`_writer_boundary_code` returns None when the dataset carries no code column."""
         dataset = type("_Dataset", (), {"variable_names": ()})()
         assert mike21._writer_boundary_code(dataset, 4) is None
+
+    def test_round_trip_preserves_an_epsg_projection(self, tmp_path):
+        """A UTM-33 mesh round-trips to EPSG:32633, not the LONG/LAT placeholder (review H1).
+
+        S1 resolves ``UTM-33`` to an int ``mesh.crs`` (32633) with ``crs_wkt`` unset; the
+        writer must serialise that EPSG (as a numeric projection the reader validates), not
+        fall through to ``LONG/LAT`` and silently rewrite the file to EPSG:4326.
+        """
+        with pytest.warns(UserWarning, match="assuming WGS84"):
+            before = Mike21Driver().read(_write(tmp_path, _UNIT_SQUARE_LEGACY))
+        assert before.mesh.crs == 32633
+
+        out = tmp_path / "out.mesh"
+        before.io.to_file(str(out), driver="mike21")
+        # the projection is written as the numeric EPSG, so the re-read needs no warning
+        after = Mike21Driver().read(str(out))
+        assert after.mesh.crs == 32633
+
+    def test_round_trip_preserves_absent_crs(self, tmp_path):
+        """A mesh with no resolvable CRS round-trips to None, not a fabricated 4326 (review M1).
+
+        S1 maps ``LONG/LAT`` to EPSG:4326, so the writer's no-CRS placeholder must be a label
+        the reader leaves ``None`` (``NON-UTM``) -- writing ``LONG/LAT`` would fabricate 4326.
+        """
+        import warnings as _w
+
+        text = (
+            "999 42 3 NON-UTM\n"
+            "1 0.0 0.0 0.0 1\n2 1.0 0.0 0.0 1\n3 0.0 1.0 0.0 1\n"
+            "1 3 21\n1 1 2 3\n"
+        )
+        with _w.catch_warnings():
+            _w.simplefilter("error")  # NON-UTM must not warn (stays None)
+            before = Mike21Driver().read(_write(tmp_path, text))
+        assert before.mesh.crs is None
+
+        out = tmp_path / "out.mesh"
+        before.io.to_file(str(out), driver="mike21")
+        with _w.catch_warnings():
+            _w.simplefilter("error")
+            after = Mike21Driver().read(str(out))
+        assert after.mesh.crs is None
+
+    def test_round_trip_preserves_eum_codes(self, tmp_path):
+        """Non-default EUM item/unit codes survive read -> write -> read (M3)."""
+        text = (
+            "999 42 3 NON-UTM\n"
+            "1 0.0 0.0 0.0 1\n2 1.0 0.0 0.0 1\n3 0.0 1.0 0.0 1\n"
+            "1 3 21\n1 1 2 3\n"
+        )
+        before = Mike21Driver().read(_write(tmp_path, text))
+        assert before.global_attributes["eum_item"] == 999
+        assert before.global_attributes["eum_unit"] == 42
+
+        out = tmp_path / "out.mesh"
+        before.io.to_file(str(out), driver="mike21")
+        assert out.read_text(encoding="utf-8").splitlines()[0].startswith("999 42 3")
+
+        after = Mike21Driver().read(str(out))
+        assert after.global_attributes["eum_item"] == 999
+        assert after.global_attributes["eum_unit"] == 42
+
+    def test_legacy_header_has_no_eum_codes_and_writer_uses_defaults(self, tmp_path):
+        """A legacy header carries no EUM codes, so the writer emits the documented defaults."""
+        import warnings as _w
+
+        text = (
+            "3 NON-UTM\n"
+            "1 0.0 0.0 0.0 1\n2 1.0 0.0 0.0 1\n3 0.0 1.0 0.0 1\n"
+            "1 3 21\n1 1 2 3\n"
+        )
+        with _w.catch_warnings():
+            _w.simplefilter("error")  # NON-UTM must not warn
+            before = Mike21Driver().read(_write(tmp_path, text))
+        assert "eum_item" not in before.global_attributes
+
+        out = tmp_path / "out.mesh"
+        before.io.to_file(str(out), driver="mike21")
+        header = out.read_text(encoding="utf-8").splitlines()[0]
+        assert header.startswith(f"{mike21._DEFAULT_ITEM} {mike21._DEFAULT_UNIT} 3")
+
+    def test_writer_eum_codes_defaults_when_absent(self):
+        """`_writer_eum_codes` falls back to the defaults when no codes are carried."""
+        dataset = type("_Dataset", (), {"global_attributes": {}})()
+        assert mike21._writer_eum_codes(dataset) == (
+            mike21._DEFAULT_ITEM,
+            mike21._DEFAULT_UNIT,
+        )
 
     def test_triangle_in_a_quad_table_pads_with_zero(self, tmp_path):
         """A mixed quad+triangle mesh round-trips, the triangle padded to the quad width."""

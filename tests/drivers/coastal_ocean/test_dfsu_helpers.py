@@ -16,7 +16,9 @@ from pyramids.base._errors import FileFormatNotSupportedError
 
 from pyramids_mesh.drivers.coastal_ocean.mike import (
     _boundary_code_variable,
+    _dfsu_projection,
     _DfsuReader,
+    _DfsuWriter,
     _geometry_crs,
     _geometry_kind,
     _is_uniform_sigma,
@@ -39,10 +41,21 @@ def _named_geometry(class_name, **attrs):
 class TestGeometryCrs:
     """D1 -- the DFSU projection mikeio exposes is surfaced, not dropped."""
 
-    @pytest.mark.parametrize("label", ["UTM-33", "UTM-32", "LONG/LAT", "NON-UTM"])
-    def test_dhi_label_is_not_guessed(self, label):
-        """A DHI-internal projection label maps to ``None`` rather than a fake CRS."""
-        assert _geometry_crs(_geometry(label)) is None
+    @pytest.mark.parametrize(
+        "label, epsg", [("UTM-33", 32633), ("UTM-32", 32632), ("LONG/LAT", 4326)]
+    )
+    def test_bare_dhi_label_resolves_to_wgs84(self, label, epsg):
+        """A bare UTM-NN / LONG-LAT label resolves to its WGS84 EPSG, with a warning (S1)."""
+        with pytest.warns(UserWarning, match="assuming WGS84"):
+            assert _geometry_crs(_geometry(label)) == epsg
+
+    def test_unknown_label_stays_none(self):
+        """A label whose datum cannot be assumed (e.g. ``NON-UTM``) stays ``None``."""
+        import warnings as _w
+
+        with _w.catch_warnings():
+            _w.simplefilter("error")
+            assert _geometry_crs(_geometry("NON-UTM")) is None
 
     def test_missing_projection_is_none(self):
         """A geometry with no projection (``None``) maps to ``None``."""
@@ -178,3 +191,52 @@ class TestBoundaryCodeVariable:
         """A codes array that does not match the node count is skipped, not forced."""
         geometry = types.SimpleNamespace(codes=[0, 1, 1])
         assert _boundary_code_variable(geometry, 4) is None
+
+
+class TestDfsuProjectionWrite:
+    """D5 -- the DHI projection string the writer emits for a dataset's CRS."""
+
+    @pytest.mark.parametrize(
+        "crs, expected",
+        [
+            (4326, "LONG/LAT"),
+            (32633, "UTM-33"),
+            (32601, "UTM-1"),
+            (32660, "UTM-60"),
+            (
+                2271,
+                "NON-UTM",
+            ),  # a non-WGS84 EPSG cannot be named -> no-datum placeholder
+            (None, "NON-UTM"),  # no CRS -> placeholder the reader maps back to None
+            ("a wkt string", "NON-UTM"),
+        ],
+    )
+    def test_dfsu_projection(self, crs, expected):
+        """A WGS84 UTM/geographic EPSG inverts to its DHI name; anything else is NON-UTM.
+
+        The fallback is NON-UTM, not LONG/LAT: LONG/LAT now resolves to EPSG:4326, so using
+        it for a no-CRS mesh would fabricate a CRS on the round trip.
+        """
+        mesh = types.SimpleNamespace(crs=crs)
+        assert _dfsu_projection(mesh) == expected
+
+
+class TestDfsuWriterTimeIndex:
+    """D5 -- the writer's seconds-from-start -> datetime reconstruction."""
+
+    def test_time_index_from_seconds(self):
+        """A variable's seconds time axis becomes a datetime index with the same spacing."""
+        import pandas as pd
+
+        variable = types.SimpleNamespace(attributes={"time_values": [0.0, 3600.0]})
+        index = _DfsuWriter._time_index(pd, variable, 2)
+        assert len(index) == 2
+        assert (index[1] - index[0]).total_seconds() == 3600.0
+
+    def test_time_index_fallback_without_time_values(self):
+        """With no time axis, a 1-second-step index of the right length is synthesised."""
+        import pandas as pd
+
+        variable = types.SimpleNamespace(attributes={})
+        index = _DfsuWriter._time_index(pd, variable, 3)
+        assert len(index) == 3

@@ -101,9 +101,11 @@ def test_cell_centres_populate_face_xy():
     assert len(mesh.face_x) == 724
 
 
-def test_dhi_projection_name_is_not_guessed_as_crs():
-    """DHI's internal projection name is not forced into a CRS."""
-    assert _read().mesh.crs is None
+def test_dhi_projection_name_resolves_to_wgs84_utm():
+    """Odense's bare ``UTM-33`` label resolves to WGS84 UTM-33 (EPSG:32633), with a warning (S1)."""
+    with pytest.warns(UserWarning, match="assuming WGS84"):
+        dataset = _read()
+    assert dataset.mesh.crs == 32633
 
 
 def test_faces_are_counter_clockwise():
@@ -132,6 +134,78 @@ def test_sniff_declines_non_dfs(tmp_path):
     junk = tmp_path / "fake.dfsu"
     junk.write_bytes(b"not a dfs file at all")
     assert driver.can_open(str(junk)) is False
+
+
+def test_write_round_trips_a_2d_dfsu(tmp_path):
+    """read -> write -> read preserves the mesh, items, values and projection (D5)."""
+    with pytest.warns(UserWarning, match="assuming WGS84"):
+        before = _read()
+    out = tmp_path / "out.dfsu"
+    before.io.to_file(str(out), driver="dfsu")
+    with pytest.warns(UserWarning, match="assuming WGS84"):
+        after = DfsuDriver().read(str(out))
+
+    assert (after.mesh.n_node, after.mesh.n_face) == (535, 724)
+    for item in (
+        "Surface elevation",
+        "Depth averaged U velocity",
+        "Depth averaged V velocity",
+    ):
+        assert item in after.variable_names
+    # UTM-33 -> EPSG:32633 is written back and re-resolved
+    assert after.mesh.crs == 32633
+    # values survive the round trip (DFSU is single precision)
+    np.testing.assert_allclose(
+        np.asarray(after.get("Surface elevation").data),
+        np.asarray(before.get("Surface elevation").data),
+        rtol=1e-4,
+        atol=1e-6,
+        equal_nan=True,
+    )
+    # node_z and the per-node boundary code round-trip onto the geometry
+    np.testing.assert_allclose(
+        np.asarray(after.get("node_z").data),
+        np.asarray(before.get("node_z").data),
+        rtol=1e-4,
+        atol=1e-6,
+    )
+    np.testing.assert_array_equal(
+        np.asarray(after.get("boundary_code").data),
+        np.asarray(before.get("boundary_code").data),
+    )
+
+
+def test_write_declares_capabilities():
+    """The driver advertises the write capabilities (D5)."""
+    assert {"write_mesh", "write_data"} <= DfsuDriver.capabilities
+
+
+def test_write_without_faces_is_refused(tmp_path):
+    """A dataset with no face connectivity cannot be written as a DFSU."""
+    mesh = type("_Mesh", (), {"face_node_connectivity": None})()
+    ds = type("_Dataset", (), {"mesh": mesh})()
+    with pytest.raises(FileFormatNotSupportedError, match="no face connectivity"):
+        DfsuDriver().write(ds, str(tmp_path / "out.dfsu"))
+
+
+def test_write_without_face_variables_is_refused(tmp_path):
+    """A frame-only mesh (only node variables) has no DFSU item, so writing is refused."""
+    from pyramids_mesh.drivers.coastal_ocean.mike21 import Mike21Driver
+
+    committed = Path(__file__).parent.parent.parent / "data" / "minimal.mesh"
+    frame = Mike21Driver().read(
+        str(committed)
+    )  # node_z + boundary_code only, no face vars
+    with pytest.raises(FileFormatNotSupportedError, match="no face-located variable"):
+        DfsuDriver().write(frame, str(tmp_path / "out.dfsu"))
+
+
+def test_write_layered_dataset_is_refused(tmp_path):
+    """A layered 3-D dataset cannot be written: the writer handles the 2-D case only."""
+    with pytest.warns(UserWarning, match="assuming WGS84"):
+        layered = _read_layered()
+    with pytest.raises(FileFormatNotSupportedError, match="layered"):
+        DfsuDriver().write(layered, str(tmp_path / "out.dfsu"))
 
 
 def test_non_mesh_dfs_is_a_format_error(tmp_path):
@@ -219,9 +293,11 @@ def test_layered_all_velocity_items_present():
         assert item in names
 
 
-def test_layered_projection_name_is_not_guessed():
-    """basin_3d's UTM-32 is a DHI label, so the surface mesh carries no CRS."""
-    assert _read_layered().mesh.crs is None
+def test_layered_projection_name_resolves_to_wgs84_utm():
+    """basin_3d's bare ``UTM-32`` resolves to WGS84 UTM-32 (EPSG:32632) on the surface mesh (S1)."""
+    with pytest.warns(UserWarning, match="assuming WGS84"):
+        dataset = _read_layered()
+    assert dataset.mesh.crs == 32632
 
 
 def test_layered_reached_through_read_file():
