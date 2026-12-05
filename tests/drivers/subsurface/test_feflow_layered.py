@@ -132,6 +132,18 @@ def test_layer_counts_that_do_not_divide_fall_back_to_the_flat_path(tmp_path):
     assert parsed.faces.shape == (1, 3)
 
 
+def test_class_layers_defaults_to_zero_when_absent_or_short(tmp_path):
+    """No CLASS section, or a CLASS row without a fifth field, both yield 0 layers."""
+    short = tmp_path / "shortclass.fem"
+    short.write_text("PROBLEM:\nCLASS\n 2 1 0\nDIMENS\n  3   1   3\nNODE\n 1 2 3\n")
+    reader = _FeflowReader(str(short))
+    assert reader._class_layers(reader._read_sections()) == 0  # short row -> except
+    no_class = tmp_path / "noclass.fem"
+    no_class.write_text("PROBLEM:\nDIMENS\n  3   1   3\nNODE\n 1 2 3\n")
+    reader = _FeflowReader(str(no_class))
+    assert reader._class_layers(reader._read_sections()) == 0  # no CLASS section
+
+
 def test_a_flat_2d_deck_is_not_treated_as_layered(tmp_path):
     """A deck with no ELEV_I (CLASS layers set or not) stays a flat 2-D mesh, no volume."""
     flat = (

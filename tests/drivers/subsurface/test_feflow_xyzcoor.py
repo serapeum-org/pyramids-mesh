@@ -80,3 +80,19 @@ def test_xyzcoor_short_row_is_rejected(tmp_path):
     scale = np.array([1.0, 0.0, 1.0, 0.0, 1.0, 0.0])
     with pytest.raises(FileFormatNotSupportedError, match="fewer than three"):
         reader._parse_xyzcoor(["1.0, 2.0"], 1, scale)
+
+
+def test_xyzcoor_empty_section_is_rejected(tmp_path):
+    """An empty XYZCOOR section is declined."""
+    reader = _reader(tmp_path, _SURFACE)
+    scale = np.array([1.0, 0.0, 1.0, 0.0, 1.0, 0.0])
+    with pytest.raises(FileFormatNotSupportedError, match="no XYZCOOR"):
+        reader._parse_xyzcoor([], 4, scale)
+
+
+def test_xyzcoor_non_numeric_row_is_rejected(tmp_path):
+    """A non-numeric XYZCOOR row is declined."""
+    reader = _reader(tmp_path, _SURFACE)
+    scale = np.array([1.0, 0.0, 1.0, 0.0, 1.0, 0.0])
+    with pytest.raises(FileFormatNotSupportedError, match="non-numeric"):
+        reader._parse_xyzcoor(["a, b, c"], 1, scale)
