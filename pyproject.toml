@@ -55,8 +55,9 @@ dependencies = [
     # `write_ugrid_topology` counterpart (write), and `Mesh1d2d.read_file` / `Network.read_file`
     # routed through the shared driver dispatch so a driver can return a `Mesh1d2d` or a
     # standalone `Network` (0.83.0 shipped the TYPES but no entry point that returned them). The
-    # driver's 1D2D read, network-layer return and 1D write all require these, so the floor is
-    # 0.84.0.
+    # driver's 1D2D read, network-layer return and 1D write all require these. The coupled
+    # Mesh1d2d write and the mesh1d-discretisation + network1d write primitives landed in
+    # 0.85.0 (pyramids-core#1744), so the floor is 0.85.0.
     "pyramids-core >=0.85.0",
     "numpy >=2.0.0",
 ]
@@ -186,6 +187,7 @@ adcirc = "pyramids_mesh.drivers.coastal_ocean.adcirc:AdcircDriver"
 delft3d-1d = "pyramids_mesh.drivers.river_flood.delft3d:DeltaresNetworkDriver"
 dhydro-1d = "pyramids_mesh.drivers.river_flood.delft3d:DHydro1dDriver"
 delft3d-4 = "pyramids_mesh.drivers.river_flood.delft3d4:Delft3D4GridDriver"
+delft3d-4-map = "pyramids_mesh.drivers.river_flood.delft3d4:Delft3D4MapDriver"
 schism = "pyramids_mesh.drivers.coastal_ocean.schism:SchismDriver"
 gmsh = "pyramids_mesh.drivers.mesh_generators.gmsh:GmshDriver"
 vtk = "pyramids_mesh.drivers.geometry.vtk:VtkDriver"

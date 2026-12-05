@@ -339,6 +339,69 @@ def test_a_1d_network_round_trips_through_the_driver_writer(tmp_path):
     assert back.epsg == 28992
 
 
+def test_a_coupled_1d2d_round_trips_through_the_driver_writer(tmp_path):
+    """D1: a coupled ``Mesh1d2d`` writes back through the driver and re-reads equal.
+
+    Reading a 1D2D file through the driver yields a
+    :class:`~pyramids.netcdf.ugrid.Mesh1d2d` (:func:`test_combined_1d2d_reads_as_a_mesh1d2d`).
+    ``Mesh1d2d.to_file`` -- the coupled-1D2D UGRID writer that landed in pyramids-core 0.85.0
+    (pyramids-core#1744; it raised ``AttributeError`` on 0.84.0, which is why the package
+    floor is now 0.85.0) -- serialises the coupled model back to UGRID-1.0 (the D-HYDRO 1D2D
+    format the driver reads). Per ADR-0005 the serialization is pyramids-core's; this test
+    pins that a model read through the ``delft3d-1d`` driver round-trips through that writer
+    and re-reads through the driver equal: the mesh1d channel, the nine-face Mesh2d, and the
+    three ``link1d2d`` contacts with their 1D-node/2D-face mapping all survive. (The
+    per-contact *identifiers* do not yet survive the write -- an upstream fidelity gap pinned
+    separately by :func:`test_coupled_1d2d_write_drops_contact_ids_upstream_gap`.)
+    """
+    model = Mesh1d2d.read_file(str(_UGRID_1D2D), driver="delft3d-1d")
+    out = tmp_path / "round_trip_1d2d.nc"
+    model.to_file(str(out))
+    assert out.exists()
+
+    back = Mesh1d2d.read_file(str(out), driver="delft3d-1d")
+    assert isinstance(back, Mesh1d2d)
+    assert (back.mesh1d.n_node, back.mesh1d.n_edge) == (
+        model.mesh1d.n_node,
+        model.mesh1d.n_edge,
+    )
+    assert back.mesh2d.n_face == model.mesh2d.n_face
+    assert np.allclose(back.mesh1d.node_x, model.mesh1d.node_x)
+    assert np.allclose(back.mesh2d.node_y, model.mesh2d.node_y)
+    assert np.array_equal(
+        back.mesh2d.face_node_connectivity.data,
+        model.mesh2d.face_node_connectivity.data,
+    )
+    # the 1D<->2D contacts survive, with their node/face mapping
+    assert back.n_contact == model.n_contact
+    assert back.contact_1d_node.tolist() == model.contact_1d_node.tolist()
+    assert back.contact_2d_face.tolist() == model.contact_2d_face.tolist()
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="pyramids-core#1751: Mesh1d2d.to_file drops contact_ids; this XPASSes when fixed upstream",
+)
+def test_coupled_1d2d_write_drops_contact_ids_upstream_gap(tmp_path):
+    """D1 tripwire: the coupled write does not yet preserve the per-contact identifiers.
+
+    ``Mesh1d2d.to_file`` (pyramids-core 0.85.0) writes the contact connectivity but not the
+    ``link1d2d`` identifier strings, so a round-tripped model comes back with
+    ``contact_ids is None`` (pyramids-core#1751). Serialization is pyramids-core's job
+    (ADR-0005), so the fix is upstream, not here. This is ``xfail(strict=True)`` rather than
+    an inverted assertion: it flips to XPASS the moment the upstream writer preserves the
+    identifiers, signalling that the floor can gain the fidelity guarantee.
+    """
+    model = Mesh1d2d.read_file(str(_UGRID_1D2D), driver="delft3d-1d")
+    assert model.contact_ids is not None  # present on read
+    out = tmp_path / "round_trip_1d2d_ids.nc"
+    model.to_file(str(out))
+    back = Mesh1d2d.read_file(str(out), driver="delft3d-1d")
+    # XFAIL today: contact_ids is None after the round trip (the identifiers are dropped)
+    assert back.contact_ids is not None
+    assert [str(c) for c in back.contact_ids] == [str(c) for c in model.contact_ids]
+
+
 def test_one_based_edges_are_rebased_and_the_base_recorded():
     """The Haskoning map file is 1-based; edges re-base to 0 and the base is kept."""
     ds = _read(_HASKONING)
