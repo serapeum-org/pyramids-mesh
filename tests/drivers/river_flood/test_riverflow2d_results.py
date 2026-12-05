@@ -90,6 +90,20 @@ def test_read_data_refuses_short_cell_row(tmp_path):
         RiverFlow2dResultsDriver().read_data(_write(tmp_path, text), _mesh())
 
 
+def test_read_data_refuses_an_over_long_cell_row(tmp_path):
+    """A row with more than 16 numbers is refused, not silently truncated to 16.
+
+    Test scenario:
+        The documented contract is exactly 16 columns; an 18-field row is a format
+        error naming the offending row rather than a quietly-dropped pair of fields.
+    """
+    good = [" ".join(["1.0"] * 16) for _ in range(3)]
+    over = " ".join(["1.0"] * 18)
+    text = "4 16\n" + "\n".join(good + [over]) + "\n"
+    with pytest.raises(FileFormatNotSupportedError, match="not the expected 16"):
+        RiverFlow2dResultsDriver().read_data(_write(tmp_path, text), _mesh())
+
+
 def test_sniff_accepts_the_fixture_and_declines_a_non_cell_textout(tmp_path):
     """can_open accepts a 16-parameter cell file and declines any other ``.textout``."""
     driver = RiverFlow2dResultsDriver()
@@ -97,6 +111,11 @@ def test_sniff_accepts_the_fixture_and_declines_a_non_cell_textout(tmp_path):
     other = tmp_path / "other.textout"
     other.write_text("4 8\n" + "1.0 2.0 3.0 4.0 5.0 6.0 7.0 8.0\n", encoding="utf-8")
     assert driver.can_open(str(other)) is False
+    over = tmp_path / "over.textout"
+    over.write_text("4 16\n" + " ".join(["1.0"] * 18) + "\n", encoding="utf-8")
+    assert driver.can_open(str(over)) is False, (
+        "an over-long first row is not cell-shaped"
+    )
 
 
 def test_read_data_refuses_an_empty_file(tmp_path):

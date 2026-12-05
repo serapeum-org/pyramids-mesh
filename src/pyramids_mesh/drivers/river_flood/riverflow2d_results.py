@@ -124,9 +124,9 @@ class RiverFlow2dResultsDriver(BaseDriver):
         header, first = rows[0], rows[1]
         if len(header) < 2 or _to_int(header[1]) != _CELL_PARAM_COUNT:
             return False
-        if _to_int(header[0]) is None or len(first) < _CELL_PARAM_COUNT:
+        if _to_int(header[0]) is None or len(first) != _CELL_PARAM_COUNT:
             return False
-        return all(_to_float(token) is not None for token in first[:_CELL_PARAM_COUNT])
+        return all(_to_float(token) is not None for token in first)
 
     def read_data(
         self, path: str, dataset: MeshDataset, *, lazy: bool = True
@@ -257,7 +257,7 @@ def _read_cells(path: str, n_face: int) -> np.ndarray:
         )
     values = np.empty((nelem, _CELL_PARAM_COUNT), dtype=np.float64)
     for index, row in enumerate(data_rows):
-        if len(row) < _CELL_PARAM_COUNT:
+        if len(row) != _CELL_PARAM_COUNT:
             raise FileFormatNotSupportedError(
                 f"{path!r} cell row {index + 1} has {len(row)} fields, not the expected "
                 f"{_CELL_PARAM_COUNT}"
