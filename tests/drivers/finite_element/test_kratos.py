@@ -13,9 +13,10 @@ import pyramids  # noqa: F401  # isort:skip
 import warnings
 from pathlib import Path
 
+import numpy as np
 import pytest
 from pyramids.base._errors import FileFormatNotSupportedError
-from pyramids.netcdf.ugrid import Mesh1d, MeshDataset
+from pyramids.netcdf.ugrid import Mesh1d, MeshDataset, MeshGroup
 
 from pyramids_mesh.drivers.finite_element.kratos import KratosDriver
 
@@ -791,3 +792,48 @@ def test_nested_submodelparts_sharing_a_leaf_name_do_not_merge(tmp_path):
 
     assert groups["Fluid.Inlet"].members.tolist() == [0]
     assert groups["Thermal.Inlet"].members.tolist() == [3]
+
+
+def _groups_shape(result):
+    """Map each group name to (kind, sorted members) for round-trip comparison."""
+    return {n: (g.kind, sorted(g.members.tolist())) for n, g in result.groups.items()}
+
+
+def test_submodelpart_groups_round_trip_through_write(tmp_path):
+    """Groups read from a model part survive write + re-read (name, kind, members)."""
+    original = _read(_SUBMODELPARTS)
+    out = tmp_path / "round_trip.mdpa"
+    KratosDriver().write(original, str(out))
+    reread = _read(str(out))
+
+    assert _groups_shape(reread) == _groups_shape(original)
+    assert _groups_shape(original)  # guard: the fixture really does carry groups
+
+
+def test_write_emits_expected_submodelpart_blocks(tmp_path):
+    """write() emits a Begin SubModelPart block per group with the right inner list."""
+    out = tmp_path / "emit.mdpa"
+    KratosDriver().write(_read(_SUBMODELPARTS), str(out))
+    text = out.read_text(encoding="utf-8")
+
+    assert "Begin SubModelPart Inlet" in text
+    assert "Begin SubModelPartNodes" in text
+    assert "Begin SubModelPart Fluid" in text
+    assert "Begin SubModelPartElements" in text
+    assert "Begin SubModelPart Interface (nodes)" in text
+    assert "Begin SubModelPart Outer.Inner" in text
+
+
+def test_write_skips_edge_kind_groups(tmp_path):
+    """An edge group has no element in a 2D face mesh, so write() emits nothing for it."""
+    base = _read(_SUBMODELPARTS)
+    dataset = MeshDataset(
+        base.mesh,
+        {},
+        {},
+        groups=[MeshGroup(name="Seam", kind="edge", members=np.array([0]))],
+    )
+    out = tmp_path / "edge.mdpa"
+    KratosDriver().write(dataset, str(out))
+
+    assert "Seam" not in out.read_text(encoding="utf-8")

@@ -63,8 +63,13 @@ only, so no data or metadata is attached to a 1-D result.
 `Begin Nodes`, and one `Begin Elements` block per face width (the element-type name
 round-tripped when the mesh has a single type, else synthesised `Element{dim}D{n}N`). A
 `precision` option sets the coordinate format (`"repr"`, the default, for an exact
-`float64` round-trip; an int for that many significant digits). The `SubModelPart` named
-sets a read carries as `MeshGroup`s are not yet written back.
+`float64` round-trip; an int for that many significant digits). Each `MeshGroup` on
+`dataset.groups` is written back as a `Begin SubModelPart` block — a `node` group as a
+`Begin SubModelPartNodes` list, a `face` group as a `Begin SubModelPartElements` list — so
+a read then write round-trips the named sets (group names, including the dotted-path and
+`<name> (nodes)` / `(faces)` forms, are emitted verbatim). Face ids follow the writer's
+width-sorted element numbering; for a mixed-width mesh a `face` group's membership is
+preserved as the same elements, though their face indices follow that re-emission order.
 
 ## Documented limitations
 

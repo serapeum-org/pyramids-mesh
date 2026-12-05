@@ -27,8 +27,8 @@ refused -- a point cloud is not a mesh. Node ids are 1-based and resolved throug
 ``None``.
 
 Writing (:meth:`KratosDriver.write`) emits a geometry model part -- nodes and one
-``Begin Elements`` block per face width -- round-tripping a mesh this driver read. The
-``SubModelPart`` named sets a read carries as ``MeshGroup``s are not yet written back.
+``Begin Elements`` block per face width, and one ``Begin SubModelPart`` block per
+``MeshGroup`` -- round-tripping a mesh this driver read, named sets included.
 """
 
 from __future__ import annotations
@@ -123,9 +123,10 @@ class KratosDriver(BaseDriver):
           block split into per-component scalars). The ``NodalData`` fixity flag is dropped.
           A 1D ``Mesh1d`` carries topology and a CRS only, so none of this is attached to a
           network.
-        - **Writing emits a geometry model part.** :meth:`write` round-trips nodes and
-          elements; the ``SubModelPart`` named sets a read carries as ``MeshGroup``s are
-          not yet written back.
+        - **Writing emits a geometry model part.** :meth:`write` round-trips nodes,
+          elements and the ``SubModelPart`` named sets -- one ``Begin SubModelPart`` block
+          per ``MeshGroup`` (``node`` groups as ``SubModelPartNodes``, ``face`` groups as
+          ``SubModelPartElements``).
         - The format carries no datum, so ``crs`` is ``None``.
 
     Example:
@@ -215,8 +216,10 @@ class KratosDriver(BaseDriver):
         written at full ``float64`` precision, so a projected easting in the millions does
         not lose metres to a fixed number of decimals.
 
-        This writes a geometry model part: the ``SubModelPart`` named sets a read carries
-        as ``MeshGroup``s, and arbitrary ``NodalData``/``ElementalData``, are not emitted.
+        Each :class:`~pyramids.netcdf.ugrid.MeshGroup` on ``dataset.groups`` is written back
+        as a ``Begin SubModelPart`` block -- a ``node`` group as ``SubModelPartNodes``, a
+        ``face`` group as ``SubModelPartElements`` -- so a read then write round-trips the
+        named sets. Arbitrary ``NodalData``/``ElementalData`` are still not emitted.
 
         Args:
             dataset: The :class:`~pyramids.netcdf.ugrid.MeshDataset` to write.
@@ -254,7 +257,10 @@ class KratosDriver(BaseDriver):
                     f"{index + 1} {fmt(node_x[index])} {fmt(node_y[index])} {fmt(z)}\n"
                 )
             handle.write("End Nodes\n")
-            self._write_element_blocks(handle, faces, prop, dimension, single_type)
+            face_to_elem = self._write_element_blocks(
+                handle, faces, prop, dimension, single_type
+            )
+            self._write_submodelpart_blocks(handle, dataset, face_to_elem)
 
     @staticmethod
     def _single_element_type(dataset: MeshDataset) -> str | None:
@@ -275,19 +281,25 @@ class KratosDriver(BaseDriver):
         prop: np.ndarray | None,
         dimension: int,
         single_type: str | None,
-    ) -> None:
+    ) -> dict[int, int]:
         """Write one ``Begin Elements`` block per distinct real face width.
 
         Element ids are sequential and 1-based across all blocks; node ids are the mesh's
         0-based indices written 1-based; the property column is the ``property_id`` value
         or ``0``. The single committed element-type name is reused only when the mesh has
         exactly one width, else each block's name is synthesised from its width.
+
+        Returns:
+            dict[int, int]: Each face's 0-based index mapped to the 1-based element id it
+                was written as -- the faces are emitted width-sorted, not in face order,
+                so a ``face`` group needs this map to name its members' element ids.
         """
         by_width: dict[int, list[tuple[int, list[int]]]] = {}
         for face_index, row in enumerate(faces):
             vertices = [int(v) for v in row if int(v) != -1]
             by_width.setdefault(len(vertices), []).append((face_index, vertices))
         reuse = single_type is not None and len(by_width) == 1
+        face_to_elem: dict[int, int] = {}
         elem_id = 1
         for width in sorted(by_width):
             name = single_type if reuse else f"Element{dimension}D{width}N"
@@ -296,8 +308,40 @@ class KratosDriver(BaseDriver):
                 pid = 0 if prop is None else int(prop[face_index])
                 ids = " ".join(str(v + 1) for v in vertices)
                 handle.write(f"{elem_id} {pid} {ids}\n")
+                face_to_elem[face_index] = elem_id
                 elem_id += 1
             handle.write("End Elements\n")
+        return face_to_elem
+
+    @staticmethod
+    def _write_submodelpart_blocks(
+        handle: object, dataset: MeshDataset, face_to_elem: dict[int, int]
+    ) -> None:
+        """Write one ``Begin SubModelPart`` block per :class:`MeshGroup` on the dataset.
+
+        Each group becomes a ``Begin SubModelPart <name> ... End SubModelPart`` carrying a
+        single inner member list: ``Begin SubModelPartNodes`` for a ``node`` group (member
+        indices written 1-based) or ``Begin SubModelPartElements`` for a ``face`` group
+        (member face indices mapped through ``face_to_elem`` to the element ids the writer
+        assigned). A group name is emitted verbatim, so a read's dotted-path and
+        ``<name> (nodes)`` / ``(faces)`` names round-trip. An ``edge`` group has no element
+        in a 2D face mesh and is skipped; a face member outside ``face_to_elem`` is dropped.
+        """
+        for name, group in dataset.groups.items():
+            members = np.asarray(group.members).tolist()
+            if group.kind == "node":
+                inner, ids = "SubModelPartNodes", [int(m) + 1 for m in members]
+            elif group.kind == "face":
+                inner = "SubModelPartElements"
+                ids = [face_to_elem[int(m)] for m in members if int(m) in face_to_elem]
+            else:
+                continue
+            handle.write(f"\nBegin SubModelPart {name}\n")
+            handle.write(f"Begin {inner}\n")
+            for member_id in ids:
+                handle.write(f"{member_id}\n")
+            handle.write(f"End {inner}\n")
+            handle.write("End SubModelPart\n")
 
 
 class _ElementGroup:
@@ -419,7 +463,10 @@ class _Scan:
         not ours: return ``False`` so :meth:`_open_block` handles it.
         """
         if block == _SUBMODELPART:
-            self._smp_stack.append(fields[1] if len(fields) > 1 else "")
+            # The name is the rest of the line after `SubModelPart` -- joined, not just the
+            # first token, so a written group name carrying a space (the multi-kind
+            # ``<name> (nodes)`` / ``(faces)`` split) round-trips through a re-read.
+            self._smp_stack.append(" ".join(fields[1:]))
             self.submodelparts.setdefault(
                 ".".join(self._smp_stack),
                 {"node": [], "element": [], "condition": []},
