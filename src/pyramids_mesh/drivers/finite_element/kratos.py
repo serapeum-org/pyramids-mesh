@@ -551,10 +551,7 @@ class _Scan:
         not ours: return ``False`` so :meth:`_open_block` handles it.
         """
         if block == _SUBMODELPART:
-            # The name is the rest of the line after `SubModelPart` -- joined, not just the
-            # first token, so a written group name carrying a space (the multi-kind
-            # ``<name> (nodes)`` / ``(faces)`` split) round-trips through a re-read.
-            self._smp_stack.append(" ".join(fields[1:]))
+            self._smp_stack.append(fields[1] if len(fields) > 1 else "")
             self.submodelparts.setdefault(
                 ".".join(self._smp_stack),
                 {"node": [], "element": [], "condition": []},
