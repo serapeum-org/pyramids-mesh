@@ -33,7 +33,8 @@ _UNIT_SQUARE = """100079 1000 4 LONG/LAT
 """
 
 # The same unit square under the legacy 2-field header "<n_nodes> <projection>" (issue
-# #92). ``UTM-33`` is a DHI-internal name, so the read leaves ``crs`` None.
+# #92). ``UTM-33`` is a bare DHI label, now resolved to WGS84 UTM-33 (EPSG:32633) with a
+# warning (S1).
 _UNIT_SQUARE_LEGACY = """4 UTM-33
 1 0.0 0.0 0.0 1
 2 1.0 0.0 0.0 1
@@ -117,9 +118,25 @@ def test_mike21_quad_padding_zero_becomes_fill(tmp_path):
     assert rows[1] == [0, 2, 3, -1]
 
 
-def test_mike21_unknown_projection_leaves_crs_none(tmp_path):
-    """A DHI-internal projection name carries no datum, so the CRS is left unset."""
-    dataset = Mike21Driver().read(_write(tmp_path, _UNIT_SQUARE))
+def test_mike21_bare_longlat_resolves_to_wgs84(tmp_path):
+    """The bare ``LONG/LAT`` label resolves to WGS84 geographic (EPSG:4326), with a warning (S1)."""
+    with pytest.warns(UserWarning, match="assuming WGS84"):
+        dataset = Mike21Driver().read(_write(tmp_path, _UNIT_SQUARE))
+
+    # The resolved EPSG lands on the wrapped mesh, like the existing EPSG-code path. (The
+    # dataset-level crs_wkt/epsg stays unset for an int EPSG in the 2-D construct path --
+    # a pre-existing _base contract, guarded by test_base.py, not S1's to change.)
+    assert dataset.mesh.crs == 4326
+
+
+def test_mike21_unknown_projection_label_leaves_crs_none(tmp_path):
+    """A label whose datum cannot be assumed (``NON-UTM``) leaves the CRS unset, no warning."""
+    import warnings as _w
+
+    text = _UNIT_SQUARE.replace("LONG/LAT", "NON-UTM")
+    with _w.catch_warnings():
+        _w.simplefilter("error")
+        dataset = Mike21Driver().read(_write(tmp_path, text))
 
     assert dataset.crs_wkt is None
     assert dataset.mesh.crs is None
@@ -435,11 +452,12 @@ def test_mike21_legacy_header_epsg_projection_is_carried(tmp_path):
     assert dataset.mesh.crs == 32632
 
 
-def test_mike21_legacy_header_internal_name_leaves_crs_none(tmp_path):
-    """A DHI-internal projection name after a legacy header leaves ``crs`` None."""
-    dataset = Mike21Driver().read(_write(tmp_path, _UNIT_SQUARE_LEGACY))
+def test_mike21_legacy_header_bare_utm_resolves_to_wgs84(tmp_path):
+    """A bare ``UTM-33`` after a legacy header resolves to WGS84 UTM-33 (EPSG:32633) (S1)."""
+    with pytest.warns(UserWarning, match="assuming WGS84"):
+        dataset = Mike21Driver().read(_write(tmp_path, _UNIT_SQUARE_LEGACY))
 
-    assert dataset.mesh.crs is None
+    assert dataset.mesh.crs == 32633
 
 
 def test_mike21_legacy_header_reads_mixed_quad_and_triangle(tmp_path):

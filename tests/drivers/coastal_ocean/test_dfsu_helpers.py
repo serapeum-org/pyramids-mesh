@@ -39,10 +39,21 @@ def _named_geometry(class_name, **attrs):
 class TestGeometryCrs:
     """D1 -- the DFSU projection mikeio exposes is surfaced, not dropped."""
 
-    @pytest.mark.parametrize("label", ["UTM-33", "UTM-32", "LONG/LAT", "NON-UTM"])
-    def test_dhi_label_is_not_guessed(self, label):
-        """A DHI-internal projection label maps to ``None`` rather than a fake CRS."""
-        assert _geometry_crs(_geometry(label)) is None
+    @pytest.mark.parametrize(
+        "label, epsg", [("UTM-33", 32633), ("UTM-32", 32632), ("LONG/LAT", 4326)]
+    )
+    def test_bare_dhi_label_resolves_to_wgs84(self, label, epsg):
+        """A bare UTM-NN / LONG-LAT label resolves to its WGS84 EPSG, with a warning (S1)."""
+        with pytest.warns(UserWarning, match="assuming WGS84"):
+            assert _geometry_crs(_geometry(label)) == epsg
+
+    def test_unknown_label_stays_none(self):
+        """A label whose datum cannot be assumed (e.g. ``NON-UTM``) stays ``None``."""
+        import warnings as _w
+
+        with _w.catch_warnings():
+            _w.simplefilter("error")
+            assert _geometry_crs(_geometry("NON-UTM")) is None
 
     def test_missing_projection_is_none(self):
         """A geometry with no projection (``None``) maps to ``None``."""

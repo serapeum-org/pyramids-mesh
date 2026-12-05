@@ -101,9 +101,11 @@ def test_cell_centres_populate_face_xy():
     assert len(mesh.face_x) == 724
 
 
-def test_dhi_projection_name_is_not_guessed_as_crs():
-    """DHI's internal projection name is not forced into a CRS."""
-    assert _read().mesh.crs is None
+def test_dhi_projection_name_resolves_to_wgs84_utm():
+    """Odense's bare ``UTM-33`` label resolves to WGS84 UTM-33 (EPSG:32633), with a warning (S1)."""
+    with pytest.warns(UserWarning, match="assuming WGS84"):
+        dataset = _read()
+    assert dataset.mesh.crs == 32633
 
 
 def test_faces_are_counter_clockwise():
@@ -219,9 +221,11 @@ def test_layered_all_velocity_items_present():
         assert item in names
 
 
-def test_layered_projection_name_is_not_guessed():
-    """basin_3d's UTM-32 is a DHI label, so the surface mesh carries no CRS."""
-    assert _read_layered().mesh.crs is None
+def test_layered_projection_name_resolves_to_wgs84_utm():
+    """basin_3d's bare ``UTM-32`` resolves to WGS84 UTM-32 (EPSG:32632) on the surface mesh (S1)."""
+    with pytest.warns(UserWarning, match="assuming WGS84"):
+        dataset = _read_layered()
+    assert dataset.mesh.crs == 32632
 
 
 def test_layered_reached_through_read_file():
