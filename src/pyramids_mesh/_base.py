@@ -28,6 +28,7 @@ from pyramids.netcdf.ugrid import (
     Mesh1d2d,
     Mesh2d,
     MeshDataset,
+    MeshGroup,
     MeshTopologyInfo,
     MeshVariable,
     Network,
@@ -327,6 +328,11 @@ class ParsedMesh:
             when the format carries none.
         variables: Data variables keyed by name.
         global_attributes: File-level attributes to carry onto the dataset.
+        groups: Named entity sets (:class:`~pyramids.netcdf.ugrid.MeshGroup`) the file
+            carries -- Kratos ``SubModelPart``s, gmsh physical groups, Exodus node/side
+            sets -- attached to the built 2D dataset; empty when the format or parse has
+            none. A 1D (``Mesh1d``) result carries topology and a CRS only, so groups are
+            dropped there.
         topology_dimension: ``2`` for a mesh, ``1`` for a network.
         mesh_name: The topology name to build under.
         network_branches: The 1D branch (``network1d``) layer, when the file carries one
@@ -357,6 +363,7 @@ class ParsedMesh:
     crs: str | int | None = None
     variables: dict[str, ParsedVariable] = field(default_factory=dict)
     global_attributes: dict[str, Any] = field(default_factory=dict)
+    groups: list[MeshGroup] = field(default_factory=list)
     topology_dimension: int = 2
     mesh_name: str = "mesh2d"
 
@@ -1071,6 +1078,7 @@ class BaseDriver:
             crs_wkt=crs_wkt,
             file_name=str(path),
             volume_topology=volume_topology,
+            groups=parsed.groups or None,
         )
 
     def _warn_network_drops(self, parsed: ParsedMesh) -> None:
