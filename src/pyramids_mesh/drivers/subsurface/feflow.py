@@ -39,9 +39,9 @@ import re
 
 import numpy as np
 from pyramids.base._errors import FileFormatNotSupportedError
-from pyramids.netcdf.ugrid import MESH_DRIVER_API_VERSION
+from pyramids.netcdf.ugrid import MESH_DRIVER_API_VERSION, MeshDataset
 
-from pyramids_mesh._base import BaseDriver, ParsedMesh, ParsedVariable
+from pyramids_mesh._base import BaseDriver, ParsedMesh, ParsedVariable, VolumeLayers
 
 # Section headers. A FEFLOW deck opens each section with an all-caps keyword line and the
 # section runs until the next keyword; only these four carry the geometry this reader
@@ -53,12 +53,29 @@ _SCALE = "SCALE"
 _NODE = "NODE"
 _COOR = "COOR"
 
+# VARNODE (plan task 3): variable-valence connectivity for a mixed-element deck (prism + hex,
+# tri + quad). Its first data row is ``<n_elements> <min_valence> <max_valence>``; each element
+# row is ``<element-type-code> <node id>...`` where the node-id count is that element's valence.
+# DIMENS carries ``nodes_per_element = 0`` for such a deck, so connectivity comes from here.
+_VARNODE = "VARNODE"
+
+# XYZCOOR (plan task 4): per-node coordinates written one ``x, y, z`` row per node, the
+# alternative to the flat ``COOR`` stream. A deck pairing VARNODE with XYZCOOR and no layering
+# is an unstructured 3-D volume mesh (tetrahedra / mixed cells), which has no faithful
+# representation yet (pyramids-core#1742) and is declined rather than mis-read as 2-D faces.
+_XYZCOOR = "XYZCOOR"
+
 # Parameter/data distribution sections (plan task 9). FEFLOW writes these as run-length
 # ``<value> <id-list>`` rows: INIT_I_FLOW is node-located (initial hydraulic head); MAT_I_FLOW
 # is element-located and nests one named material property per ``<code> <default> "<name>"``
 # header (conductivities, etc.).
 _INIT_FLOW = "INIT_I_FLOW"
 _MAT_FLOW = "MAT_I_FLOW"
+
+# A 3-D LAYERED deck (prism/hex): the mesh is a 2-D slice extruded through ``CLASS`` field 5
+# layers. ``COOR`` holds only the slice (x, y); ``ELEV_I`` holds the per-node elevation. The
+# reader builds the 2-D footprint plus a VolumeTopology of ``layers`` cells per column.
+_ELEV = "ELEV_I"
 
 # A FEFLOW v6/v7 deck may store its mesh in a BINARY block (marked by a ``BINARY`` section
 # header and carrying NUL bytes) instead of the ASCII NODE/COOR sections. This reader parses
@@ -120,7 +137,7 @@ class FeflowDriver(BaseDriver):
     long_name = "DHI FEFLOW (classic ASCII)"
     suffixes = (".fem",)
     api_version = MESH_DRIVER_API_VERSION
-    capabilities = frozenset({"read_mesh"})
+    capabilities = frozenset({"read_mesh", "write_mesh"})
 
     def _sniff(self, path: str) -> bool:
         """Report whether the file opens as a FEFLOW deck, never raising.
@@ -176,6 +193,101 @@ class FeflowDriver(BaseDriver):
             raise FileFormatNotSupportedError(f"{path!r} is not a FEFLOW .fem file")
         return _FeflowReader(path).build()
 
+    def write(self, dataset: MeshDataset, path: str, **_options: object) -> None:
+        """Write a 2-D surface mesh back to a classic-ASCII FEFLOW ``.fem`` deck.
+
+        Emits the ``PROBLEM:`` / ``CLASS`` signature, a ``DIMENS`` count row, an identity
+        ``SCALE``, the connectivity (``NODE`` for a single-valence mesh, ``VARNODE`` for a
+        mixed-valence one), and the flat ``COOR`` stream (all-x, then all-y). Node ids are
+        written 1-based and the x/y coordinates at full ``float64`` precision (via ``repr``),
+        so a projected easting round-trips exactly.
+
+        Only the 2-D footprint is written. A ``MeshDataset``'s ``Mesh2d`` carries x and y
+        only, so node elevation -- including a 3-D surface's ``node_z`` the reader surfaces as
+        a variable -- is **not** written; pyramids-core already warns that the mesh frame is
+        written without its data. A 1-D network (no faces) or a layered/volume mesh
+        (``volume_topology``) is declined, because the layered ``ELEV_I`` slice structure this
+        package reads is not reconstructed on write.
+
+        Args:
+            dataset: The :class:`~pyramids.netcdf.ugrid.MeshDataset` to write.
+            path: The output ``.fem`` path.
+            **_options: Unused.
+
+        Raises:
+            FileFormatNotSupportedError: If the dataset carries a volume topology, has no
+                face connectivity, or has no elements.
+        """
+        if getattr(dataset, "volume_topology", None) is not None:
+            raise FileFormatNotSupportedError(
+                f"cannot write {path!r}: the dataset carries a volume topology; the FEFLOW "
+                f"writer emits only 2-D surface decks, not layered/3-D meshes"
+            )
+        mesh = dataset.mesh
+        connectivity = getattr(mesh, "face_node_connectivity", None)
+        if connectivity is None or connectivity.data is None:
+            raise FileFormatNotSupportedError(
+                f"cannot write {path!r}: the dataset has no face connectivity; writing a 1-D "
+                f"network to a FEFLOW .fem deck is not supported"
+            )
+        faces = np.asarray(connectivity.data)
+        node_x = np.asarray(mesh.node_x, dtype=np.float64)
+        node_y = np.asarray(mesh.node_y, dtype=np.float64)
+        # Drop the -1 fill padding; re-base the 0-based ids back to the file's 1-based form.
+        elements = [[int(v) + 1 for v in row if int(v) != -1] for row in faces]
+        if not any(elements):
+            raise FileFormatNotSupportedError(
+                f"cannot write {path!r}: the dataset has no element connectivity rows"
+            )
+        self._write_deck(path, node_x, node_y, elements)
+
+    @staticmethod
+    def _write_deck(
+        path: str,
+        node_x: np.ndarray,
+        node_y: np.ndarray,
+        elements: list[list[int]],
+    ) -> None:
+        """Serialise the counts, connectivity and coordinates into a classic ASCII deck.
+
+        A single-valence mesh is written as ``NODE`` (``DIMENS`` carries the valence); a
+        mixed-valence mesh as ``VARNODE`` (``DIMENS`` valence ``0``, each row prefixed with
+        its node count as the element-type token). The x/y coordinates go out as the flat
+        ``COOR`` stream (all-x then all-y), ten values per row.
+
+        Args:
+            path: The output ``.fem`` path.
+            node_x: Node x coordinates.
+            node_y: Node y coordinates.
+            elements: One 1-based node-id list per element.
+        """
+        widths = {len(ids) for ids in elements}
+        uniform = len(widths) == 1
+        lines = ["PROBLEM:", "CLASS", "   2 1 0 3 0 0 8 8 0 0", "DIMENS"]
+        valence = next(iter(widths)) if uniform else 0
+        lines.append(f"  {len(node_x)}  {len(elements)}  {valence}")
+        lines += ["SCALE", " 1 0 1 0 1 0"]
+        if uniform:
+            lines.append("NODE")
+            lines += [" " + " ".join(str(i) for i in ids) for ids in elements]
+        else:
+            lines.append("VARNODE")
+            lines.append(f" {len(elements)} {min(widths)} {max(widths)}")
+            # Lead each row with its node count as the element-type token (the reader drops it).
+            lines += [
+                " " + " ".join(str(token) for token in (len(ids), *ids))
+                for ids in elements
+            ]
+        coords = [repr(float(v)) for v in node_x] + [repr(float(v)) for v in node_y]
+        lines.append("COOR")
+        lines += [
+            " " + ", ".join(coords[start : start + 10])
+            for start in range(0, len(coords), 10)
+        ]
+        lines.append("END")
+        with open(path, "w", encoding="ascii") as handle:
+            handle.write("\n".join(lines) + "\n")
+
 
 class _FeflowReader:
     """One ``.fem`` file: scan the keyword sections and assemble the mesh."""
@@ -195,16 +307,43 @@ class _FeflowReader:
             FileFormatNotSupportedError: If a required section is missing or malformed.
         """
         sections = self._read_sections()
-        n_nodes, n_elements, nodes_per_element = self._parse_dimens(
-            sections.get(_DIMENS, [])
-        )
         scale = self._parse_scale(sections.get(_SCALE, []))
-        faces = self._parse_nodes(
-            sections.get(_NODE, []), n_elements, nodes_per_element
-        )
-        node_x, node_y, node_z = self._parse_coor(
-            sections.get(_COOR, []), n_nodes, scale
-        )
+        elements = self._parse_varnode(sections)
+        if elements is not None:
+            # VARNODE deck: DIMENS valence is 0; take the counts and derive the valence here.
+            n_nodes, n_elements = self._dimens_counts(sections.get(_DIMENS, []))
+            nodes_per_element = max((len(ids) for ids in elements), default=0)
+        else:
+            n_nodes, n_elements, nodes_per_element = self._parse_dimens(
+                sections.get(_DIMENS, [])
+            )
+        layers = self._class_layers(sections)
+        has_connectivity = elements is not None or bool(sections.get(_NODE))
+        if self._is_layered(sections, n_nodes, n_elements, layers, has_connectivity):
+            return self._build_layered(
+                sections,
+                n_nodes,
+                n_elements,
+                nodes_per_element,
+                scale,
+                layers,
+                elements,
+            )
+        if elements is not None and _XYZCOOR in sections and not sections.get(_COOR):
+            raise FileFormatNotSupportedError(
+                f"{self.path!r} is a VARNODE + XYZCOOR deck: variable-valence elements with "
+                f"full 3-D per-node coordinates and no layering -- an unstructured 3-D volume "
+                f"mesh (tetrahedra / mixed cells). pyramids has no general 3-D cell topology "
+                f"to represent these faithfully yet (pyramids-core#1742), so this reader "
+                f"declines it rather than mis-read the volume cells as 2-D faces"
+            )
+        if elements is not None:
+            faces = self._faces_from_lists(elements)
+        else:
+            faces = self._parse_nodes(
+                sections.get(_NODE, []), n_elements, nodes_per_element
+            )
+        node_x, node_y, node_z = self._parse_coordinates(sections, n_nodes, scale)
         return ParsedMesh(
             node_x=node_x,
             node_y=node_y,
@@ -218,6 +357,168 @@ class _FeflowReader:
             global_attributes={"source": "DHI FEFLOW .fem"},
             topology_dimension=2,
             mesh_name="mesh2d",
+        )
+
+    def _class_layers(self, sections: dict[str, list[str]]) -> int:
+        """Read the layer count from the ``CLASS`` row (field 5); ``0`` if absent.
+
+        A layered FEFLOW deck records its number of vertical layers ``L`` as the fifth field
+        of the ``CLASS`` data row (so ``slices = L + 1``). A 2-D deck leaves it ``0``.
+
+        Args:
+            sections: The grouped keyword sections.
+
+        Returns:
+            int: The declared layer count, or ``0`` when there is none.
+        """
+        rows = sections.get(_CLASS, [])
+        if not rows:
+            return 0
+        parts = rows[0].replace(",", " ").split()
+        try:
+            return int(parts[4])
+        except (IndexError, ValueError):
+            return 0
+
+    def _is_layered(
+        self,
+        sections: dict[str, list[str]],
+        n_nodes: int,
+        n_elements: int,
+        layers: int,
+        has_connectivity: bool,
+    ) -> bool:
+        """Report whether the deck is a 3-D layered mesh this reader reconstructs.
+
+        True only when ``CLASS`` declares layers, an ``ELEV_I`` section is present, the node
+        and element counts divide by the slice and layer counts, and ``COOR`` carries just
+        the 2-D slice (``2 * nodes_per_slice`` values) rather than a full 3-D stream.
+        Anything else takes the flat 2-D path.
+
+        Args:
+            sections: The grouped keyword sections.
+            n_nodes: Total node count from ``DIMENS``.
+            n_elements: Total element count from ``DIMENS``.
+            layers: The ``CLASS`` layer count.
+            has_connectivity: Whether the deck carries element connectivity (``NODE`` or
+                ``VARNODE``).
+
+        Returns:
+            bool: ``True`` for a reconstructable layered deck.
+        """
+        if layers < 1 or _ELEV not in sections or not has_connectivity:
+            return False
+        slices = layers + 1
+        if n_nodes % slices or n_elements % layers:
+            return False
+        nodes_per_slice = n_nodes // slices
+        coor_count = sum(
+            1
+            for line in sections.get(_COOR, [])
+            for token in line.replace(",", " ").split()
+            if token.strip()
+        )
+        return coor_count == 2 * nodes_per_slice
+
+    def _build_layered(
+        self,
+        sections: dict[str, list[str]],
+        n_nodes: int,
+        n_elements: int,
+        nodes_per_element: int,
+        scale: np.ndarray,
+        layers: int,
+        elements: list[list[int]] | None,
+    ) -> ParsedMesh:
+        """Reconstruct a 3-D layered deck as a 2-D footprint plus vertical layering.
+
+        The mesh is a 2-D slice (``COOR``) extruded through ``layers`` layers; node ids are
+        slice-major (``slice = (id-1)//nodes_per_slice``) and the elements are layer-major
+        (element ``e`` is layer ``e // n_columns`` of column ``e % n_columns``). The 2-D
+        footprint is the slice mesh -- nodes are the slice coordinates, faces are each
+        column's base face (its top-slice nodes, re-indexed slice-local) -- and a
+        :class:`~pyramids_mesh._base.VolumeLayers` records the ``layers`` cells stacked in
+        each column. A mixed deck (prism + hex, via ``VARNODE``) yields a fill-padded footprint
+        (triangles beside quads). Per-node elevations (``ELEV_I``) are a follow-up; the
+        topology lands first.
+
+        Args:
+            sections: The grouped keyword sections.
+            n_nodes: Total 3-D node count from ``DIMENS``.
+            n_elements: Total 3-D element count from ``DIMENS``.
+            nodes_per_element: Element valence (prism 6, hex 8); the widest for a mixed deck.
+            scale: The per-axis ``SCALE`` transform.
+            layers: The layer count from ``CLASS``.
+            elements: The ``VARNODE`` per-element node-id lists, or ``None`` for a ``NODE``
+                deck (its rows are read here).
+
+        Returns:
+            ParsedMesh: The 2-D footprint carrying a ``VolumeLayers`` layering payload.
+        """
+        slices = layers + 1
+        nodes_per_slice = n_nodes // slices
+        n_columns = n_elements // layers
+        # The connectivity must carry exactly the declared element rows, or the layer-major
+        # footprint slice below reads past the end; raise the documented error (as the flat
+        # _parse_nodes path does) rather than a bare IndexError on a truncated deck.
+        row_count = len(sections.get(_NODE, [])) if elements is None else len(elements)
+        if row_count != n_elements:
+            source = "NODE" if elements is None else "VARNODE"
+            raise FileFormatNotSupportedError(
+                f"{self.path!r} declares {n_elements} elements but its {source} section "
+                f"carries {row_count} element rows"
+            )
+        node_x, node_y, _ = self._parse_coor(
+            sections.get(_COOR, []), nodes_per_slice, scale
+        )
+        if elements is None:
+            node_rows = sections.get(_NODE, [])
+            column_ids = [
+                [
+                    int(token)
+                    for token in node_rows[column]
+                    .replace(",", " ")
+                    .split()[:nodes_per_element]
+                ]
+                for column in range(n_columns)
+            ]
+        else:
+            # Layer-major: the first n_columns elements are the base (layer-0) cells.
+            column_ids = elements[:n_columns]
+        base_faces = []
+        for ids in column_ids:
+            slice_index = [(identifier - 1) // nodes_per_slice for identifier in ids]
+            top = min(slice_index)
+            base_faces.append(
+                [
+                    ((identifier - 1) % nodes_per_slice) + 1
+                    for identifier, sl in zip(ids, slice_index)
+                    if sl == top
+                ]
+            )
+        base_width = max((len(face) for face in base_faces), default=0)
+        faces = np.full((n_columns, base_width), _FILL, dtype=np.int64)
+        for column, base_face in enumerate(base_faces):
+            faces[column, : len(base_face)] = base_face
+        volume = VolumeLayers(
+            layer_count=np.full(n_columns, layers, dtype=np.int64),
+            volume_offset=np.arange(
+                0, (n_columns + 1) * layers, layers, dtype=np.int64
+            ),
+        )
+        return ParsedMesh(
+            node_x=node_x,
+            node_y=node_y,
+            faces=faces,
+            fill_value=_FILL,
+            start_index=1,
+            original_start_index=1,
+            crs=None,
+            variables={},
+            global_attributes={"source": "DHI FEFLOW .fem (layered)"},
+            topology_dimension=2,
+            mesh_name="mesh2d",
+            volume=volume,
         )
 
     def _read_sections(self) -> dict[str, list[str]]:
@@ -276,6 +577,40 @@ class _FeflowReader:
             ) from error
         return sections
 
+    def _dimens_counts(self, lines: list[str]) -> tuple[int, int]:
+        """Read ``(n_nodes, n_elements)`` from the ``DIMENS`` row, ignoring the valence.
+
+        This is the part a ``VARNODE`` deck still carries (its valence field is ``0``); the
+        ``NODE`` path layers the valence check on top via :meth:`_parse_dimens`.
+
+        Args:
+            lines: The data rows of the ``DIMENS`` section.
+
+        Returns:
+            tuple[int, int]: The node count and element count.
+
+        Raises:
+            FileFormatNotSupportedError: If the section is missing, the first two fields are
+                not integers, or either count is not positive.
+        """
+        if not lines:
+            raise FileFormatNotSupportedError(f"{self.path!r} has no DIMENS section")
+        parts = lines[0].replace(",", " ").split()
+        try:
+            n_nodes = int(parts[0])
+            n_elements = int(parts[1])
+        except (IndexError, ValueError) as error:
+            raise FileFormatNotSupportedError(
+                f"{self.path!r} DIMENS row {lines[0]!r} is not "
+                f"'<n_nodes> <n_elements> ...': {error}"
+            ) from error
+        if n_nodes <= 0 or n_elements <= 0:
+            raise FileFormatNotSupportedError(
+                f"{self.path!r} DIMENS declares n_nodes {n_nodes}, n_elements "
+                f"{n_elements}; both must be positive"
+            )
+        return n_nodes, n_elements
+
     def _parse_dimens(self, lines: list[str]) -> tuple[int, int, int]:
         """Read the ``DIMENS`` row into ``(n_nodes, n_elements, nodes_per_element)``.
 
@@ -287,27 +622,90 @@ class _FeflowReader:
 
         Raises:
             FileFormatNotSupportedError: If the section is missing or its first row has
-                fewer than three integers.
+                fewer than three integers, or the valence is below three (a ``VARNODE`` deck,
+                whose valence is ``0``, never reaches here).
         """
-        if not lines:
-            raise FileFormatNotSupportedError(f"{self.path!r} has no DIMENS section")
+        n_nodes, n_elements = self._dimens_counts(lines)
         parts = lines[0].replace(",", " ").split()
         try:
-            n_nodes = int(parts[0])
-            n_elements = int(parts[1])
             nodes_per_element = int(parts[2])
         except (IndexError, ValueError) as error:
             raise FileFormatNotSupportedError(
                 f"{self.path!r} DIMENS row {lines[0]!r} is not "
                 f"'<n_nodes> <n_elements> <nodes_per_element> ...': {error}"
             ) from error
-        if n_nodes <= 0 or n_elements <= 0 or nodes_per_element < 3:
+        if nodes_per_element < 3:
             raise FileFormatNotSupportedError(
-                f"{self.path!r} DIMENS declares n_nodes {n_nodes}, n_elements "
-                f"{n_elements}, nodes_per_element {nodes_per_element}; all must be "
-                f"positive and an element needs at least three nodes"
+                f"{self.path!r} DIMENS declares nodes_per_element {nodes_per_element}; "
+                f"an element needs at least three nodes"
             )
         return n_nodes, n_elements, nodes_per_element
+
+    def _parse_varnode(self, sections: dict[str, list[str]]) -> list[list[int]] | None:
+        """Parse a ``VARNODE`` section into one 1-based node-id list per element.
+
+        The first data row is ``<n_elements> <min_valence> <max_valence>``; each of the
+        following ``n_elements`` rows is ``<element-type-code> <node id>...`` -- the leading
+        token names the FEFLOW element type and the rest are the element's 1-based node ids
+        (a prism has six, a hexahedron eight, so rows vary in length). Returns ``None`` when
+        the deck has no ``VARNODE`` section (it uses the fixed-valence ``NODE`` layout).
+
+        Args:
+            sections: The grouped keyword sections.
+
+        Returns:
+            list[list[int]] | None: One node-id list per element, or ``None`` when absent.
+
+        Raises:
+            FileFormatNotSupportedError: If the header count is not an integer, the section
+                holds fewer element rows than it declares, or an element row is non-numeric.
+        """
+        rows = sections.get(_VARNODE)
+        if not rows:
+            return None
+        header = rows[0].replace(",", " ").split()
+        try:
+            declared = int(header[0])
+        except (IndexError, ValueError) as error:
+            raise FileFormatNotSupportedError(
+                f"{self.path!r} VARNODE header {rows[0]!r} is not "
+                f"'<n_elements> <min_valence> <max_valence>': {error}"
+            ) from error
+        element_rows = rows[1 : 1 + declared]
+        if len(element_rows) < declared:
+            raise FileFormatNotSupportedError(
+                f"{self.path!r} VARNODE declares {declared} elements but carries "
+                f"{len(element_rows)} element rows"
+            )
+        elements = []
+        for row in element_rows:
+            try:
+                tokens = [int(token) for token in row.replace(",", " ").split()]
+            except ValueError as error:
+                raise FileFormatNotSupportedError(
+                    f"{self.path!r} VARNODE row {row!r} is non-numeric: {error}"
+                ) from error
+            elements.append(tokens[1:])  # drop the leading element-type code
+        return elements
+
+    def _faces_from_lists(self, elements: list[list[int]]) -> np.ndarray:
+        """Pack ragged per-element node-id lists into a fill-padded face table.
+
+        Each list stays 1-based (pyramids re-bases); a list shorter than the widest element
+        is padded with :data:`_FILL`, so a mixed triangle/quad (or prism/hex) deck comes back
+        rectangular.
+
+        Args:
+            elements: One 1-based node-id list per element.
+
+        Returns:
+            np.ndarray: The ``(n_elements, max_width)`` int64 connectivity table.
+        """
+        width = max((len(ids) for ids in elements), default=0)
+        faces = np.full((len(elements), width), _FILL, dtype=np.int64)
+        for row, ids in enumerate(elements):
+            faces[row, : len(ids)] = ids
+        return faces
 
     def _parse_scale(self, lines: list[str]) -> np.ndarray:
         """Read the ``SCALE`` row into six ``(scale, offset)`` numbers per axis.
@@ -445,6 +843,82 @@ class _FeflowReader:
         node_z = None
         if n_dims == 3:
             node_z = stream[2 * n_nodes : 3 * n_nodes] * scale[4] + scale[5]
+        return node_x, node_y, node_z
+
+    def _parse_coordinates(
+        self, sections: dict[str, list[str]], n_nodes: int, scale: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray | None]:
+        """Read node coordinates from ``COOR`` (flat stream) or ``XYZCOOR`` (per-node rows).
+
+        A deck uses one or the other. ``COOR`` is preferred when present; otherwise the
+        per-node ``XYZCOOR`` rows are read. When neither is present the ``COOR`` reader runs
+        on the empty section so the classic "no COOR section" error is reported.
+
+        Args:
+            sections: The grouped keyword sections.
+            n_nodes: ``n_nodes`` from ``DIMENS``.
+            scale: The six ``(scale, offset)`` numbers from :meth:`_parse_scale`.
+
+        Returns:
+            tuple[np.ndarray, np.ndarray, np.ndarray | None]: ``node_x``, ``node_y`` and
+                ``node_z`` (``None`` for a 2-D ``COOR`` mesh), float64 with ``SCALE`` applied.
+        """
+        if not sections.get(_COOR) and sections.get(_XYZCOOR):
+            return self._parse_xyzcoor(sections[_XYZCOOR], n_nodes, scale)
+        return self._parse_coor(sections.get(_COOR, []), n_nodes, scale)
+
+    def _parse_xyzcoor(
+        self, lines: list[str], n_nodes: int, scale: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Read the per-node ``XYZCOOR`` rows into scaled 3-D node coordinates.
+
+        Unlike the flat ``COOR`` stream, ``XYZCOOR`` writes one ``x, y, z`` row per node. The
+        ``SCALE`` transform ``real = stored * scale + offset`` is applied per axis, and a
+        ``z`` is always returned (``XYZCOOR`` is a 3-D coordinate section).
+
+        Args:
+            lines: The data rows of the ``XYZCOOR`` section.
+            n_nodes: ``n_nodes`` from ``DIMENS``, used to cross-check the row count.
+            scale: The six ``(scale, offset)`` numbers from :meth:`_parse_scale`.
+
+        Returns:
+            tuple[np.ndarray, np.ndarray, np.ndarray]: ``node_x``, ``node_y`` and ``node_z``,
+                float64 with ``SCALE`` applied.
+
+        Raises:
+            FileFormatNotSupportedError: If the section is empty, a row is non-numeric or has
+                fewer than three coordinates, or the row count disagrees with ``n_nodes``.
+        """
+        if not lines:
+            raise FileFormatNotSupportedError(
+                f"{self.path!r} has no XYZCOOR section entries"
+            )
+        rows = []
+        for line in lines:
+            try:
+                values = [
+                    float(token)
+                    for token in line.replace(",", " ").split()
+                    if token.strip()
+                ]
+            except ValueError as error:
+                raise FileFormatNotSupportedError(
+                    f"{self.path!r} XYZCOOR row {line!r} is non-numeric: {error}"
+                ) from error
+            if len(values) < 3:
+                raise FileFormatNotSupportedError(
+                    f"{self.path!r} XYZCOOR row {line!r} carries fewer than three coordinates"
+                )
+            rows.append(values[:3])
+        if len(rows) != n_nodes:
+            raise FileFormatNotSupportedError(
+                f"{self.path!r} XYZCOOR carries {len(rows)} rows, not the {n_nodes} "
+                f"declared nodes"
+            )
+        coords = np.array(rows, dtype=np.float64)
+        node_x = coords[:, 0] * scale[0] + scale[1]
+        node_y = coords[:, 1] * scale[2] + scale[3]
+        node_z = coords[:, 2] * scale[4] + scale[5]
         return node_x, node_y, node_z
 
     def _parse_data_variables(
