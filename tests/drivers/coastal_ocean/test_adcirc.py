@@ -351,3 +351,16 @@ def test_out_of_range_boundary_node_id_is_filtered(tmp_path):
     assert strings[0].kind == "open"
     # only the in-range id survives (9 filtered, 1 -> index 0)
     assert strings[0].nodes.tolist() == [0]
+
+
+def test_write_emits_empty_sections_without_boundary_strings(tmp_path):
+    """A dataset with no boundary node-strings writes empty NOPE/NBOU sections (S8)."""
+    (tmp_path / "in.14").write_text(_mini_grid())
+    original = AdcircDriver().read(str(tmp_path / "in.14"))
+    assert list(original.boundary_node_strings) == []
+    out = tmp_path / "out.14"
+    AdcircDriver().write(original, str(out))
+    text = out.read_text()
+    assert "0 = Number of open boundaries" in text
+    assert "0 = Number of land boundaries" in text
+    assert list(AdcircDriver().read(str(out)).boundary_node_strings) == []
