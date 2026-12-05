@@ -690,3 +690,25 @@ def test_all_sentinel_node_columns_are_not_surfaced():
     assert "node_init_wse" not in names
     assert "node_min_erode_elev" not in names
     assert "bc_type" not in names
+
+
+def test_write_round_trips_node_bc_columns(tmp_path):
+    """read -> write -> read reproduces the node INITWSE/MINERODELEV/BCTYPE columns.
+
+    Test scenario:
+        A mesh whose nodes carry non-sentinel BC columns (the ``node_bc.fed`` fixture) must
+        survive a write and re-read -- ``node_init_wse`` / ``node_min_erode_elev`` /
+        ``bc_type`` come back intact, rather than being flattened to the sentinels the
+        writer emitted before the reader surfaced them.
+    """
+    driver = RiverFlow2dDriver()
+    original = driver.read(str(_NODE_BC))
+    out = tmp_path / "node_bc_round_trip.fed"
+    driver.write(original, str(out))
+    reread = driver.read(str(out))
+    for name in ("node_init_wse", "node_min_erode_elev", "bc_type"):
+        np.testing.assert_allclose(
+            reread.get(name).data,
+            original.get(name).data,
+            err_msg=f"{name} did not round-trip",
+        )

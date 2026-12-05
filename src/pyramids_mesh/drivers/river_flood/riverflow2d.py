@@ -176,10 +176,12 @@ class RiverFlow2dDriver(BaseDriver):
         columns from the face-located ``manning_n`` / ``element_z`` / ``init_wse`` /
         ``min_erode_elev`` variables. Each defaults to a format sentinel when absent
         (``0.0``, or ``-9999`` for ``min_erode_elev``), so a mesh from another format still
-        writes a valid ``.FED``. The per-node ``INITWSE``/``MINERODELEV``/``BCTYPE``/
-        ``BCFILENAME`` columns and the reserved trailing element column are written as the
-        sentinels every shipped mesh carries, since this format does not surface them.
-        Floats are written with ``repr`` so a read -> write -> read round-trip is exact.
+        writes a valid ``.FED``. The node ``INITWSE`` / ``MINERODELEV`` / ``BCTYPE`` columns
+        are taken from the ``node_init_wse`` / ``node_min_erode_elev`` / ``bc_type`` node
+        variables when present (so a populated mesh round-trips) and default to their
+        sentinels otherwise; ``BCFILENAME`` and the reserved trailing element column are
+        always the sentinel, since the reader does not surface them. Floats are written with
+        ``repr`` so a read -> write -> read round-trip is exact.
 
         Args:
             dataset: The :class:`~pyramids.netcdf.ugrid.MeshDataset` to write. Its faces
@@ -208,31 +210,47 @@ class RiverFlow2dDriver(BaseDriver):
             for name in ("manning_n", "element_z", "init_wse", "min_erode_elev")
         }
         node_z = self._writer_column(dataset, "node_z", len(node_x))
+        node_cols = {
+            name: self._writer_column(dataset, name, len(node_x))
+            for name in ("node_init_wse", "node_min_erode_elev", "bc_type")
+        }
         with open(path, "w", encoding="ascii") as handle:
             handle.write(f"{len(faces)} {len(node_x)} 5 5\n")
-            self._write_nodes(handle, node_x, node_y, node_z)
+            self._write_nodes(handle, node_x, node_y, node_z, node_cols)
             self._write_elements(handle, faces, columns)
 
     @staticmethod
-    def _write_nodes(handle, node_x, node_y, node_z) -> None:
+    def _write_nodes(handle, node_x, node_y, node_z, node_cols) -> None:
         """Write the node block, one 1-based node line per node.
 
         Node ids are ``index + 1`` (the format's own numbering). ``ZB`` is the bed
-        elevation, defaulting to ``0.0`` when no ``node_z`` is carried; the remaining node
-        columns are sentinel in the format and emitted as such, since the reader ignores
-        them.
+        elevation (``0.0`` when no ``node_z`` is carried). The ``INITWSE`` / ``MINERODELEV``
+        / ``BCTYPE`` columns come from the node variables ``node_init_wse`` /
+        ``node_min_erode_elev`` / ``bc_type`` when present -- so a mesh that carried node BC
+        data round-trips -- and default to their sentinels (``0.0`` / ``-9999`` / ``0``)
+        otherwise. ``BCFILENAME`` is always the ``0`` sentinel, since the reader does not
+        surface it.
 
         Args:
             handle: The open output stream.
             node_x: Node x-coordinates.
             node_y: Node y-coordinates.
             node_z: Node bed elevations, or ``None`` to default each to ``0.0``.
+            node_cols: ``{name: values | None}`` for ``node_init_wse`` /
+                ``node_min_erode_elev`` / ``bc_type``; a ``None`` entry writes that column's
+                sentinel.
         """
+        init_wse = node_cols["node_init_wse"]
+        min_erode = node_cols["node_min_erode_elev"]
+        bc_type = node_cols["bc_type"]
         for index in range(len(node_x)):
             x = float(node_x[index])
             y = float(node_y[index])
             z = 0.0 if node_z is None else float(node_z[index])
-            handle.write(f"{index + 1} {x!r} {y!r} {z!r} 0.0 {_FILL!r} 0 0\n")
+            iw = 0.0 if init_wse is None else float(init_wse[index])
+            me = _FILL if min_erode is None else float(min_erode[index])
+            bt = 0 if bc_type is None else int(bc_type[index])
+            handle.write(f"{index + 1} {x!r} {y!r} {z!r} {iw!r} {me!r} {bt} 0\n")
 
     @staticmethod
     def _write_elements(handle, faces, columns) -> None:
