@@ -340,3 +340,14 @@ def test_write_round_trips_boundary_node_strings(tmp_path):
     assert set(after) == {"open", "land"}
     np.testing.assert_array_equal(after["open"].nodes, before["open"].nodes)
     np.testing.assert_array_equal(after["land"].nodes, before["land"].nodes)
+
+
+def test_out_of_range_boundary_node_id_is_filtered(tmp_path):
+    """A boundary node id beyond the node count is skipped, not mis-indexed (S8)."""
+    # 3 nodes; open boundary lists node 9 (out of range) then node 1 (in range).
+    (tmp_path / "fort.14").write_text(_mini_grid() + "1\n2\n2\n9\n1\n")
+    strings = AdcircDriver().read(str(tmp_path / "fort.14")).boundary_node_strings
+    assert len(strings) == 1
+    assert strings[0].kind == "open"
+    # only the in-range id survives (9 filtered, 1 -> index 0)
+    assert strings[0].nodes.tolist() == [0]
