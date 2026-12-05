@@ -39,7 +39,7 @@ import re
 
 import numpy as np
 from pyramids.base._errors import FileFormatNotSupportedError
-from pyramids.netcdf.ugrid import MESH_DRIVER_API_VERSION
+from pyramids.netcdf.ugrid import MESH_DRIVER_API_VERSION, MeshDataset
 
 from pyramids_mesh._base import BaseDriver, ParsedMesh, ParsedVariable, VolumeLayers
 
@@ -131,7 +131,7 @@ class FeflowDriver(BaseDriver):
     long_name = "DHI FEFLOW (classic ASCII)"
     suffixes = (".fem",)
     api_version = MESH_DRIVER_API_VERSION
-    capabilities = frozenset({"read_mesh"})
+    capabilities = frozenset({"read_mesh", "write_mesh"})
 
     def _sniff(self, path: str) -> bool:
         """Report whether the file opens as a FEFLOW deck, never raising.
@@ -186,6 +186,105 @@ class FeflowDriver(BaseDriver):
         if not os.path.isfile(path):
             raise FileFormatNotSupportedError(f"{path!r} is not a FEFLOW .fem file")
         return _FeflowReader(path).build()
+
+    def write(self, dataset: MeshDataset, path: str, **_options: object) -> None:
+        """Write a 2-D surface mesh back to a classic-ASCII FEFLOW ``.fem`` deck.
+
+        Emits the ``PROBLEM:`` / ``CLASS`` signature, a ``DIMENS`` count row, an identity
+        ``SCALE``, the connectivity (``NODE`` for a single-valence mesh, ``VARNODE`` for a
+        mixed-valence one), and the flat ``COOR`` stream (all-x, then all-y, then all-z when
+        the mesh carries elevation). Node ids are written 1-based and coordinates at full
+        ``float64`` precision (via ``repr``) so a projected easting round-trips exactly.
+
+        Only a 2-D surface mesh is written. A 1-D network (no faces) or a layered/volume
+        mesh (``volume_topology``) is declined, because the layered ``ELEV_I`` slice
+        structure this package reads is not reconstructed on write.
+
+        Args:
+            dataset: The :class:`~pyramids.netcdf.ugrid.MeshDataset` to write.
+            path: The output ``.fem`` path.
+            **_options: Unused.
+
+        Raises:
+            FileFormatNotSupportedError: If the dataset carries a volume topology, has no
+                face connectivity, or has no elements.
+        """
+        if getattr(dataset, "volume_topology", None) is not None:
+            raise FileFormatNotSupportedError(
+                f"cannot write {path!r}: the dataset carries a volume topology; the FEFLOW "
+                f"writer emits only 2-D surface decks, not layered/3-D meshes"
+            )
+        mesh = dataset.mesh
+        connectivity = getattr(mesh, "face_node_connectivity", None)
+        if connectivity is None or connectivity.data is None:
+            raise FileFormatNotSupportedError(
+                f"cannot write {path!r}: the dataset has no face connectivity; writing a 1-D "
+                f"network to a FEFLOW .fem deck is not supported"
+            )
+        faces = np.asarray(connectivity.data)
+        node_x = np.asarray(mesh.node_x, dtype=np.float64)
+        node_y = np.asarray(mesh.node_y, dtype=np.float64)
+        node_z = getattr(mesh, "node_z", None)
+        if node_z is not None:
+            node_z = np.asarray(node_z, dtype=np.float64)
+        # Drop the -1 fill padding; re-base the 0-based ids back to the file's 1-based form.
+        elements = [[int(v) + 1 for v in row if int(v) != -1] for row in faces]
+        if not any(elements):
+            raise FileFormatNotSupportedError(
+                f"cannot write {path!r}: the dataset has no element connectivity rows"
+            )
+        self._write_deck(path, node_x, node_y, node_z, elements)
+
+    @staticmethod
+    def _write_deck(
+        path: str,
+        node_x: np.ndarray,
+        node_y: np.ndarray,
+        node_z: np.ndarray | None,
+        elements: list[list[int]],
+    ) -> None:
+        """Serialise the counts, connectivity and coordinates into a classic ASCII deck.
+
+        A single-valence mesh is written as ``NODE`` (``DIMENS`` carries the valence); a
+        mixed-valence mesh as ``VARNODE`` (``DIMENS`` valence ``0``, each row prefixed with
+        its node count as the element-type token). Coordinates go out as the flat ``COOR``
+        stream, ten values per row.
+
+        Args:
+            path: The output ``.fem`` path.
+            node_x: Node x coordinates.
+            node_y: Node y coordinates.
+            node_z: Node elevations, or ``None`` for a 2-D deck.
+            elements: One 1-based node-id list per element.
+        """
+        widths = {len(ids) for ids in elements}
+        uniform = len(widths) == 1
+        lines = ["PROBLEM:", "CLASS", "   2 1 0 3 0 0 8 8 0 0", "DIMENS"]
+        valence = next(iter(widths)) if uniform else 0
+        lines.append(f"  {len(node_x)}  {len(elements)}  {valence}")
+        lines += ["SCALE", " 1 0 1 0 1 0"]
+        if uniform:
+            lines.append("NODE")
+            lines += [" " + " ".join(str(i) for i in ids) for ids in elements]
+        else:
+            lines.append("VARNODE")
+            lines.append(f" {len(elements)} {min(widths)} {max(widths)}")
+            # Lead each row with its node count as the element-type token (the reader drops it).
+            lines += [
+                " " + " ".join(str(token) for token in (len(ids), *ids))
+                for ids in elements
+            ]
+        coords = [repr(float(v)) for v in node_x] + [repr(float(v)) for v in node_y]
+        if node_z is not None:
+            coords += [repr(float(v)) for v in node_z]
+        lines.append("COOR")
+        lines += [
+            " " + ", ".join(coords[start : start + 10])
+            for start in range(0, len(coords), 10)
+        ]
+        lines.append("END")
+        with open(path, "w", encoding="ascii") as handle:
+            handle.write("\n".join(lines) + "\n")
 
 
 class _FeflowReader:
