@@ -15,9 +15,9 @@ results are read through the vendored GDAL multidimensional API (no declared dep
 
 `write` emits a `fort.14` (to the path, or `fort.14` inside a directory): the title, `NE NP`, `id x y depth`
 per node (`depth` from `node_z`, else 0) and `id 3 n1 n2 n3` per triangle, 1-based. The `NOPE`/`NBOU`
-boundary sections are written **empty** — the per-node `boundary_marker` flag cannot reconstruct the ordered
-named node-strings, which needs the upstream primitive (`pyramids-core#1741`), so geometry and depth
-round-trip but the boundary grouping does not.
+boundary sections are written from the dataset's `boundary_node_strings` (the ordered, typed
+`BoundaryNodeString`s pyramids-core 0.85.0 added, #1741), so a grid read by this driver round-trips its
+boundaries; a dataset with no boundary node-strings writes empty sections.
 
 `fort.14`/`fort.63` have no file suffix and `fort.63.nc` ends `.nc`, so — as with the Esri
 TIN directory format — `read_file` reaches the driver through the `fort.14` file or its
@@ -47,12 +47,13 @@ bed = mesh.get("node_z")      # ADCIRC bathymetric depth
 - **Results come from `fort.63.nc` only.** A plain ASCII `fort.63` is not read here; without
   a `fort.63.nc` sibling the bare mesh is returned. Each `(time, node)` array in the NetCDF
   becomes a node-located variable over the `time` axis; values are lazy.
-- **Boundary sections become a `boundary_marker` node variable.** The `NOPE`/`NBOU` open-
-  and land-boundary node-strings after the element table are read into a per-node integer
-  flag (`0` interior, `1` open, `2` land; an open node shared with a land segment keeps
-  `1`). A grid with no boundary sections gains no such variable. The per-segment *grouping*
-  is not preserved — that needs a boundary primitive in the mesh model, reported upstream
-  (`pyramids-core#1741`).
+- **Boundary sections are read in full.** The `NOPE`/`NBOU` open- and land-boundary
+  sections after the element table become ordered, typed `BoundaryNodeString`s on the
+  dataset (grouping and order preserved, via pyramids-core 0.85.0, #1741), **and** a
+  convenience per-node `boundary_marker` integer flag (`0` interior, `1` open, `2` land; an
+  open node shared with a land segment keeps `1`). A grid with no boundary sections gets
+  neither, and `write` emits the sections back from the node-strings, so boundaries
+  round-trip.
 - **No CRS.** `fort.14` carries lon/lat but declares no authority, so `crs` is `None` rather
   than guessed. `depth` is ADCIRC bathymetric depth (positive down), carried verbatim as
   `node_z`.

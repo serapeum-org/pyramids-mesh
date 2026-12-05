@@ -24,7 +24,11 @@ import warnings
 import numpy as np
 from osgeo import gdal
 from pyramids.base._errors import FileFormatNotSupportedError
-from pyramids.netcdf.ugrid import MESH_DRIVER_API_VERSION, MeshDataset
+from pyramids.netcdf.ugrid import (
+    MESH_DRIVER_API_VERSION,
+    BoundaryNodeString,
+    MeshDataset,
+)
 
 from pyramids_mesh._base import BaseDriver, ParsedMesh, ParsedVariable
 from pyramids_mesh.drivers.coastal_ocean._gr3 import (
@@ -61,12 +65,14 @@ class AdcircDriver(BaseDriver):
           for a writer.
         - **Results come from ``fort.63.nc`` only.** A plain ASCII ``fort.63`` is not read
           here; without a ``fort.63.nc`` sibling the bare mesh is returned.
-        - **Boundary sections become a ``boundary_marker`` node variable.** The
-          ``NOPE``/``NBOU`` open- and land-boundary node-strings are read into a per-node
-          integer flag (``0`` interior, ``1`` open, ``2`` land; an open node shared with a
-          land segment keeps ``1``). A grid with no boundary sections gains no such
-          variable. The per-segment *grouping* is not preserved -- that needs a boundary
-          primitive in the mesh model, reported upstream (``pyramids-core#1741``).
+        - **Boundary sections are read in full.** The ``NOPE``/``NBOU`` open- and
+          land-boundary sections become ordered, typed
+          :class:`~pyramids.netcdf.ugrid.BoundaryNodeString` objects on the dataset
+          (grouping and order preserved, via pyramids-core 0.85.0, #1741), **and** a
+          convenience per-node ``boundary_marker`` integer flag (``0`` interior, ``1``
+          open, ``2`` land; an open node shared with a land segment keeps ``1``). A grid
+          with no boundary sections gets neither. ``write`` emits the sections back from
+          the node-strings, so boundaries round-trip.
         - **No CRS.** ``fort.14`` carries lon/lat but declares no authority, so ``crs`` is
           ``None`` rather than guessed. ``depth`` is ADCIRC bathymetric depth (positive
           down), carried verbatim as ``node_z``.
@@ -157,13 +163,14 @@ class AdcircDriver(BaseDriver):
             raise FileFormatNotSupportedError(
                 f"{path!r} is not an ADCIRC fort.14 grid or a directory holding one"
             )
-        node_x, node_y, node_z, faces, boundary = self._read_grid(grid)
+        node_x, node_y, node_z, faces, segments = self._read_grid(grid)
         variables = self._read_results(os.path.dirname(grid) or ".", lazy=lazy)
-        if boundary is not None and bool(boundary.any()):
+        flag, boundary_node_strings = _boundary_flag_and_strings(segments, len(node_x))
+        if flag is not None:
             variables["boundary_marker"] = ParsedVariable(
                 location="node",
-                shape=(int(boundary.shape[0]),),
-                values=boundary,
+                shape=(int(flag.shape[0]),),
+                values=flag,
                 attributes={
                     "long_name": "ADCIRC boundary type (0 interior, 1 open, 2 land)"
                 },
@@ -181,6 +188,7 @@ class AdcircDriver(BaseDriver):
             global_attributes={"source": "ADCIRC fort.14"},
             topology_dimension=2,
             mesh_name="mesh2d",
+            boundary_node_strings=boundary_node_strings,
         )
 
     def write(self, dataset: MeshDataset, path: str, **_options: object) -> None:
@@ -191,11 +199,11 @@ class AdcircDriver(BaseDriver):
         ``node_z`` variable, else ``0``) and ``id 3 n1 n2 n3`` per triangle, with 1-based
         ids as ADCIRC requires.
 
-        The ``NOPE``/``NBOU`` boundary sections are written **empty**: a round-tripped
-        ``boundary_marker`` is only a per-node flag, from which the ordered, named boundary
-        node-strings cannot be reconstructed — that needs the boundary primitive reported
-        upstream (``pyramids-core#1741``). So the geometry and depth round-trip, but the
-        declared boundary grouping does not.
+        The ``NOPE`` (open) and ``NBOU`` (land) sections are written from the dataset's
+        :attr:`~pyramids.netcdf.ugrid.MeshDataset.boundary_node_strings` -- the ordered,
+        typed node-strings `BoundaryNodeString` carries (pyramids-core 0.85.0, #1741) --
+        so a grid read by this driver round-trips its boundaries. A dataset with no
+        boundary node-strings writes empty sections.
 
         Args:
             dataset: The :class:`~pyramids.netcdf.ugrid.MeshDataset` to write.
@@ -233,7 +241,14 @@ class AdcircDriver(BaseDriver):
             dataset.global_attributes.get("source", "pyramids-mesh ADCIRC grid")
         )
         self._write_fort14(
-            grid, title, node_x, node_y, node_z, np.asarray(connectivity.data), base
+            grid,
+            title,
+            node_x,
+            node_y,
+            node_z,
+            np.asarray(connectivity.data),
+            base,
+            list(dataset.boundary_node_strings or ()),
         )
 
     @staticmethod
@@ -245,8 +260,9 @@ class AdcircDriver(BaseDriver):
         node_z: np.ndarray | None,
         faces: np.ndarray,
         base: int,
+        boundary_node_strings: list[BoundaryNodeString],
     ) -> None:
-        """Write the ``fort.14`` title, counts, node block, element block and (empty) bounds."""
+        """Write the ``fort.14`` title, counts, node/element blocks and boundary sections."""
         lines = [f"{title}\n", f"{len(faces)} {len(node_x)}\n"]
         for i in range(len(node_x)):
             depth = 0.0 if node_z is None else float(node_z[i])
@@ -258,14 +274,10 @@ class AdcircDriver(BaseDriver):
             lines.append(
                 f"{i + base} {len(ids)} " + " ".join(str(v) for v in ids) + "\n"
             )
-        # Empty boundary sections: a per-node flag cannot reconstruct the NOPE/NBOU
-        # grouping (see pyramids-core#1741), so none is emitted.
-        lines += [
-            "0 = Number of open boundaries\n",
-            "0 = Total number of open boundary nodes\n",
-            "0 = Number of land boundaries\n",
-            "0 = Total number of land boundary nodes\n",
-        ]
+        opens = [s for s in boundary_node_strings if s.kind == "open"]
+        lands = [s for s in boundary_node_strings if s.kind != "open"]
+        lines += _boundary_section(opens, base, "open", land=False)
+        lines += _boundary_section(lands, base, "land", land=True)
         with open(grid, "w", encoding="ascii") as handle:
             handle.writelines(lines)
 
@@ -276,13 +288,12 @@ class AdcircDriver(BaseDriver):
         with ``allow_quads=False``, so a non-triangular element is refused rather than
         guessed, as ADCIRC grids are triangulations. The parser leaves the handle just
         after the element block, so the ``NOPE``/``NBOU`` boundary sections are then read
-        from the same handle into a per-node boundary-type flag (``None`` when the grid
-        declares no boundary sections).
+        from the same handle into ordered ``(nodes, kind)`` segments (``None`` when the
+        grid declares no boundary sections).
 
         Returns:
-            tuple: ``(node_x, node_y, node_z, faces, boundary)`` -- the three coordinate
-                arrays, the 1-based triangle table, and the per-node boundary flag or
-                ``None``.
+            tuple: ``(node_x, node_y, node_z, faces, segments)`` -- the three coordinate
+                arrays, the 1-based triangle table, and the boundary segments or ``None``.
 
         Raises:
             FileFormatNotSupportedError: If an element is not a 3-node triangle.
@@ -291,8 +302,8 @@ class AdcircDriver(BaseDriver):
             node_x, node_y, node_z, faces = read_gr3_grid(
                 handle, allow_quads=False, source=grid
             )
-            boundary = read_gr3_boundaries(handle, len(node_x))
-        return node_x, node_y, node_z, faces, boundary
+            segments = read_gr3_boundaries(handle, len(node_x))
+        return node_x, node_y, node_z, faces, segments
 
     def _read_results(self, directory: str, *, lazy: bool) -> dict[str, ParsedVariable]:
         """Read node result series from a sibling ``fort.63.nc``, if present.
@@ -345,6 +356,70 @@ class AdcircDriver(BaseDriver):
             finally:
                 dataset.Close()
         return variables
+
+
+def _boundary_flag_and_strings(
+    segments: list[tuple[np.ndarray, str]] | None, n_node: int
+) -> tuple[np.ndarray | None, list[BoundaryNodeString]]:
+    """Turn ``(nodes, kind)`` boundary segments into a per-node flag and node-strings.
+
+    The flag is ``0`` interior / ``1`` open / ``2`` land, with open winning a node shared
+    between an open and a land segment (it is where SWAN imposes wave boundary
+    conditions); it is ``None`` when no node ends up flagged. Each segment also becomes one
+    named :class:`~pyramids.netcdf.ugrid.BoundaryNodeString` (``open_1``, ``land_1``, …),
+    preserving the order and grouping the flag cannot.
+
+    Args:
+        segments: The ``(nodes, kind)`` segments from :func:`read_gr3_boundaries`, or
+            ``None`` when the grid declares no boundary sections.
+        n_node: The node count, so the flag array matches the node ordering.
+
+    Returns:
+        tuple: ``(flag, boundary_node_strings)`` -- the per-node ``int64`` flag (or
+            ``None``) and the list of :class:`BoundaryNodeString` (empty when none).
+    """
+    if not segments:
+        return None, []
+    flags = np.zeros(n_node, dtype=np.int64)
+    strings: list[BoundaryNodeString] = []
+    counts: dict[str, int] = {}
+    for nodes, kind in segments:
+        counts[kind] = counts.get(kind, 0) + 1
+        strings.append(
+            BoundaryNodeString(
+                nodes=np.asarray(nodes, dtype=np.int64),
+                kind=kind,
+                name=f"{kind}_{counts[kind]}",
+            )
+        )
+        flag = 1 if kind == "open" else 2
+        for index in np.asarray(nodes):
+            idx = int(index)
+            if not (flag == 2 and flags[idx] == 1):  # open wins a shared node
+                flags[idx] = flag
+    return (flags if flags.any() else None), strings
+
+
+def _boundary_section(
+    strings: list[BoundaryNodeString], base: int, label: str, *, land: bool
+) -> list[str]:
+    """Render one ``fort.14`` boundary section (open or land) as ASCII lines.
+
+    Writes the segment count, the total node count, then per string a header (with a
+    trailing ``0`` ``IBTYPE`` for a land segment) and its 1-based node ids.
+    """
+    lines = [
+        f"{len(strings)} = Number of {label} boundaries\n",
+        f"{sum(s.n_nodes for s in strings)} = Total number of {label} boundary nodes\n",
+    ]
+    for string in strings:
+        lines.append(
+            f"{string.n_nodes} 0 = Number of nodes (IBTYPE 0) for this {label} boundary\n"
+            if land
+            else f"{string.n_nodes} = Number of nodes for this {label} boundary\n"
+        )
+        lines.extend(f"{int(index) + base}\n" for index in np.asarray(string.nodes))
+    return lines
 
 
 def _read_attr(array, name: str):

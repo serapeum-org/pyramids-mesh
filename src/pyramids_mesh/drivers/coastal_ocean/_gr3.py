@@ -117,8 +117,8 @@ def read_gr3_grid(handle: TextIO, *, allow_quads: bool, source: str):
     return nodes[:, 0], nodes[:, 1], nodes[:, 2], faces
 
 
-# Per-node boundary-type flags for the ``NOPE``/``NBOU`` sections.
-_INTERIOR, _OPEN, _LAND = 0, 1, 2
+# The kinds the ``NOPE`` (open-sea) and ``NBOU`` (land) sections carry.
+_OPEN_KIND, _LAND_KIND = "open", "land"
 
 
 def _next_boundary_fields(handle: TextIO) -> list[str] | None:
@@ -142,21 +142,28 @@ def _next_boundary_fields(handle: TextIO) -> list[str] | None:
             return text.split()
 
 
-def _mark_boundary_segments(
-    handle: TextIO, flags: np.ndarray, *, count: int, flag: int
+def _read_boundary_segments(
+    handle: TextIO,
+    n_node: int,
+    out: list[tuple[np.ndarray, str]],
+    *,
+    count: int,
+    kind: str,
 ) -> bool:
-    """Flag ``count`` boundary segments onto ``flags``; ``False`` if the stream ends early.
+    """Read ``count`` segments of ``kind``, appending ``(nodes, kind)`` to ``out``.
 
     Each segment is a header line (its first field is the node count) followed by that
-    many 1-based node-id lines. A node in both an open and a land segment keeps its open
-    flag: land never overwrites open, so an open-boundary node stays ``1`` -- it is where
-    SWAN imposes wave boundary conditions.
+    many 1-based node-id lines; the ordered, in-range 0-based indices become one entry in
+    ``out``. On an early EOF the nodes read so far are still appended (so a truncated
+    boundary tail is kept, not dropped), and ``False`` is returned. For a barrier land
+    boundary whose rows carry node pairs, only the leading (front-face) id is taken.
 
     Args:
         handle: The open text handle, positioned at the first segment header.
-        flags: The per-node flag array to write into (length ``n_node``).
+        n_node: The node count, so out-of-range ids are filtered defensively.
+        out: The list each ``(nodes, kind)`` segment is appended to.
         count: The number of segments to read.
-        flag: The flag value to write for this section (``_OPEN`` or ``_LAND``).
+        kind: ``"open"`` or ``"land"`` -- the type tag for every segment read here.
 
     Returns:
         bool: ``True`` when all ``count`` segments were read, ``False`` at early EOF.
@@ -165,58 +172,65 @@ def _mark_boundary_segments(
         header = _next_boundary_fields(handle)
         if header is None:
             return False
+        nodes: list[int] = []
         for _ in range(int(header[0])):
             node = _next_boundary_fields(handle)
             if node is None:
+                out.append((np.array(nodes, dtype=np.int64), kind))
                 return False
             index = int(node[0]) - 1
-            if 0 <= index < flags.size and not (
-                flag == _LAND and flags[index] == _OPEN
-            ):
-                flags[index] = flag
+            if 0 <= index < n_node:
+                nodes.append(index)
+        out.append((np.array(nodes, dtype=np.int64), kind))
     return True
 
 
-def read_gr3_boundaries(handle: TextIO, n_node: int) -> np.ndarray | None:
-    """Read the ``NOPE``/``NBOU`` boundary sections into a per-node boundary-type flag.
+def read_gr3_boundaries(
+    handle: TextIO, n_node: int
+) -> list[tuple[np.ndarray, str]] | None:
+    """Read the ``NOPE``/``NBOU`` boundary sections into ordered, typed node-strings.
 
     Call it with the handle :func:`read_gr3_grid` left positioned just after the element
-    block. A ``fort.14``/``.gr3`` grid closes with an open-boundary section
-    (``NOPE`` segments, each ``NVDLL`` nodes) and a land-boundary section (``NBOU``
-    segments, each ``NVELL`` nodes with a type), each node given as a 1-based id. This
-    reads them into a flag per node: ``0`` interior, ``1`` open-boundary, ``2`` land.
+    block. A ``fort.14``/``.gr3`` grid closes with an open-boundary section (``NOPE``
+    segments, each ``NVDLL`` nodes) and a land-boundary section (``NBOU`` segments, each
+    ``NVELL`` nodes with a type), each node a 1-based id. Each segment becomes one
+    ``(nodes, kind)`` entry -- ordered 0-based node indices and ``"open"`` or ``"land"`` --
+    preserving the grouping and order a per-node marker cannot. The caller turns these into
+    :class:`~pyramids.netcdf.ugrid.BoundaryNodeString` objects.
 
     It is deliberately lenient — the grid itself is already valid, so a missing, truncated
     or malformed boundary tail never raises: it returns ``None`` when there is no boundary
-    section at all, or the flags filled so far when a section ends early. Inline ``!``
-    comments (SCHISM writes them) and blank lines are ignored. For a barrier land boundary
-    whose rows carry node pairs, only the leading (front-face) node id is flagged.
+    section at all, else the segments read so far (a mid-section EOF keeps the partial
+    segment; an unparsable token stops the scan). Inline ``!`` comments (SCHISM writes
+    them) and blank lines are ignored.
 
     Args:
         handle: The open text handle, positioned after the element block.
-        n_node: The number of nodes, so the flag array matches the node ordering.
+        n_node: The node count, so out-of-range ids are filtered defensively.
 
     Returns:
-        np.ndarray | None: An ``int64`` array of shape ``(n_node,)``, or ``None`` when the
-            grid declares no boundary sections.
+        list[tuple[np.ndarray, str]] | None: One ``(nodes, kind)`` per boundary segment, or
+            ``None`` when the grid declares no boundary sections (or none with nodes).
     """
-    flags = np.full(n_node, _INTERIOR, dtype=np.int64)
+    segments: list[tuple[np.ndarray, str]] = []
     try:
         opening = _next_boundary_fields(handle)  # NOPE
         if opening is None:
             return None  # no boundary sections at all
         if _next_boundary_fields(handle) is None:  # NETA total-open-nodes line
-            return flags
-        if not _mark_boundary_segments(
-            handle, flags, count=int(opening[0]), flag=_OPEN
+            return segments or None
+        if not _read_boundary_segments(
+            handle, n_node, segments, count=int(opening[0]), kind=_OPEN_KIND
         ):
-            return flags
+            return segments or None
         land = _next_boundary_fields(handle)  # NBOU
         if land is None:
-            return flags
+            return segments or None
         if _next_boundary_fields(handle) is None:  # NVEL total-land-nodes line
-            return flags
-        _mark_boundary_segments(handle, flags, count=int(land[0]), flag=_LAND)
+            return segments or None
+        _read_boundary_segments(
+            handle, n_node, segments, count=int(land[0]), kind=_LAND_KIND
+        )
     except (ValueError, IndexError):
-        return flags  # a malformed tail never invalidates a valid grid
-    return flags
+        return segments or None  # a malformed tail never invalidates a valid grid
+    return segments or None

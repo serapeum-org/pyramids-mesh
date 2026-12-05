@@ -55,9 +55,11 @@ dependencies = [
     # `write_ugrid_topology` counterpart (write), and `Mesh1d2d.read_file` / `Network.read_file`
     # routed through the shared driver dispatch so a driver can return a `Mesh1d2d` or a
     # standalone `Network` (0.83.0 shipped the TYPES but no entry point that returned them). The
-    # driver's 1D2D read, network-layer return and 1D write all require these. The coupled
-    # Mesh1d2d write and the mesh1d-discretisation + network1d write primitives landed in
-    # 0.85.0 (pyramids-core#1744), so the floor is 0.85.0.
+    # driver's 1D2D read, network-layer return and 1D write all require these. 0.85.0 then added
+    # the `BoundaryNodeString` primitive + `MeshDataset(boundary_node_strings=...)` the ADCIRC
+    # driver reads/writes `fort.14` NOPE/NBOU sections through (#1741), and the coupled Mesh1d2d
+    # write plus the mesh1d-discretisation / network1d write primitives (pyramids-core#1744), so
+    # the floor is 0.85.0.
     "pyramids-core >=0.85.0",
     "numpy >=2.0.0",
 ]
