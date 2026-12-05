@@ -233,7 +233,7 @@ class NefisFile:
             ):  # pragma: no cover - a truncated cell element list
                 break
             ename = _cstr(data[epos : epos + 16])
-            if ename:  # pragma: no cover - a blank element slot (corrupt cell)
+            if ename:
                 elements.append(ename)
         self._cells[name] = elements
 
@@ -325,7 +325,7 @@ class NefisFile:
             table = self._ptr_table(off)
             used = [k for k, v in enumerate(table) if v != _NIL]
             if not used:
-                return 0  # pragma: no cover - a sparse/gapped variable index (our writer packs them)
+                return 0  # an empty variable group: no index written at this level
             index += used[-1] << (8 * level)
             off = table[used[-1]]
         return index
