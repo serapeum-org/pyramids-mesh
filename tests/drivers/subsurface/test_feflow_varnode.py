@@ -85,6 +85,18 @@ def test_varnode_missing_element_rows_is_rejected(tmp_path):
         reader._parse_varnode(reader._read_sections())
 
 
+def test_varnode_non_numeric_element_row_is_rejected(tmp_path):
+    """A corrupt (non-integer) VARNODE node token is declined, not a bare ValueError."""
+    bad = (
+        "PROBLEM:\nCLASS (v.7.0)\n   2 1 0 3 0 0 8 8 0 0\n"
+        "DIMENS\n  3   1   0\nSCALE\n 1,0,1,0,1,0\n"
+        "VARNODE\n 1 3 3\n 6 1 X 3\nCOOR\n 0 1 0 0 0 1\nEND\n"
+    )
+    reader = _reader(tmp_path, bad)
+    with pytest.raises(FileFormatNotSupportedError, match="non-numeric"):
+        reader._parse_varnode(reader._read_sections())
+
+
 def test_layered_varnode_deck_extrudes_the_mixed_footprint(tmp_path):
     """A VARNODE prism column (L=1) extrudes a 3-node footprint with one stacked cell."""
     layered = (

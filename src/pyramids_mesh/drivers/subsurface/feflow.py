@@ -657,8 +657,8 @@ class _FeflowReader:
             list[list[int]] | None: One node-id list per element, or ``None`` when absent.
 
         Raises:
-            FileFormatNotSupportedError: If the header count is not an integer or the section
-                holds fewer element rows than it declares.
+            FileFormatNotSupportedError: If the header count is not an integer, the section
+                holds fewer element rows than it declares, or an element row is non-numeric.
         """
         rows = sections.get(_VARNODE)
         if not rows:
@@ -677,10 +677,16 @@ class _FeflowReader:
                 f"{self.path!r} VARNODE declares {declared} elements but carries "
                 f"{len(element_rows)} element rows"
             )
-        return [
-            [int(token) for token in row.replace(",", " ").split()][1:]
-            for row in element_rows
-        ]
+        elements = []
+        for row in element_rows:
+            try:
+                tokens = [int(token) for token in row.replace(",", " ").split()]
+            except ValueError as error:
+                raise FileFormatNotSupportedError(
+                    f"{self.path!r} VARNODE row {row!r} is non-numeric: {error}"
+                ) from error
+            elements.append(tokens[1:])  # drop the leading element-type code
+        return elements
 
     def _faces_from_lists(self, elements: list[list[int]]) -> np.ndarray:
         """Pack ragged per-element node-id lists into a fill-padded face table.
