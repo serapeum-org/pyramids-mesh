@@ -62,16 +62,18 @@ def test_varnode_xyzcoor_unstructured_deck_is_declined(tmp_path):
         "VARNODE\n 1 4 4\n 6 1 2 3 4\n"
         "XYZCOOR\n 0,0,0\n 1,0,0\n 0,1,0\n 0,0,1\nEND\n"
     )
+    reader = _reader(tmp_path, tet)
     with pytest.raises(FileFormatNotSupportedError, match="pyramids-core#1742"):
-        _reader(tmp_path, tet).build()
+        reader.build()
 
 
 def test_xyzcoor_row_count_mismatch_is_rejected(tmp_path):
     """XYZCOOR rows that disagree with the declared node count are declined."""
     reader = _reader(tmp_path, _SURFACE)
     scale = np.array([1.0, 0.0, 1.0, 0.0, 1.0, 0.0])
+    xyzcoor = reader._read_sections()["XYZCOOR"]
     with pytest.raises(FileFormatNotSupportedError, match="not the 7 declared"):
-        reader._parse_xyzcoor(reader._read_sections()["XYZCOOR"], 7, scale)
+        reader._parse_xyzcoor(xyzcoor, 7, scale)
 
 
 def test_xyzcoor_short_row_is_rejected(tmp_path):

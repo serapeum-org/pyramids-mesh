@@ -73,8 +73,9 @@ def test_write_rejects_a_layered_volume_mesh(tmp_path):
     )
     source = _read(layered)
     assert source.volume_topology is not None
+    out = str(tmp_path / "nope.fem")
     with pytest.raises(FileFormatNotSupportedError, match="volume topology"):
-        source.io.to_file(str(tmp_path / "nope.fem"), driver="feflow")
+        source.io.to_file(out, driver="feflow")
 
 
 def test_write_rejects_a_dataset_without_faces(tmp_path):
@@ -86,8 +87,11 @@ def test_write_rejects_a_dataset_without_faces(tmp_path):
             "M", (), {"face_node_connectivity": type("C", (), {"data": None})()}
         )()
 
+    driver = FeflowDriver()
+    target = _NoFaces()
+    out = str(tmp_path / "nope.fem")
     with pytest.raises(FileFormatNotSupportedError, match="no face connectivity"):
-        FeflowDriver().write(_NoFaces(), str(tmp_path / "nope.fem"))
+        driver.write(target, out)
 
 
 def test_write_rejects_a_mesh_with_no_elements(tmp_path):
@@ -105,5 +109,7 @@ def test_write_rejects_a_mesh_with_no_elements(tmp_path):
         },
     )()
     dataset = type("DS", (), {"volume_topology": None, "mesh": mesh})()
+    driver = FeflowDriver()
+    out = str(tmp_path / "nope.fem")
     with pytest.raises(FileFormatNotSupportedError, match="no element connectivity"):
-        FeflowDriver().write(dataset, str(tmp_path / "nope.fem"))
+        driver.write(dataset, out)

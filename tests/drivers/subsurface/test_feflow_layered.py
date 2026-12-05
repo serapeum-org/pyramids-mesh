@@ -97,8 +97,9 @@ def test_short_node_section_in_a_layered_deck_is_declined(tmp_path):
     )
     path = tmp_path / "short.fem"
     path.write_text(short)
+    reader = _FeflowReader(str(path))
     with pytest.raises(FileFormatNotSupportedError, match="declares 4 elements"):
-        _FeflowReader(str(path)).build()
+        reader.build()
 
 
 def test_layered_varnode_count_mismatch_is_declined(tmp_path):
@@ -112,8 +113,9 @@ def test_layered_varnode_count_mismatch_is_declined(tmp_path):
     )
     path = tmp_path / "bad.fem"
     path.write_text(bad)
+    reader = _FeflowReader(str(path))
     with pytest.raises(FileFormatNotSupportedError, match="VARNODE section carries 1"):
-        _FeflowReader(str(path)).build()
+        reader.build()
 
 
 def test_layer_counts_that_do_not_divide_fall_back_to_the_flat_path(tmp_path):

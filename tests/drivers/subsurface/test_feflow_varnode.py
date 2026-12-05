@@ -70,8 +70,9 @@ def test_varnode_header_that_is_not_a_count_is_rejected(tmp_path):
         "VARNODE\n 3.5 3 3\n 6 1 2 3\nCOOR\n 0 1 0 0 0 1\nEND\n"
     )
     reader = _reader(tmp_path, bad)
+    sections = reader._read_sections()
     with pytest.raises(FileFormatNotSupportedError, match="VARNODE header"):
-        reader._parse_varnode(reader._read_sections())
+        reader._parse_varnode(sections)
 
 
 def test_varnode_missing_element_rows_is_rejected(tmp_path):
@@ -81,8 +82,9 @@ def test_varnode_missing_element_rows_is_rejected(tmp_path):
         "VARNODE\n 5 3 3\n 6 1 2 3\nCOOR\n 0 1 0 0 0 1\nEND\n"
     )
     reader = _reader(tmp_path, short)
+    sections = reader._read_sections()
     with pytest.raises(FileFormatNotSupportedError, match="declares 5 elements"):
-        reader._parse_varnode(reader._read_sections())
+        reader._parse_varnode(sections)
 
 
 def test_varnode_non_numeric_element_row_is_rejected(tmp_path):
@@ -93,8 +95,9 @@ def test_varnode_non_numeric_element_row_is_rejected(tmp_path):
         "VARNODE\n 1 3 3\n 6 1 X 3\nCOOR\n 0 1 0 0 0 1\nEND\n"
     )
     reader = _reader(tmp_path, bad)
+    sections = reader._read_sections()
     with pytest.raises(FileFormatNotSupportedError, match="non-numeric"):
-        reader._parse_varnode(reader._read_sections())
+        reader._parse_varnode(sections)
 
 
 def test_layered_varnode_deck_extrudes_the_mixed_footprint(tmp_path):
