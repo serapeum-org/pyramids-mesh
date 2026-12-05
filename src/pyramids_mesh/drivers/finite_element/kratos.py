@@ -112,11 +112,12 @@ class KratosDriver(BaseDriver):
           (IGA / shape-optimisation surface meshes). ``Properties`` is read past; each
           ``SubModelPart`` becomes a ``MeshGroup`` (see below).
         - **SubModelParts become named groups (2D only).** Each ``Begin SubModelPart
-          <name>`` block (its node / element id lists, nested parts flattened) becomes a
+          <name>`` block (its node / element id lists) becomes a
           :class:`~pyramids.netcdf.ugrid.MeshGroup` per populated kind on
-          ``MeshDataset.groups`` -- a single-kind part under its bare name, a multi-kind
-          one split into ``"<name> (nodes)"`` / ``"<name> (faces)"``. A 1D ``Mesh1d``
-          carries no groups.
+          ``MeshDataset.groups`` -- a single-kind part under its name, a multi-kind one
+          split into ``"<name> (nodes)"`` / ``"<name> (faces)"``. A nested part is named
+          by its dotted Kratos path (``Fluid.Inlet``), so same-named parts under
+          different parents stay distinct. A 1D ``Mesh1d`` carries no groups.
         - **Data rides along as variables (2D only).** The property id is a ``property_id``
           variable; ``NodalData``/``ElementalData`` become node/face variables (a vector
           block split into per-component scalars). The ``NodalData`` fixity flag is dropped.
@@ -331,10 +332,11 @@ class _Scan:
         # Data blocks: (variable_name, [(entity_id, [values...]), ...]).
         self.nodal_data: list[tuple[str, list[tuple[int, list[float]]]]] = []
         self.elemental_data: list[tuple[str, list[tuple[int, list[float]]]]] = []
-        # SubModelParts, keyed by name in file order -> the native member ids of each kind.
-        # A nested part is keyed by its own name alongside its parent (the tree is
-        # flattened to named sets). `_smp_stack` tracks the open parts for nesting;
-        # `_smp_target` is the id list the current inner block fills.
+        # SubModelParts, keyed by dotted path in file order -> the native member ids of
+        # each kind. A nested part is keyed by its full `Parent.Child` path (Kratos's own
+        # identity), so same-named parts under different parents stay distinct.
+        # `_smp_stack` tracks the open parts for nesting; `_smp_target` is the id list the
+        # current inner block fills.
         self.submodelparts: dict[str, dict[str, list[int]]] = {}
         self._smp_stack: list[str] = []
         self._smp_target: list[int] | None = None
@@ -381,8 +383,12 @@ class _Scan:
         if block == _SUBMODELPART:
             name = fields[1] if len(fields) > 1 else ""
             self._smp_stack.append(name)
+            # Key a part by its dotted path (Kratos's own sub-model-part identity), so two
+            # nested parts that share a leaf name -- `Fluid.Inlet` vs `Thermal.Inlet` --
+            # stay distinct rather than merging into one group.
             self.submodelparts.setdefault(
-                name, {"node": [], "element": [], "condition": []}
+                ".".join(self._smp_stack),
+                {"node": [], "element": [], "condition": []},
             )
             self._block = _SUBMODELPART
             self._group = None
@@ -424,7 +430,7 @@ class _Scan:
         """
         if not self._smp_stack:
             return None
-        members = self.submodelparts[self._smp_stack[-1]]
+        members = self.submodelparts[".".join(self._smp_stack)]
         return members[_SUBMODELPART_MEMBER_KEY[block]]
 
     def _add_submodelpart_id(self, keyword: str) -> None:
@@ -695,7 +701,9 @@ class _Scan:
         membership resolves through the element-id -> face map, reading a part's element
         ids for an element-built mesh or its condition ids for a condition-built one
         (:meth:`build`'s ``from_conditions``). An id the mesh never defined is dropped,
-        and a kind with no surviving member yields no group.
+        and a kind with no surviving member yields no group. A nested part is named by its
+        dotted Kratos path (``Fluid.Inlet``), so same-named parts under different parents
+        do not collide.
 
         Args:
             node_map: The node-id -> 0-based-index mapping.

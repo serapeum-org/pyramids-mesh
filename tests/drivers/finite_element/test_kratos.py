@@ -653,13 +653,13 @@ def test_multi_kind_submodelpart_splits_into_suffixed_groups():
 
 
 def test_nested_submodelparts_each_become_their_own_group():
-    """A nested SubModelPart surfaces as its own named group alongside its parent."""
+    """A nested SubModelPart surfaces under its dotted path alongside its parent."""
     groups = _read(_SUBMODELPARTS).groups
 
     assert groups["Outer"].kind == "node"
     assert groups["Outer"].members.tolist() == [0]
-    assert groups["Inner"].kind == "node"
-    assert groups["Inner"].members.tolist() == [3]
+    assert groups["Outer.Inner"].kind == "node"
+    assert groups["Outer.Inner"].members.tolist() == [3]
 
 
 def test_submodelpart_ids_the_mesh_never_defines_are_dropped(tmp_path):
@@ -769,3 +769,25 @@ def test_multi_kind_submodelpart_on_a_condition_built_mesh(tmp_path):
     assert sorted(groups["Patch (nodes)"].members.tolist()) == [0, 3]
     assert groups["Patch (faces)"].kind == "face"
     assert groups["Patch (faces)"].members.tolist() == [1]
+
+
+def test_nested_submodelparts_sharing_a_leaf_name_do_not_merge(tmp_path):
+    """Two nested parts with the same leaf name stay distinct via their dotted path."""
+    text = (
+        "Begin Nodes\n1 0 0 0\n2 1 0 0\n3 0 1 0\n4 1 1 0\nEnd Nodes\n"
+        "Begin Elements Element2D3N\n1 1 1 2 3\n2 1 2 4 3\nEnd Elements\n"
+        "Begin SubModelPart Fluid\n"
+        "Begin SubModelPart Inlet\n"
+        "Begin SubModelPartNodes\n1\nEnd SubModelPartNodes\n"
+        "End SubModelPart\n"
+        "End SubModelPart\n"
+        "Begin SubModelPart Thermal\n"
+        "Begin SubModelPart Inlet\n"
+        "Begin SubModelPartNodes\n4\nEnd SubModelPartNodes\n"
+        "End SubModelPart\n"
+        "End SubModelPart\n"
+    )
+    groups = _read(_write(tmp_path, "collide.mdpa", text)).groups
+
+    assert groups["Fluid.Inlet"].members.tolist() == [0]
+    assert groups["Thermal.Inlet"].members.tolist() == [3]

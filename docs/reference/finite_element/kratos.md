@@ -44,9 +44,10 @@ kind becomes one group per kind: a single-kind part keeps its bare name (`Inlet`
 group, `Fluid` → a face group), and a multi-kind part is split into `<name> (nodes)` /
 `<name> (faces)`. Node ids resolve through the node id map and face membership through the
 element-id → face map (a part's element ids for an element-built mesh, its condition ids
-for a condition-built one); nested parts are flattened to named sets, and member ids the
-mesh never defines are dropped. This applies to the 2-D mesh only — a `Mesh1d` carries no
-groups.
+for a condition-built one); a nested part is named by its dotted Kratos path
+(`Fluid.Inlet`), so same-named parts under different parents stay distinct, and member ids
+the mesh never defines are dropped. This applies to the 2-D mesh only — a `Mesh1d` carries
+no groups.
 
 ## Data
 
