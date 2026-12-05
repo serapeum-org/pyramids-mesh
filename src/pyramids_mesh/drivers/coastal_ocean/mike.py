@@ -210,13 +210,17 @@ class DfsuDriver(BaseDriver):
           registered at all; nothing here is reachable.
         - **Elements are cell-centred, so every item is face-located.** Mixed triangles
           and quads are padded to the widest row with ``-1``.
-        - **The projection is mapped to a CRS only when it is a real one.** DHI writes an
-          internal projection name such as ``UTM-33`` or ``LONG/LAT``, which carries no
-          datum this package can resolve, so ``crs`` is left ``None`` rather than guessed.
+        - **Bare DHI projection labels are resolved to WGS84.** ``UTM-NN`` / ``LONG/LAT``
+          map to their WGS84 EPSG with a warning (see :func:`_geometry_crs`); any other
+          label carries no assumable datum and leaves ``crs`` ``None``.
         - **Values are lazy.** The loader reopens the file and reads one item, closing
           over a path and an item name, never an open handle (design section 7).
         - The element table ``mikeio`` returns is already 0-based, so the recorded base is
           0.
+        - **Writing covers the 2-D flexible mesh only.** :meth:`write` emits a 2-D DFSU via
+          ``mikeio.Dataset.to_dfs`` (face-located variables become items; ``node_z`` and
+          ``boundary_code`` round-trip onto the geometry; EUM item/unit are written as a
+          documented default). Writing a layered 3-D DFSU is not supported.
 
     Example:
         Read a DFSU mesh and its results (shown, not run as a doctest -- it needs the
@@ -232,7 +236,9 @@ class DfsuDriver(BaseDriver):
     long_name = "DHI MIKE DFSU"
     suffixes = (".dfsu",)
     api_version = MESH_DRIVER_API_VERSION
-    capabilities = frozenset({"read_mesh", "read_data", "lazy_data"})
+    capabilities = frozenset(
+        {"read_mesh", "read_data", "lazy_data", "write_mesh", "write_data"}
+    )
     # The registry probes this with find_spec and skips the driver silently when mikeio is
     # absent, so a non-dhi install never prints a RuntimeWarning about dfsu.
     extra = "mikeio"
@@ -257,6 +263,28 @@ class DfsuDriver(BaseDriver):
                 mesh (for example a DFS0/DFS2 that is not an unstructured mesh).
         """
         return _DfsuReader(path, lazy=lazy).build()
+
+    def write(self, dataset, path: str, **_options: object) -> None:
+        """Write a 2-D mesh and its face-located results to a DFSU file.
+
+        Rebuilds a ``mikeio`` ``GeometryFM2D`` from the dataset's nodes and element table --
+        ``node_z`` becomes the node elevation and ``boundary_code`` the per-node codes (zeros
+        when absent) -- and writes each face-located variable as a DFSU item through
+        ``mikeio.Dataset.to_dfs``. The projection is the DHI name for the dataset's CRS
+        (``UTM-NN`` / ``LONG/LAT``), else ``LONG/LAT``.
+
+        Args:
+            dataset: The :class:`~pyramids.netcdf.ugrid.MeshDataset` to write. It must carry
+                face connectivity and at least one face-located data variable (a DFSU is a
+                results container; a bare frame has nothing to write).
+            path: The output ``.dfsu`` path.
+            **_options: Unused; accepted for a uniform writer signature.
+
+        Raises:
+            FileFormatNotSupportedError: If the dataset has no face connectivity, or no
+                face-located variable to write as a DFSU item.
+        """
+        _DfsuWriter(dataset).write(path)
 
 
 class _DfsuLoader:
@@ -499,3 +527,136 @@ class _DfsuReader:
                 time_values=times,
             )
         return variables
+
+
+def _dfsu_projection(mesh) -> str:
+    """Return the DHI projection string to write for a mesh's CRS.
+
+    Inverts the bare-label resolution the reader does (:func:`_geometry_crs`): a WGS84 UTM
+    EPSG (``326NN``) becomes ``UTM-NN`` and ``EPSG:4326`` becomes ``LONG/LAT``, so a file
+    read and written back keeps its projection name. Any other CRS -- a non-WGS84 EPSG, a
+    WKT string, or ``None`` -- falls back to ``LONG/LAT``, the documented placeholder, since
+    this writer does not translate an arbitrary CRS into a DHI projection.
+
+    Args:
+        mesh: The dataset's mesh, carrying ``crs``.
+
+    Returns:
+        str: The DHI projection string for ``mikeio``.
+    """
+    crs = getattr(mesh, "crs", None)
+    if isinstance(crs, int):
+        if crs == 4326:
+            return "LONG/LAT"
+        if 32601 <= crs <= 32660:
+            return f"UTM-{crs - 32600}"
+    return "LONG/LAT"
+
+
+class _DfsuWriter:
+    """Rebuild a ``mikeio`` dataset from a :class:`MeshDataset` and write it as a 2-D DFSU.
+
+    A DFSU is a results container, so it needs the 2-D flexible mesh (nodes + element table,
+    with ``node_z`` as the node elevation and ``boundary_code`` as the per-node codes) and at
+    least one face-located variable to write as an item. Layered 3-D data is refused: this
+    writer handles the horizontal 2-D case only.
+    """
+
+    def __init__(self, dataset) -> None:
+        self.dataset = dataset
+
+    def write(self, path: str) -> None:
+        """Assemble the geometry and items and write the DFSU file.
+
+        Raises:
+            FileFormatNotSupportedError: If the dataset has no face connectivity, carries no
+                face-located variable, or carries a layered (3-D) variable this writer
+                cannot emit.
+        """
+        mikeio = _mikeio()
+        mesh = self.dataset.mesh
+        connectivity = getattr(mesh, "face_node_connectivity", None)
+        if connectivity is None or getattr(connectivity, "data", None) is None:
+            raise FileFormatNotSupportedError(
+                f"cannot write {path!r}: the dataset has no face connectivity to write as "
+                f"a DFSU mesh"
+            )
+        geometry = self._geometry(mikeio, mesh, np.asarray(connectivity.data))
+        data_arrays = self._data_arrays(mikeio, geometry, path)
+        if not data_arrays:
+            raise FileFormatNotSupportedError(
+                f"cannot write {path!r}: a DFSU is a results container, but the dataset has "
+                f"no face-located variable to write as an item"
+            )
+        mikeio.Dataset(data_arrays).to_dfs(str(path))
+
+    def _geometry(self, mikeio, mesh, faces: np.ndarray):
+        """Build a ``GeometryFM2D`` from the mesh nodes, element table and codes."""
+        node_x = np.asarray(mesh.node_x, dtype=np.float64)
+        node_y = np.asarray(mesh.node_y, dtype=np.float64)
+        n_node = len(node_x)
+        node_z = self._node_column("node_z", n_node)
+        coordinates = np.column_stack(
+            [node_x, node_y, node_z if node_z is not None else np.zeros(n_node)]
+        )
+        element_table = [row[row != -1].astype(np.int64) for row in faces]
+        codes = self._node_column("boundary_code", n_node)
+        codes = (
+            np.asarray(codes).astype(np.int32)
+            if codes is not None
+            else np.zeros(n_node, dtype=np.int32)
+        )
+        return mikeio.spatial.GeometryFM2D(
+            node_coordinates=coordinates,
+            element_table=element_table,
+            codes=codes,
+            projection=_dfsu_projection(mesh),
+        )
+
+    def _node_column(self, name: str, n_node: int):
+        """Return a node-located variable's array when present and correctly sized."""
+        if name not in self.dataset.variable_names:
+            return None
+        values = np.asarray(self.dataset.get(name).data)
+        return values if values.shape == (n_node,) else None
+
+    def _data_arrays(self, mikeio, geometry, path: str) -> list:
+        """Build a ``mikeio`` DataArray for each face-located variable."""
+        import pandas as pd
+
+        arrays = []
+        for name in self.dataset.variable_names:
+            variable = self.dataset.get(name)
+            if variable.location != "face":
+                continue
+            values = np.asarray(variable.data, dtype=np.float64)
+            if values.ndim >= 3:
+                raise FileFormatNotSupportedError(
+                    f"cannot write {path!r}: variable {name!r} is layered (shape "
+                    f"{values.shape}); writing a layered 3-D DFSU is not supported"
+                )
+            if values.ndim == 1:
+                values = values[np.newaxis, :]
+            arrays.append(
+                mikeio.DataArray(
+                    data=values,
+                    geometry=geometry,
+                    time=self._time_index(pd, variable, values.shape[0]),
+                    item=mikeio.ItemInfo(name),
+                )
+            )
+        return arrays
+
+    @staticmethod
+    def _time_index(pd, variable, n_time: int):
+        """Reconstruct a datetime index from a variable's seconds-from-start time axis."""
+        seconds = (
+            variable.attributes.get("time_values")
+            if getattr(variable, "attributes", None)
+            else None
+        )
+        if seconds is not None and len(np.asarray(seconds)) == n_time:
+            return pd.Timestamp("1970-01-01") + pd.to_timedelta(
+                np.asarray(seconds, dtype=float), unit="s"
+            )
+        return pd.date_range("1970-01-01", periods=n_time, freq="s")

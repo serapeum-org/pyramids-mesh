@@ -16,7 +16,9 @@ from pyramids.base._errors import FileFormatNotSupportedError
 
 from pyramids_mesh.drivers.coastal_ocean.mike import (
     _boundary_code_variable,
+    _dfsu_projection,
     _DfsuReader,
+    _DfsuWriter,
     _geometry_crs,
     _geometry_kind,
     _is_uniform_sigma,
@@ -189,3 +191,45 @@ class TestBoundaryCodeVariable:
         """A codes array that does not match the node count is skipped, not forced."""
         geometry = types.SimpleNamespace(codes=[0, 1, 1])
         assert _boundary_code_variable(geometry, 4) is None
+
+
+class TestDfsuProjectionWrite:
+    """D5 -- the DHI projection string the writer emits for a dataset's CRS."""
+
+    @pytest.mark.parametrize(
+        "crs, expected",
+        [
+            (4326, "LONG/LAT"),
+            (32633, "UTM-33"),
+            (32601, "UTM-1"),
+            (32660, "UTM-60"),
+            (2271, "LONG/LAT"),  # a non-WGS84 EPSG falls back to the placeholder
+            (None, "LONG/LAT"),
+            ("a wkt string", "LONG/LAT"),
+        ],
+    )
+    def test_dfsu_projection(self, crs, expected):
+        """A WGS84 UTM/geographic EPSG inverts to its DHI name; anything else is LONG/LAT."""
+        mesh = types.SimpleNamespace(crs=crs)
+        assert _dfsu_projection(mesh) == expected
+
+
+class TestDfsuWriterTimeIndex:
+    """D5 -- the writer's seconds-from-start -> datetime reconstruction."""
+
+    def test_time_index_from_seconds(self):
+        """A variable's seconds time axis becomes a datetime index with the same spacing."""
+        import pandas as pd
+
+        variable = types.SimpleNamespace(attributes={"time_values": [0.0, 3600.0]})
+        index = _DfsuWriter._time_index(pd, variable, 2)
+        assert len(index) == 2
+        assert (index[1] - index[0]).total_seconds() == 3600.0
+
+    def test_time_index_fallback_without_time_values(self):
+        """With no time axis, a 1-second-step index of the right length is synthesised."""
+        import pandas as pd
+
+        variable = types.SimpleNamespace(attributes={})
+        index = _DfsuWriter._time_index(pd, variable, 3)
+        assert len(index) == 3
