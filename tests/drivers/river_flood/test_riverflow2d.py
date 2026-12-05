@@ -626,3 +626,67 @@ def test_write_emits_one_based_ids_for_a_zero_based_source(tmp_path):
         reread.mesh.face_node_connectivity.data,
         source.mesh.face_node_connectivity.data,
     )
+
+
+# -- node boundary-condition columns (A2) ----------------------------------------------
+
+# Authored fixture: a 3-node, 1-triangle mesh whose node lines carry non-sentinel
+# INITWSE/MINERODELEV/BCTYPE (nodes 1-2), while node 3 stays all-sentinel. No shipped mesh
+# populates these node columns, so this exercises the value-carrying path.
+_NODE_BC = _DATA / "node_bc.fed"
+
+
+def test_surfaces_non_sentinel_node_bc_columns():
+    """INITWSE/MINERODELEV/BCTYPE become node variables when any node is non-sentinel.
+
+    Test scenario:
+        The fixture's nodes 1-2 carry INITWSE=2.5, MINERODELEV=0.5, BCTYPE=1 (node 3 is
+        sentinel). These must be surfaced as node-located ``node_init_wse`` /
+        ``node_min_erode_elev`` / ``bc_type``, each length n_node, with -9999 recorded as
+        nodata on ``node_min_erode_elev``.
+    """
+    ds = _read(_NODE_BC)
+    n_node = ds.mesh.n_node
+    assert n_node == 3, f"expected 3 nodes, got {n_node}"
+    node_wse = ds.get("node_init_wse")
+    node_erode = ds.get("node_min_erode_elev")
+    bc_type = ds.get("bc_type")
+    for var in (node_wse, node_erode, bc_type):
+        assert var.data.shape == (3,), (
+            "node variables must be node-located (length n_node)"
+        )
+    np.testing.assert_allclose(node_wse.data, [2.5, 2.5, 0.0])
+    np.testing.assert_allclose(node_erode.data, [0.5, 0.5, -9999.0])
+    assert node_erode.nodata == -9999.0, "node_min_erode_elev nodata should be -9999"
+    np.testing.assert_allclose(bc_type.data, [1.0, 1.0, 0.0])
+
+
+def test_node_and_face_init_wse_are_distinct():
+    """The node INITWSE column and the face ELINITWSE column are separate variables.
+
+    Test scenario:
+        ``init_wse`` is the element (face) ELINITWSE; the node INITWSE is surfaced under the
+        distinct name ``node_init_wse``. They differ in both location (length) and value:
+        the fixture's faces carry ELINITWSE=0.0 while its nodes carry INITWSE=2.5.
+    """
+    ds = _read(_NODE_BC)
+    assert ds.get("init_wse").data.shape == (ds.mesh.n_face,)
+    assert ds.get("node_init_wse").data.shape == (ds.mesh.n_node,)
+    assert float(ds.get("init_wse").data[0]) == 0.0, "face ELINITWSE is sentinel here"
+    assert float(ds.get("node_init_wse").data[0]) == 2.5, (
+        "node INITWSE should be carried"
+    )
+
+
+def test_all_sentinel_node_columns_are_not_surfaced():
+    """A mesh whose node BC columns are all sentinel surfaces no node BC variables.
+
+    Test scenario:
+        The committed minimal.fed carries sentinel INITWSE/MINERODELEV/BCTYPE on every node,
+        so none of ``node_init_wse`` / ``node_min_erode_elev`` / ``bc_type`` is added -- the
+        reader's output for existing all-sentinel meshes is unchanged.
+    """
+    names = _read(_MESH).variable_names
+    assert "node_init_wse" not in names
+    assert "node_min_erode_elev" not in names
+    assert "bc_type" not in names

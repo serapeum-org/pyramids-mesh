@@ -17,8 +17,10 @@ What becomes what: ``X``/``Y`` are the node coordinates, ``ZB`` the node bed ele
 a ``.FED`` is **element-located**: ``MANNINGN`` (``manning_n``), ``ELZB`` (``element_z``,
 the cell-centred bed elevation), ``ELINITWSE`` (``init_wse``) and ``ELMINERODELEV``
 (``min_erode_elev``) are carried as face variables. The per-node
-``INITWSE``/``MINERODELEV``/``BCTYPE``/``BCFILENAME`` columns are sentinel in every shipped
-mesh and are not surfaced; boundary conditions live in the separate ``.TBA`` file, not here.
+``INITWSE``/``MINERODELEV``/``BCTYPE`` columns are **surfaced as node variables**
+(``node_init_wse`` / ``node_min_erode_elev`` / ``bc_type``) when a mesh populates them --
+they are sentinel in every shipped mesh, so an all-sentinel column is dropped. ``BCFILENAME``
+is a ``.TBA`` reference and is not parsed (that boundary-condition file is model config).
 
 This driver reads **and writes** the ``.FED`` mesh. RiverFlow2D's own results are a
 per-timestep ``cell_*_[timestamp].textout`` series indexed by an ``.OUTFILES`` file
@@ -48,6 +50,14 @@ _MIN_NODE_FIELDS = 4  # IN X Y ZB (the columns this reader consumes)
 _MIN_ELEM_FIELDS = 8  # IE N1 N2 N3 MANNINGN ELZB ELINITWSE ELMINERODELEV
 _TRIANGLE = 3
 
+# Node line optional columns (0-based) beyond the IN X Y ZB this reader builds the mesh
+# from: INITWSE, MINERODELEV and BCTYPE. Sentinel in every shipped mesh, so surfaced only
+# when a mesh actually populates them. BCFILENAME (column 7) is a `.TBA` reference and is
+# not parsed (ADR-0005: model configuration, not mesh).
+_NODE_INITWSE = 4
+_NODE_MINERODE = 5
+_NODE_BCTYPE = 6
+
 # RiverFlow2D's "no value" sentinel, carried as nodata on the variables that use it.
 _FILL = -9999.0
 
@@ -69,10 +79,15 @@ class RiverFlow2dDriver(BaseDriver):
           base is recorded for a writer.
         - **Per-cell data is element-located.** ``manning_n``, ``element_z`` (the cell
           bed elevation ``ELZB``), ``init_wse`` and ``min_erode_elev`` are face variables;
-          the per-node columns of the same name are sentinel in every shipped mesh and are
-          not surfaced. ``-9999`` is recorded as nodata on ``min_erode_elev``.
-        - **Boundary conditions are not here.** They live in the companion ``.TBA`` file,
-          which this reader does not consult.
+          ``-9999`` is recorded as nodata on ``min_erode_elev``.
+        - **Node BC columns are surfaced when populated.** The node ``INITWSE`` /
+          ``MINERODELEV`` / ``BCTYPE`` columns become node variables ``node_init_wse`` /
+          ``node_min_erode_elev`` / ``bc_type`` when any node is non-sentinel (the ``node_``
+          prefix disambiguates from the element ``init_wse`` / ``min_erode_elev``); an
+          all-sentinel column, as in every shipped mesh, is dropped.
+        - **Boundary-condition time series are not here.** The ``BCTYPE`` marker is surfaced
+          (above), but the hydrographs it refers to live in the companion ``.TBA`` file and
+          ``BCFILENAME`` is left unparsed -- that file is model configuration, not mesh.
         - **Results are not read here.** RiverFlow2D's results are a per-timestep
           ``cell_*_[timestamp].textout`` series indexed by ``.OUTFILES`` (``.vtk`` is an
           opt-in ParaView export); reading them is not yet implemented.
@@ -323,7 +338,7 @@ class _FedReader:
             raise FileFormatNotSupportedError(
                 f"{self.path!r} declares no elements, so it carries no mesh"
             )
-        node_x, node_y, node_z = self._nodes(node_rows)
+        node_x, node_y, node_z, node_fields = self._nodes(node_rows)
         faces, manning, element_z, init_wse, min_erode = self._elements(
             elem_rows, nnodes
         )
@@ -350,6 +365,7 @@ class _FedReader:
                 "min_erode_elev": ParsedVariable(
                     location="face", shape=(nelem,), values=min_erode, nodata=_FILL
                 ),
+                **_node_bc_variables(node_fields),
             },
             global_attributes={"source": "RiverFlow2D .FED"},
             topology_dimension=2,
@@ -382,8 +398,10 @@ class _FedReader:
             node_rows: The node block, each row already split into whitespace tokens.
 
         Returns:
-            tuple[np.ndarray, np.ndarray, np.ndarray]: The ``node_x``, ``node_y`` and
-                ``node_z`` (bed-elevation) arrays, each of length ``len(node_rows)``.
+            tuple: The ``node_x``, ``node_y`` and ``node_z`` (bed-elevation) arrays, each of
+                length ``len(node_rows)``, and a ``node_fields`` dict of the optional
+                ``init_wse`` / ``min_erode`` / ``bc_type`` node columns (sentinel-filled
+                where a line omits them).
 
         Raises:
             FileFormatNotSupportedError: On a node line with fewer than four fields, a
@@ -392,6 +410,9 @@ class _FedReader:
         node_x = np.empty(len(node_rows), dtype=np.float64)
         node_y = np.empty(len(node_rows), dtype=np.float64)
         node_z = np.empty(len(node_rows), dtype=np.float64)
+        init_wse = np.empty(len(node_rows), dtype=np.float64)
+        min_erode = np.empty(len(node_rows), dtype=np.float64)
+        bc_type = np.empty(len(node_rows), dtype=np.float64)
         for index, row in enumerate(node_rows):
             if len(row) < _MIN_NODE_FIELDS:
                 raise FileFormatNotSupportedError(
@@ -407,7 +428,28 @@ class _FedReader:
             node_x[index] = self._float(row[1], "node")
             node_y[index] = self._float(row[2], "node")
             node_z[index] = self._float(row[3], "node")
-        return node_x, node_y, node_z
+            # Optional BC columns; sentinel-filled when a node line is short of them.
+            init_wse[index] = (
+                self._float(row[_NODE_INITWSE], "node")
+                if len(row) > _NODE_INITWSE
+                else 0.0
+            )
+            min_erode[index] = (
+                self._float(row[_NODE_MINERODE], "node")
+                if len(row) > _NODE_MINERODE
+                else _FILL
+            )
+            bc_type[index] = (
+                self._float(row[_NODE_BCTYPE], "node")
+                if len(row) > _NODE_BCTYPE
+                else 0.0
+            )
+        node_fields = {
+            "init_wse": init_wse,
+            "min_erode": min_erode,
+            "bc_type": bc_type,
+        }
+        return node_x, node_y, node_z, node_fields
 
     def _elements(self, elem_rows: list[list[str]], nnodes: int):
         """Read the element block into connectivity and the three face-variable columns.
@@ -470,6 +512,43 @@ class _FedReader:
                 f"{self.path!r} has a {kind} line with a non-numeric field {token!r}"
             )
         return value
+
+
+def _node_bc_variables(node_fields: dict) -> dict:
+    """Build node-located variables for the node BC columns a mesh actually populates.
+
+    ``INITWSE`` / ``MINERODELEV`` / ``BCTYPE`` are sentinel on every node in every shipped
+    mesh, so a column is surfaced only when at least one node is non-sentinel -- an
+    all-sentinel column is dropped, leaving such meshes' output unchanged. The names are
+    prefixed ``node_`` where an element-located variable of the same meaning already exists
+    (``init_wse`` / ``min_erode_elev`` are the element ELINITWSE / ELMINERODELEV columns).
+
+    Args:
+        node_fields: The ``init_wse`` / ``min_erode`` / ``bc_type`` node arrays from
+            :meth:`_FedReader._nodes`.
+
+    Returns:
+        dict: ``{name: ParsedVariable}`` for each non-all-sentinel column -- any of
+            ``node_init_wse`` (node INITWSE), ``node_min_erode_elev`` (node MINERODELEV,
+            ``-9999`` nodata) and ``bc_type`` (node BCTYPE). Empty when all are sentinel.
+    """
+    surfaced: dict = {}
+    init_wse = node_fields["init_wse"]
+    if np.any(init_wse != 0.0):
+        surfaced["node_init_wse"] = ParsedVariable(
+            location="node", shape=init_wse.shape, values=init_wse
+        )
+    min_erode = node_fields["min_erode"]
+    if np.any(min_erode != _FILL):
+        surfaced["node_min_erode_elev"] = ParsedVariable(
+            location="node", shape=min_erode.shape, values=min_erode, nodata=_FILL
+        )
+    bc_type = node_fields["bc_type"]
+    if np.any(bc_type != 0.0):
+        surfaced["bc_type"] = ParsedVariable(
+            location="node", shape=bc_type.shape, values=bc_type
+        )
+    return surfaced
 
 
 def _significant_rows(path: str) -> list[list[str]]:
