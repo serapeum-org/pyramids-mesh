@@ -59,6 +59,12 @@ _COOR = "COOR"
 # DIMENS carries ``nodes_per_element = 0`` for such a deck, so connectivity comes from here.
 _VARNODE = "VARNODE"
 
+# XYZCOOR (plan task 4): per-node coordinates written one ``x, y, z`` row per node, the
+# alternative to the flat ``COOR`` stream. A deck pairing VARNODE with XYZCOOR and no layering
+# is an unstructured 3-D volume mesh (tetrahedra / mixed cells), which has no faithful
+# representation yet (pyramids-core#1742) and is declined rather than mis-read as 2-D faces.
+_XYZCOOR = "XYZCOOR"
+
 # Parameter/data distribution sections (plan task 9). FEFLOW writes these as run-length
 # ``<value> <id-list>`` rows: INIT_I_FLOW is node-located (initial hydraulic head); MAT_I_FLOW
 # is element-located and nests one named material property per ``<code> <default> "<name>"``
@@ -327,15 +333,21 @@ class _FeflowReader:
                 layers,
                 elements,
             )
+        if elements is not None and _XYZCOOR in sections and not sections.get(_COOR):
+            raise FileFormatNotSupportedError(
+                f"{self.path!r} is a VARNODE + XYZCOOR deck: variable-valence elements with "
+                f"full 3-D per-node coordinates and no layering -- an unstructured 3-D volume "
+                f"mesh (tetrahedra / mixed cells). pyramids has no general 3-D cell topology "
+                f"to represent these faithfully yet (pyramids-core#1742), so this reader "
+                f"declines it rather than mis-read the volume cells as 2-D faces"
+            )
         if elements is not None:
             faces = self._faces_from_lists(elements)
         else:
             faces = self._parse_nodes(
                 sections.get(_NODE, []), n_elements, nodes_per_element
             )
-        node_x, node_y, node_z = self._parse_coor(
-            sections.get(_COOR, []), n_nodes, scale
-        )
+        node_x, node_y, node_z = self._parse_coordinates(sections, n_nodes, scale)
         return ParsedMesh(
             node_x=node_x,
             node_y=node_y,
@@ -819,6 +831,82 @@ class _FeflowReader:
         node_z = None
         if n_dims == 3:
             node_z = stream[2 * n_nodes : 3 * n_nodes] * scale[4] + scale[5]
+        return node_x, node_y, node_z
+
+    def _parse_coordinates(
+        self, sections: dict[str, list[str]], n_nodes: int, scale: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray | None]:
+        """Read node coordinates from ``COOR`` (flat stream) or ``XYZCOOR`` (per-node rows).
+
+        A deck uses one or the other. ``COOR`` is preferred when present; otherwise the
+        per-node ``XYZCOOR`` rows are read. When neither is present the ``COOR`` reader runs
+        on the empty section so the classic "no COOR section" error is reported.
+
+        Args:
+            sections: The grouped keyword sections.
+            n_nodes: ``n_nodes`` from ``DIMENS``.
+            scale: The six ``(scale, offset)`` numbers from :meth:`_parse_scale`.
+
+        Returns:
+            tuple[np.ndarray, np.ndarray, np.ndarray | None]: ``node_x``, ``node_y`` and
+                ``node_z`` (``None`` for a 2-D ``COOR`` mesh), float64 with ``SCALE`` applied.
+        """
+        if not sections.get(_COOR) and sections.get(_XYZCOOR):
+            return self._parse_xyzcoor(sections[_XYZCOOR], n_nodes, scale)
+        return self._parse_coor(sections.get(_COOR, []), n_nodes, scale)
+
+    def _parse_xyzcoor(
+        self, lines: list[str], n_nodes: int, scale: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Read the per-node ``XYZCOOR`` rows into scaled 3-D node coordinates.
+
+        Unlike the flat ``COOR`` stream, ``XYZCOOR`` writes one ``x, y, z`` row per node. The
+        ``SCALE`` transform ``real = stored * scale + offset`` is applied per axis, and a
+        ``z`` is always returned (``XYZCOOR`` is a 3-D coordinate section).
+
+        Args:
+            lines: The data rows of the ``XYZCOOR`` section.
+            n_nodes: ``n_nodes`` from ``DIMENS``, used to cross-check the row count.
+            scale: The six ``(scale, offset)`` numbers from :meth:`_parse_scale`.
+
+        Returns:
+            tuple[np.ndarray, np.ndarray, np.ndarray]: ``node_x``, ``node_y`` and ``node_z``,
+                float64 with ``SCALE`` applied.
+
+        Raises:
+            FileFormatNotSupportedError: If the section is empty, a row is non-numeric or has
+                fewer than three coordinates, or the row count disagrees with ``n_nodes``.
+        """
+        if not lines:
+            raise FileFormatNotSupportedError(
+                f"{self.path!r} has no XYZCOOR section entries"
+            )
+        rows = []
+        for line in lines:
+            try:
+                values = [
+                    float(token)
+                    for token in line.replace(",", " ").split()
+                    if token.strip()
+                ]
+            except ValueError as error:
+                raise FileFormatNotSupportedError(
+                    f"{self.path!r} XYZCOOR row {line!r} is non-numeric: {error}"
+                ) from error
+            if len(values) < 3:
+                raise FileFormatNotSupportedError(
+                    f"{self.path!r} XYZCOOR row {line!r} carries fewer than three coordinates"
+                )
+            rows.append(values[:3])
+        if len(rows) != n_nodes:
+            raise FileFormatNotSupportedError(
+                f"{self.path!r} XYZCOOR carries {len(rows)} rows, not the {n_nodes} "
+                f"declared nodes"
+            )
+        coords = np.array(rows, dtype=np.float64)
+        node_x = coords[:, 0] * scale[0] + scale[1]
+        node_y = coords[:, 1] * scale[2] + scale[3]
+        node_z = coords[:, 2] * scale[4] + scale[5]
         return node_x, node_y, node_z
 
     def _parse_data_variables(
