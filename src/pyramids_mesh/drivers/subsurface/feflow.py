@@ -198,13 +198,16 @@ class FeflowDriver(BaseDriver):
 
         Emits the ``PROBLEM:`` / ``CLASS`` signature, a ``DIMENS`` count row, an identity
         ``SCALE``, the connectivity (``NODE`` for a single-valence mesh, ``VARNODE`` for a
-        mixed-valence one), and the flat ``COOR`` stream (all-x, then all-y, then all-z when
-        the mesh carries elevation). Node ids are written 1-based and coordinates at full
-        ``float64`` precision (via ``repr``) so a projected easting round-trips exactly.
+        mixed-valence one), and the flat ``COOR`` stream (all-x, then all-y). Node ids are
+        written 1-based and the x/y coordinates at full ``float64`` precision (via ``repr``),
+        so a projected easting round-trips exactly.
 
-        Only a 2-D surface mesh is written. A 1-D network (no faces) or a layered/volume
-        mesh (``volume_topology``) is declined, because the layered ``ELEV_I`` slice
-        structure this package reads is not reconstructed on write.
+        Only the 2-D footprint is written. A ``MeshDataset``'s ``Mesh2d`` carries x and y
+        only, so node elevation -- including a 3-D surface's ``node_z`` the reader surfaces as
+        a variable -- is **not** written; pyramids-core already warns that the mesh frame is
+        written without its data. A 1-D network (no faces) or a layered/volume mesh
+        (``volume_topology``) is declined, because the layered ``ELEV_I`` slice structure this
+        package reads is not reconstructed on write.
 
         Args:
             dataset: The :class:`~pyramids.netcdf.ugrid.MeshDataset` to write.
@@ -230,37 +233,32 @@ class FeflowDriver(BaseDriver):
         faces = np.asarray(connectivity.data)
         node_x = np.asarray(mesh.node_x, dtype=np.float64)
         node_y = np.asarray(mesh.node_y, dtype=np.float64)
-        node_z = getattr(mesh, "node_z", None)
-        if node_z is not None:
-            node_z = np.asarray(node_z, dtype=np.float64)
         # Drop the -1 fill padding; re-base the 0-based ids back to the file's 1-based form.
         elements = [[int(v) + 1 for v in row if int(v) != -1] for row in faces]
         if not any(elements):
             raise FileFormatNotSupportedError(
                 f"cannot write {path!r}: the dataset has no element connectivity rows"
             )
-        self._write_deck(path, node_x, node_y, node_z, elements)
+        self._write_deck(path, node_x, node_y, elements)
 
     @staticmethod
     def _write_deck(
         path: str,
         node_x: np.ndarray,
         node_y: np.ndarray,
-        node_z: np.ndarray | None,
         elements: list[list[int]],
     ) -> None:
         """Serialise the counts, connectivity and coordinates into a classic ASCII deck.
 
         A single-valence mesh is written as ``NODE`` (``DIMENS`` carries the valence); a
         mixed-valence mesh as ``VARNODE`` (``DIMENS`` valence ``0``, each row prefixed with
-        its node count as the element-type token). Coordinates go out as the flat ``COOR``
-        stream, ten values per row.
+        its node count as the element-type token). The x/y coordinates go out as the flat
+        ``COOR`` stream (all-x then all-y), ten values per row.
 
         Args:
             path: The output ``.fem`` path.
             node_x: Node x coordinates.
             node_y: Node y coordinates.
-            node_z: Node elevations, or ``None`` for a 2-D deck.
             elements: One 1-based node-id list per element.
         """
         widths = {len(ids) for ids in elements}
@@ -281,8 +279,6 @@ class FeflowDriver(BaseDriver):
                 for ids in elements
             ]
         coords = [repr(float(v)) for v in node_x] + [repr(float(v)) for v in node_y]
-        if node_z is not None:
-            coords += [repr(float(v)) for v in node_z]
         lines.append("COOR")
         lines += [
             " " + ", ".join(coords[start : start + 10])
