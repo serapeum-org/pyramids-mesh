@@ -51,16 +51,16 @@ RiverFlow2dResultsDriver().write(mesh, "out.textout")
 
 The 16 columns, in file order, become these face variables:
 
-| Column | Variable | Column | Variable |
-|---|---|---|---|
-| U | `velocity_x` | Qsx | `qsx` |
-| V | `velocity_y` | Qsy | `qsy` |
-| &#124;vel&#124; | `velocity_magnitude` | &#124;Qs&#124; | `qs_magnitude` |
-| WSE | `water_surface_elevation` | bed shear stress | `bed_shear_stress` |
-| depth | `depth` | rainfall volume | `rainfall_volume` |
-| initial bed elev | `initial_bed_elevation` | infiltration volume | `infiltration_volume` |
-| bed elev | `bed_elevation` | Manning's n | `manning_n` |
-| bed elev change | `bed_elevation_change` | | |
+| # | Column | Variable | # | Column | Variable |
+|---|---|---|---|---|---|
+| 1 | U | `velocity_x` | 9 | Fr | `froude` |
+| 2 | V | `velocity_y` | 10 | Qsx | `qsx` |
+| 3 | &#124;vel&#124; | `velocity_magnitude` | 11 | Qsy | `qsy` |
+| 4 | WSE | `water_surface_elevation` | 12 | &#124;Qs&#124; | `qs_magnitude` |
+| 5 | depth | `depth` | 13 | bed shear stress | `bed_shear_stress` |
+| 6 | initial bed elev | `initial_bed_elevation` | 14 | rainfall volume | `rainfall_volume` |
+| 7 | bed elev | `bed_elevation` | 15 | infiltration volume | `infiltration_volume` |
+| 8 | bed elev change | `bed_elevation_change` | 16 | Manning's n | `manning_n` |
 
 ## Documented limitations
 
