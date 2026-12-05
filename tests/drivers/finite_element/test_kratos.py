@@ -886,3 +886,23 @@ def test_face_group_membership_survives_mixed_width_write(tmp_path):
     assert _group_element_node_sets(reread, "Band") == _group_element_node_sets(
         original, "Band"
     )
+
+
+def test_empty_intermediate_parent_round_trips(tmp_path):
+    """A part with no members of its own, only a nested child, is reconstructed on write."""
+    text = (
+        "Begin Nodes\n1 0 0 0\n2 1 0 0\n3 0 1 0\nEnd Nodes\n"
+        "Begin Elements Element2D3N\n1 1 1 2 3\nEnd Elements\n"
+        "Begin SubModelPart Shell\n"
+        "Begin SubModelPart Skin\n"
+        "Begin SubModelPartNodes\n1\nEnd SubModelPartNodes\n"
+        "End SubModelPart\n"
+        "End SubModelPart\n"
+    )
+    original = _read(_write(tmp_path, "shell.mdpa", text))
+    out = tmp_path / "shell_round_trip.mdpa"
+    KratosDriver().write(original, str(out))
+    reread = _read(str(out))
+
+    assert "Shell.Skin" in reread.groups
+    assert _groups_shape(reread) == _groups_shape(original)
