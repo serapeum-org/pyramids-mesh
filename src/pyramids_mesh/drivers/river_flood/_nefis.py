@@ -307,7 +307,7 @@ class NefisFile:
     def _resolve_var_index(self, group: dict[str, Any], index_1based: int) -> int:
         """Byte offset of a variable-dimension record's block, or 0 if not written."""
         if not 0 < index_1based < 2**32:
-            return 0  # pragma: no cover - a sparse/gapped variable index (our writer packs them)
+            return 0  # pragma: no cover - an index outside the 32-bit (4-byte) addressable range
         parts = [(index_1based >> (8 * k)) & 0xFF for k in range(4)]
         off = group["data_offset"] + 8  # +416 is cell_size; the table is at +424
         for level in (3, 2, 1):

@@ -293,12 +293,19 @@ class Delft3D4MapDriver(BaseDriver):
     Delft3D-4 writes its map results to a NEFIS pair -- ``trim-<name>.dat`` with a sibling
     ``trim-<name>.def``. This reads the curvilinear grid from the ``map-const`` group
     (``XCOR``/``YCOR`` corner coordinates) into an unstructured
-    :class:`~pyramids.netcdf.ugrid.Mesh2d` -- one node per grid point, one quad face per cell,
-    the whole grid kept (the ``KCS`` active mask rides along as a node variable rather than
-    dropping cells) -- and attaches the time-varying 2-D ``map-series`` results (e.g. the water
-    level ``S1``) as node-located variables, with the ``map-info-series`` timestamps as their
-    time axis. The NEFIS binary is decoded by :mod:`pyramids_mesh.drivers.river_flood._nefis`
-    (pure Python, no NEFIS C library).
+    :class:`~pyramids.netcdf.ugrid.Mesh2d` -- one node per grid point, one quad face per cell --
+    dropping the cells Delft3D marks inactive (``XCOR == YCOR == 0`` fill outside the domain)
+    and their orphaned nodes, then re-indexing the survivors. The time-varying 2-D ``map-series``
+    results (e.g. the water level ``S1``) and the ``KCS`` active mask are attached as
+    node-located variables, with the ``map-info-series`` timestamps as the results' time axis.
+
+    A ``map-series`` field is stored once per grid index ``(n, m)`` -- the same count as the
+    ``XCOR``/``YCOR`` nodes -- so each value is attached to its grid-point node. Physically a
+    water-level (zeta) quantity lives at the cell centre, half a cell from the corner node, so
+    this placement carries the raw model field on the grid index rather than re-staggering it;
+    that is the standard simplification for viewing a staggered-grid field on a corner mesh.
+    The NEFIS binary is decoded by :mod:`pyramids_mesh.drivers.river_flood._nefis` (pure Python,
+    no NEFIS C library).
 
     Because a ``.dat`` suffix is shared with other formats, this driver is reached by naming it
     explicitly -- ``MeshDataset.read_file(path, driver="delft3d-4-map")``; :meth:`_sniff` claims
