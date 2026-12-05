@@ -43,6 +43,19 @@ def test_declares_results_capabilities():
     assert "read_mesh" not in caps
 
 
+def test_read_raises_pointing_at_attach_data():
+    """``read`` refuses with a clear message naming ``attach_data``, not an obscure error.
+
+    Test scenario:
+        A results-only file has no topology to return; calling the mesh-reading entry
+        point must raise a ``ValueError`` that names the ``attach_data`` recipe rather
+        than the inherited ``NotImplementedError('a driver must implement _parse')``.
+    """
+    with pytest.raises(ValueError, match="no read\\(\\)") as caught:
+        RiverFlow2dResultsDriver().read(str(_RESULTS))
+    assert "attach_data" in str(caught.value), str(caught.value)
+
+
 def test_read_data_surfaces_sixteen_face_variables():
     """The 16 documented columns arrive as face variables of length n_face.
 

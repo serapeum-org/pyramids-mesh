@@ -103,6 +103,35 @@ class RiverFlow2dResultsDriver(BaseDriver):
     # here persists the value columns, and `write_data` marks that the data is written.
     capabilities = frozenset({"needs_mesh", "read_data", "write_mesh", "write_data"})
 
+    def read(
+        self, path: str, *, mesh_name: str | None = None, lazy: bool = True
+    ) -> MeshDataset:
+        """Refuse the mesh-reading entry point, naming the one to use instead.
+
+        A ``.textout`` carries values but no topology, so there is no mesh to return.
+        Without this override the inherited ``BaseDriver.read`` would reach ``_parse``
+        and raise ``NotImplementedError('a driver must implement _parse')``, which hides
+        the real recipe; this mirrors the sibling ``DatDriver``.
+
+        Args:
+            path: The results file, named in the message.
+            mesh_name: Unused; accepted so the signature matches the driver protocol.
+            lazy: Unused; accepted so the signature matches the driver protocol.
+
+        Returns:
+            MeshDataset: Never returns. The signature matches the protocol so the refusal
+                is a clear message rather than a ``TypeError``.
+
+        Raises:
+            ValueError: Always. A results-only format has no topology to return, so an
+                empty mesh would be a plausible-looking wrong answer.
+        """
+        raise ValueError(
+            f"{self.name} carries values but no mesh, so it has no read(); attach it to "
+            f"a mesh you already have with "
+            f"MeshDataset.read_file(mesh_path).variables.attach_data({path!r})"
+        )
+
     def _sniff(self, path: str) -> bool:
         """Cheaply confirm a RiverFlow2D ``.textout`` by its header and first data row.
 
