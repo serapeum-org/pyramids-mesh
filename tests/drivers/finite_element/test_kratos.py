@@ -831,12 +831,14 @@ def test_write_reconstructs_valid_kratos_submodelparts(tmp_path):
     assert "Begin SubModelPart Fluid" in text
     # The multi-kind Interface part is recombined into ONE single-token part...
     assert "Begin SubModelPart Interface\n" in text
-    assert "Interface (nodes)" not in text and "Interface (faces)" not in text
+    assert "Interface (nodes)" not in text
+    assert "Interface (faces)" not in text
     # ...carrying both inner lists, and the nested Inner is re-nested, not flat-dotted.
     assert "Begin SubModelPart Inner" in text
     assert "Outer.Inner" not in text
     # Every emitted name is a valid single-token Kratos identifier (no spaces).
-    assert names and all(" " not in n for n in names), names
+    assert names
+    assert all(" " not in n for n in names), names
 
 
 def test_write_skips_edge_kind_groups(tmp_path):
