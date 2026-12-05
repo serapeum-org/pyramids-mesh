@@ -837,3 +837,37 @@ def test_write_skips_edge_kind_groups(tmp_path):
     KratosDriver().write(dataset, str(out))
 
     assert "Seam" not in out.read_text(encoding="utf-8")
+
+
+def _group_element_node_sets(result, name):
+    """Return a face group's members as sorted node-id sets, identifying the elements."""
+    faces = result.mesh.face_node_connectivity.data
+    return sorted(
+        tuple(sorted(int(v) for v in faces[f] if int(v) != -1))
+        for f in result.groups[name].members
+    )
+
+
+def test_face_group_membership_survives_mixed_width_write(tmp_path):
+    """A face group over mixed-width elements keeps the same elements through a write.
+
+    The writer re-emits faces width-sorted (so face indices and element ids both shift);
+    this pins that a face group still references the same physical elements afterwards,
+    which only holds if the face -> element-id map is correct.
+    """
+    text = (
+        "Begin Nodes\n1 0 0 0\n2 1 0 0\n3 0 1 0\n4 1 1 0\n5 2 0 0\nEnd Nodes\n"
+        "Begin Elements Element2D4N\n1 1 1 2 4 3\nEnd Elements\n"
+        "Begin Elements Element2D3N\n2 1 2 5 4\nEnd Elements\n"
+        "Begin SubModelPart Band\n"
+        "Begin SubModelPartElements\n1\n2\nEnd SubModelPartElements\n"
+        "End SubModelPart\n"
+    )
+    original = _read(_write(tmp_path, "band.mdpa", text))
+    out = tmp_path / "band_round_trip.mdpa"
+    KratosDriver().write(original, str(out))
+    reread = _read(str(out))
+
+    assert _group_element_node_sets(reread, "Band") == _group_element_node_sets(
+        original, "Band"
+    )
