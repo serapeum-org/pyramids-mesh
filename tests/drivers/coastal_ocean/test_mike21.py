@@ -452,6 +452,23 @@ def test_mike21_legacy_header_epsg_projection_is_carried(tmp_path):
     assert dataset.mesh.crs == 32632
 
 
+def test_mike21_ambiguous_header_disambiguated_by_records(tmp_path):
+    """An ambiguous header is read with the count the records actually support (M4).
+
+    ``3 11 22 ZONE`` classifies as EUM (count 22) but is also a plausible legacy header
+    (count 3, projection ``11 22 ZONE``). The file holds 3 node records, so the EUM reading
+    runs out and only the legacy count 3 consumes the file; the reader must pick legacy.
+    """
+    text = (
+        "3 11 22 ZONE\n"
+        "1 0.0 0.0 0.0 1\n2 1.0 0.0 0.0 1\n3 0.0 1.0 0.0 1\n"
+        "1 3 21\n1 1 2 3\n"
+    )
+    dataset = Mike21Driver().read(_write(tmp_path, text))
+
+    assert (dataset.mesh.n_node, dataset.mesh.n_face) == (3, 1)
+
+
 def test_mike21_legacy_header_bare_utm_resolves_to_wgs84(tmp_path):
     """A bare ``UTM-33`` after a legacy header resolves to WGS84 UTM-33 (EPSG:32633) (S1)."""
     with pytest.warns(UserWarning, match="assuming WGS84"):

@@ -523,6 +523,93 @@ def _classify_header(tokens: list[str]) -> tuple[int, int] | None:
     return (node_count, projection_index) if node_count > 0 else None
 
 
+def _header_candidates(
+    tokens: list[str], classified: tuple[int, int]
+) -> list[tuple[int, int]]:
+    """Return the header interpretations to try, in priority order.
+
+    Most headers have a single interpretation. A header that :func:`_classify_header` read
+    as EUM (projection at index 3) but whose first field is itself a positive integer is
+    *also* a plausible legacy header (count at index 0) -- the ambiguous ``399 123 456
+    Zone`` case -- so the legacy reading is offered as a fallback candidate. EUM stays
+    first, so a genuine EUM header whose count is consistent is still chosen.
+
+    Args:
+        tokens: The whitespace-split header fields.
+        classified: The primary ``(node_count, projection_index)`` from
+            :func:`_classify_header`.
+
+    Returns:
+        list[tuple[int, int]]: ``[(count, projection_index), ...]``, EUM-first when
+        ambiguous.
+    """
+    candidates = [classified]
+    _, projection_index = classified
+    if (
+        projection_index == 3
+        and len(tokens) >= 2
+        and _is_int(tokens[0])
+        and int(tokens[0]) > 0
+    ):
+        legacy = (int(tokens[0]), 1)
+        if legacy != classified:
+            candidates.append(legacy)
+    return candidates
+
+
+def _node_count_consumes_file(lines: list[list[str]], node_count: int) -> bool:
+    """Report whether ``node_count`` leaves a consistent element block to the file's end.
+
+    A well-formed Mike21 file is one header line, ``node_count`` node records, one element
+    header, then that header's element count of records -- so the total non-blank line count
+    is fully determined by ``node_count`` and the element count. The check reads only the
+    element header at ``1 + node_count`` and compares the implied total to the real one, so
+    it can disambiguate two candidate counts without parsing every record.
+
+    Args:
+        lines: The file's non-blank lines, whitespace-split (the header included).
+        node_count: The candidate node count to test.
+
+    Returns:
+        bool: ``True`` when the candidate yields an element header in place and consumes the
+        file exactly.
+    """
+    element_header_index = 1 + node_count
+    if element_header_index >= len(lines):
+        return False
+    element_header = lines[element_header_index]
+    if len(element_header) < _ELEMENT_HEADER_FIELDS or not (
+        _is_int(element_header[0]) and _is_int(element_header[1])
+    ):
+        return False
+    element_count = int(element_header[0])
+    if element_count <= 0:
+        return False
+    return len(lines) == 1 + node_count + 1 + element_count
+
+
+def _pick_consistent_header(
+    lines: list[list[str]], candidates: list[tuple[int, int]]
+) -> tuple[int, int]:
+    """Choose the first candidate whose node count is consistent with the file.
+
+    Returns the first candidate that :func:`_node_count_consumes_file` accepts, else the
+    first candidate unchanged -- so an unambiguous header is returned as-is and a genuinely
+    malformed file falls back to the primary classification (keeping its error message).
+
+    Args:
+        lines: The file's non-blank, whitespace-split lines.
+        candidates: The ordered candidates from :func:`_header_candidates`.
+
+    Returns:
+        tuple[int, int]: The chosen ``(node_count, projection_index)``.
+    """
+    for candidate in candidates:
+        if _node_count_consumes_file(lines, candidate[0]):
+            return candidate
+    return candidates[0]
+
+
 class _Mike21Scan:
     """One Mike21 file's records, read in the fixed order the format lays them out."""
 
@@ -630,7 +717,16 @@ class _Mike21Scan:
                 f"either '<eum_item> <eum_unit> <node_count> <projection>' or the "
                 f"legacy '<node_count> <projection>', found {header!r}"
             )
-        node_count, projection_index = classified
+        # The EUM and legacy layouts can collide: `399 123 456 Zone` classifies as EUM
+        # (count 456) but is also a plausible legacy header (count 399, projection
+        # `123 456 Zone`). Resolve it by the records actually present -- the count that
+        # consumes the file wins -- so a legacy header whose projection starts with integers
+        # is not misread as EUM. Unambiguous headers have a single candidate and are
+        # unaffected; a genuinely malformed file falls back to the primary classification so
+        # its error message is unchanged.
+        node_count, projection_index = _pick_consistent_header(
+            self.lines, _header_candidates(header, classified)
+        )
         # The projection is everything after the node count, taken from the raw header
         # line so a WKT string keeps its internal spacing rather than being re-joined on
         # single spaces. The header is always the first non-blank line, so raw_lines[0].
