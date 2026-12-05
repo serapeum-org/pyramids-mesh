@@ -63,8 +63,15 @@ only, so no data or metadata is attached to a 1-D result.
 `Begin Nodes`, and one `Begin Elements` block per face width (the element-type name
 round-tripped when the mesh has a single type, else synthesised `Element{dim}D{n}N`). A
 `precision` option sets the coordinate format (`"repr"`, the default, for an exact
-`float64` round-trip; an int for that many significant digits). The `SubModelPart` named
-sets a read carries as `MeshGroup`s are not yet written back.
+`float64` round-trip; an int for that many significant digits). The dataset's `MeshGroup`s
+are written back as a loadable Kratos `SubModelPart` hierarchy — the reader's multi-kind
+`<name> (nodes)` / `(faces)` split is recombined into one `Begin SubModelPart <name>` block
+carrying both a `SubModelPartNodes` and a `SubModelPartElements` list, and a dotted path
+(`Outer.Inner`) is re-nested as a child block — so a read then write round-trips the named
+sets and every emitted name is a valid single-token Kratos identifier. Face ids follow the
+writer's width-sorted element numbering; for a mixed-width mesh a `face` group's membership
+is preserved as the same elements, though their face indices follow that re-emission order.
+An `edge`-kind group has no element in a 2-D face mesh and is skipped.
 
 ## Documented limitations
 

@@ -13,9 +13,10 @@ import pyramids  # noqa: F401  # isort:skip
 import warnings
 from pathlib import Path
 
+import numpy as np
 import pytest
 from pyramids.base._errors import FileFormatNotSupportedError
-from pyramids.netcdf.ugrid import Mesh1d, MeshDataset
+from pyramids.netcdf.ugrid import Mesh1d, MeshDataset, MeshGroup
 
 from pyramids_mesh.drivers.finite_element.kratos import KratosDriver
 
@@ -791,3 +792,119 @@ def test_nested_submodelparts_sharing_a_leaf_name_do_not_merge(tmp_path):
 
     assert groups["Fluid.Inlet"].members.tolist() == [0]
     assert groups["Thermal.Inlet"].members.tolist() == [3]
+
+
+def _groups_shape(result):
+    """Map each group name to (kind, sorted members) for round-trip comparison."""
+    return {n: (g.kind, sorted(g.members.tolist())) for n, g in result.groups.items()}
+
+
+def test_submodelpart_groups_round_trip_through_write(tmp_path):
+    """Groups read from a model part survive write + re-read (name, kind, members)."""
+    original = _read(_SUBMODELPARTS)
+    out = tmp_path / "round_trip.mdpa"
+    KratosDriver().write(original, str(out))
+    reread = _read(str(out))
+
+    assert _groups_shape(reread) == _groups_shape(original)
+    assert _groups_shape(original)  # guard: the fixture really does carry groups
+
+
+def _emitted_submodelpart_names(text):
+    """Return the part names from every ``Begin SubModelPart <name>`` line in an .mdpa."""
+    marker = "Begin SubModelPart "
+    return [
+        line.strip()[len(marker) :]
+        for line in text.splitlines()
+        if line.strip().startswith(marker)
+    ]
+
+
+def test_write_reconstructs_valid_kratos_submodelparts(tmp_path):
+    """write() rebuilds single-token parts: multi-kind recombined, nesting re-nested."""
+    out = tmp_path / "emit.mdpa"
+    KratosDriver().write(_read(_SUBMODELPARTS), str(out))
+    text = out.read_text(encoding="utf-8")
+    names = _emitted_submodelpart_names(text)
+
+    assert "Begin SubModelPart Inlet" in text
+    assert "Begin SubModelPart Fluid" in text
+    # The multi-kind Interface part is recombined into ONE single-token part...
+    assert "Begin SubModelPart Interface\n" in text
+    assert "Interface (nodes)" not in text
+    assert "Interface (faces)" not in text
+    # ...carrying both inner lists, and the nested Inner is re-nested, not flat-dotted.
+    assert "Begin SubModelPart Inner" in text
+    assert "Outer.Inner" not in text
+    # Every emitted name is a valid single-token Kratos identifier (no spaces).
+    assert names
+    assert all(" " not in n for n in names), names
+
+
+def test_write_skips_edge_kind_groups(tmp_path):
+    """An edge group has no element in a 2D face mesh, so write() emits nothing for it."""
+    base = _read(_SUBMODELPARTS)
+    dataset = MeshDataset(
+        base.mesh,
+        {},
+        {},
+        groups=[MeshGroup(name="Seam", kind="edge", members=np.array([0]))],
+    )
+    out = tmp_path / "edge.mdpa"
+    KratosDriver().write(dataset, str(out))
+
+    assert "Seam" not in out.read_text(encoding="utf-8")
+
+
+def _group_element_node_sets(result, name):
+    """Return a face group's members as sorted node-id sets, identifying the elements."""
+    faces = result.mesh.face_node_connectivity.data
+    return sorted(
+        tuple(sorted(int(v) for v in faces[f] if int(v) != -1))
+        for f in result.groups[name].members
+    )
+
+
+def test_face_group_membership_survives_mixed_width_write(tmp_path):
+    """A face group over mixed-width elements keeps the same elements through a write.
+
+    The writer re-emits faces width-sorted (so face indices and element ids both shift);
+    this pins that a face group still references the same physical elements afterwards,
+    which only holds if the face -> element-id map is correct.
+    """
+    text = (
+        "Begin Nodes\n1 0 0 0\n2 1 0 0\n3 0 1 0\n4 1 1 0\n5 2 0 0\nEnd Nodes\n"
+        "Begin Elements Element2D4N\n1 1 1 2 4 3\nEnd Elements\n"
+        "Begin Elements Element2D3N\n2 1 2 5 4\nEnd Elements\n"
+        "Begin SubModelPart Band\n"
+        "Begin SubModelPartElements\n1\n2\nEnd SubModelPartElements\n"
+        "End SubModelPart\n"
+    )
+    original = _read(_write(tmp_path, "band.mdpa", text))
+    out = tmp_path / "band_round_trip.mdpa"
+    KratosDriver().write(original, str(out))
+    reread = _read(str(out))
+
+    assert _group_element_node_sets(reread, "Band") == _group_element_node_sets(
+        original, "Band"
+    )
+
+
+def test_empty_intermediate_parent_round_trips(tmp_path):
+    """A part with no members of its own, only a nested child, is reconstructed on write."""
+    text = (
+        "Begin Nodes\n1 0 0 0\n2 1 0 0\n3 0 1 0\nEnd Nodes\n"
+        "Begin Elements Element2D3N\n1 1 1 2 3\nEnd Elements\n"
+        "Begin SubModelPart Shell\n"
+        "Begin SubModelPart Skin\n"
+        "Begin SubModelPartNodes\n1\nEnd SubModelPartNodes\n"
+        "End SubModelPart\n"
+        "End SubModelPart\n"
+    )
+    original = _read(_write(tmp_path, "shell.mdpa", text))
+    out = tmp_path / "shell_round_trip.mdpa"
+    KratosDriver().write(original, str(out))
+    reread = _read(str(out))
+
+    assert "Shell.Skin" in reread.groups
+    assert _groups_shape(reread) == _groups_shape(original)
