@@ -26,16 +26,27 @@ from __future__ import annotations
 
 import pyramids  # noqa: F401  # isort:skip
 
+from pathlib import Path
+
 import numpy as np
 from pyramids.base._errors import FileFormatNotSupportedError
 from pyramids.netcdf.ugrid import MESH_DRIVER_API_VERSION
 
-from pyramids_mesh._base import BaseDriver, ParsedMesh, _crs_wkt_from
+from pyramids_mesh._base import BaseDriver, ParsedMesh, ParsedVariable, _crs_wkt_from
+from pyramids_mesh.drivers.river_flood._nefis import NefisError, NefisFile
 
 _COORD_SYSTEM = "coordinate system"
 _MISSING_VALUE = "missing value"
 _ETA = "ETA="
 _SPHERICAL_EPSG = 4326
+
+# NEFIS trim group/element names (Delft3D-4 map file).
+_MAP_CONST = "map-const"
+_MAP_SERIES = "map-series"
+_MAP_INFO_SERIES = "map-info-series"
+_GRID_X, _GRID_Y, _MASK = "XCOR", "YCOR", "KCS"
+_TIME_ELEMENTS = ("ITMAPC", "ITMAPS")
+_NEFIS_DATA_SIGNATURE = "nefis data file"
 
 
 class Delft3D4GridDriver(BaseDriver):
@@ -274,3 +285,267 @@ class Delft3D4GridDriver(BaseDriver):
         remap = np.full(flat_x.shape[0], -1, dtype=np.int64)
         remap[used] = np.arange(used.shape[0])
         return flat_x[used], flat_y[used], remap[grid_faces]
+
+
+class Delft3D4MapDriver(BaseDriver):
+    """Reader for a Delft3D-4 (FLOW) NEFIS ``trim`` map file.
+
+    Delft3D-4 writes its map results to a NEFIS pair -- ``trim-<name>.dat`` with a sibling
+    ``trim-<name>.def``. This reads the curvilinear grid from the ``map-const`` group
+    (``XCOR``/``YCOR`` corner coordinates) into an unstructured
+    :class:`~pyramids.netcdf.ugrid.Mesh2d` -- one node per grid point, one quad face per cell --
+    dropping the cells Delft3D marks inactive (``XCOR == YCOR == 0`` fill outside the domain)
+    and their orphaned nodes, then re-indexing the survivors. The time-varying 2-D ``map-series``
+    results (e.g. the water level ``S1``) and the ``KCS`` active mask are attached as
+    node-located variables, with the ``map-info-series`` timestamps as the results' time axis.
+
+    A ``map-series`` field is stored once per grid index ``(n, m)`` -- the same count as the
+    ``XCOR``/``YCOR`` nodes -- so each value is attached to its grid-point node. Physically a
+    water-level (zeta) quantity lives at the cell centre, half a cell from the corner node, so
+    this placement carries the raw model field on the grid index rather than re-staggering it;
+    that is the standard simplification for viewing a staggered-grid field on a corner mesh.
+    The NEFIS binary is decoded by :mod:`pyramids_mesh.drivers.river_flood._nefis` (pure Python,
+    no NEFIS C library).
+
+    Because a ``.dat`` suffix is shared with other formats, this driver is reached by naming it
+    explicitly -- ``MeshDataset.read_file(path, driver="delft3d-4-map")``; :meth:`_sniff` claims
+    only a file whose header is a NEFIS data file with a sibling ``.def``. Three-dimensional
+    (layered) results are not modelled here -- the vertical layer/volume read gap is tracked as
+    D7/pyramids-core#1743; only 2-D fields shaped like the grid are attached.
+    """
+
+    name = "delft3d-4-map"
+    long_name = "Delft3D-4 (FLOW) NEFIS trim map file"
+    suffixes = (".dat",)
+    api_version = MESH_DRIVER_API_VERSION
+    capabilities = frozenset({"read_mesh", "read_data"})
+
+    def _sniff(self, path: str) -> bool:
+        """Report whether ``path`` is a Delft3D-4 NEFIS ``trim`` data file.
+
+        Claims a file whose 60-byte header is a NEFIS data file and that has a sibling ``.def``
+        definition file. A NEFIS history (``trih``) file matches the signature too, but without
+        a ``map-const`` grid :meth:`_parse` declines it cleanly.
+
+        Args:
+            path: The ``.dat`` file to inspect.
+
+        Returns:
+            bool: ``True`` for a NEFIS data file with a sibling ``.def``.
+        """
+        try:
+            with open(path, "rb") as handle:
+                head = handle.read(60).decode("ascii", errors="ignore").lower()
+        except OSError:
+            return False
+        return _NEFIS_DATA_SIGNATURE in head and Path(path).with_suffix(".def").exists()
+
+    def _parse(self, path: str, *, lazy: bool) -> ParsedMesh:
+        """Parse the NEFIS ``trim`` grid and 2-D results into a :class:`ParsedMesh`.
+
+        Args:
+            path: The ``trim-*.dat`` file (its ``.def`` sibling is read alongside).
+            lazy: Unused -- the grid and the small map series are read eagerly.
+
+        Returns:
+            ParsedMesh: The ``XCOR``/``YCOR`` grid as a Mesh2d, with ``KCS`` and the 2-D
+                ``map-series`` results attached as node variables over time.
+
+        Raises:
+            FileFormatNotSupportedError: If the ``.def`` sibling is missing, the file is not a
+                readable NEFIS trim file, or it carries no ``map-const`` grid.
+        """
+        def_path = Path(path).with_suffix(".def")
+        if not def_path.exists():
+            raise FileFormatNotSupportedError(
+                f"{path!r} has no sibling NEFIS '.def' definition file"
+            )
+        try:
+            nefis = NefisFile(def_path, path)
+        except NefisError as error:  # pragma: no cover - a corrupt NEFIS body that passes the header sniff
+            raise FileFormatNotSupportedError(
+                f"{path!r} is not a readable Delft3D-4 NEFIS file: {error}"
+            ) from error
+        try:
+            xcor, ycor = self._grid(nefis, path)
+            node_x, node_y, faces, kept = self._active_quads(xcor, ycor)
+            variables = self._variables(nefis, xcor.shape, kept)
+        finally:
+            nefis.close()
+        return ParsedMesh(
+            node_x=node_x,
+            node_y=node_y,
+            faces=faces,
+            fill_value=-1,
+            start_index=0,
+            crs=None,
+            topology_dimension=2,
+            mesh_name="mesh2d",
+            variables=variables,
+            global_attributes={"source": "Delft3D-4 NEFIS trim"},
+        )
+
+    @staticmethod
+    def _grid(nefis: NefisFile, path: str) -> tuple[np.ndarray, np.ndarray]:
+        """Read the ``map-const`` ``XCOR``/``YCOR`` corner grid as two ``(NMAX, MMAX)`` arrays."""
+        try:
+            xcor = np.asarray(nefis.read(_MAP_CONST, _GRID_X, 1), dtype=np.float64)
+            ycor = np.asarray(nefis.read(_MAP_CONST, _GRID_Y, 1), dtype=np.float64)
+        except (KeyError, IndexError, NefisError) as error:
+            raise FileFormatNotSupportedError(
+                f"{path!r} has no readable {_MAP_CONST}/{_GRID_X} curvilinear grid "
+                f"(is it a trih history file?): {error}"
+            ) from error
+        if xcor.ndim != 2 or xcor.shape != ycor.shape or min(xcor.shape) < 2:
+            raise FileFormatNotSupportedError(  # pragma: no cover - a degenerate (sub-2x2 or non-2-D) grid
+                f"{path!r} has an unreadable grid: XCOR {xcor.shape}, YCOR {ycor.shape}"
+            )
+        return xcor, ycor
+
+    @staticmethod
+    def _active_quads(
+        xcor: np.ndarray, ycor: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        """Turn the ``(NMAX, MMAX)`` corner grid into the active mesh, dropping inactive fill.
+
+        Delft3D fills inactive grid points with ``XCOR == YCOR == 0``; a cell touching one is
+        outside the model domain and is dropped (otherwise it collapses onto the origin,
+        polluting the mesh with degenerate faces and a cluster of (0, 0) nodes). Only grid
+        points a surviving cell references become nodes; the faces are re-indexed onto them.
+
+        Node ``i = n * MMAX + m`` is grid point ``(n, m)`` before re-indexing -- the same flat
+        (C) order as ``XCOR.ravel()`` -- so the returned ``kept`` index selects the matching
+        values out of any result array raveled the same way.
+
+        Args:
+            xcor: Grid x-coordinates, shape ``(NMAX, MMAX)``.
+            ycor: Grid y-coordinates, shape ``(NMAX, MMAX)``.
+
+        Returns:
+            tuple: ``node_x``, ``node_y`` (kept nodes), the ``(n_face, 4)`` 0-based quad
+                connectivity re-indexed onto them, and ``kept`` -- the flat indices of the kept
+                grid points, to subset per-node result arrays.
+        """
+        nmax, mmax = xcor.shape
+        flat_x, flat_y = xcor.ravel(), ycor.ravel()
+        # Delft3D writes inactive points as exactly (0, 0); isclose tolerates a float round-trip
+        # and the active domain never sits at the origin, so no real point is misread as fill.
+        is_fill = np.isclose(flat_x, 0.0) & np.isclose(flat_y, 0.0)
+        rows, cols = np.meshgrid(
+            np.arange(nmax - 1), np.arange(mmax - 1), indexing="ij"
+        )
+        top_left = (rows.ravel() * mmax + cols.ravel()).astype(np.int64)
+        quads = np.column_stack(
+            [top_left, top_left + 1, top_left + mmax + 1, top_left + mmax]
+        )
+        active = ~is_fill[quads].any(axis=1)
+        quads = quads[active]
+        if quads.size == 0:
+            raise FileFormatNotSupportedError(
+                "the NEFIS grid has no active cells"
+            )  # pragma: no cover - a grid with every cell inactive
+        kept = np.unique(quads)
+        remap = np.full(flat_x.shape[0], -1, dtype=np.int64)
+        remap[kept] = np.arange(kept.shape[0])
+        return flat_x[kept], flat_y[kept], remap[quads], kept
+
+    @classmethod
+    def _variables(
+        cls, nefis: NefisFile, grid_shape: tuple[int, ...], kept: np.ndarray
+    ) -> dict[str, ParsedVariable]:
+        """Collect the node variables -- ``KCS`` mask and 2-D ``map-series`` results -- on the kept nodes.
+
+        Args:
+            nefis: The open NEFIS file.
+            grid_shape: The full ``(NMAX, MMAX)`` grid shape, before dropping inactive cells.
+            kept: Flat indices of the kept grid points (from :meth:`_active_quads`), used to
+                select each per-node result down to the active mesh.
+
+        Returns:
+            dict[str, ParsedVariable]: Node variables keyed by element name.
+        """
+        n_grid = int(np.prod(grid_shape))
+        variables: dict[str, ParsedVariable] = {}
+        mask = cls._mask_variable(nefis, n_grid, kept)
+        if mask is not None:
+            variables[_MASK] = mask
+        groups = nefis.groups()
+        series = groups.get(_MAP_SERIES)
+        if series is None:
+            return variables
+        n_time = series["n_record"]
+        if n_time <= 0:  # pragma: no cover - a present but empty map-series
+            return variables
+        # The map series always has a time axis; its stamps come from map-info-series, or fall
+        # back to step indices when that group is absent (a result record still needs a time
+        # coordinate to build).
+        times = cls._times(nefis, groups, n_time)
+        if times is None:
+            times = np.arange(n_time, dtype=np.float64)
+        for name in nefis.group_elements(_MAP_SERIES):
+            element = nefis.elements.get(name)
+            if element is None or "REAL" not in element["type"].upper():
+                continue  # a non-REAL map-series field (e.g. an integer mask) is not a result
+            if list(element["dims"]) != list(grid_shape):
+                continue  # skip 3-D (layered) fields -- the vertical-layer read gap is D7
+            slabs = [
+                np.asarray(
+                    nefis.read(_MAP_SERIES, name, t + 1), dtype=np.float64
+                ).ravel()[kept]
+                for t in range(n_time)
+            ]
+            values = np.stack(slabs)  # (n_time, n_kept_node)
+            variables[name] = ParsedVariable(
+                location="node",
+                shape=values.shape,
+                values=values,
+                units=element["unit"] or None,
+                time_values=times,
+            )
+        return variables
+
+    @staticmethod
+    def _mask_variable(
+        nefis: NefisFile, n_grid: int, kept: np.ndarray
+    ) -> ParsedVariable | None:
+        """Read ``KCS`` as a constant node variable on the kept nodes, or ``None`` if absent."""
+        try:
+            kcs = np.asarray(nefis.read(_MAP_CONST, _MASK, 1)).ravel()
+        except (KeyError, IndexError, NefisError):
+            return None
+        if (
+            kcs.size != n_grid
+        ):  # pragma: no cover - a KCS mask whose size disagrees with the grid
+            return None
+        values = kcs[kept].astype(np.int32)
+        return ParsedVariable(location="node", shape=values.shape, values=values)
+
+    @staticmethod
+    def _times(
+        nefis: NefisFile, groups: dict[str, object], n_time: int
+    ) -> np.ndarray | None:
+        """Read the ``map-info-series`` timestamps as a float time axis, or ``None``."""
+        if _MAP_INFO_SERIES not in groups:
+            return None
+        for element in _TIME_ELEMENTS:
+            if (
+                element not in nefis.elements
+            ):  # pragma: no cover - the ITMAPS fallback (ITMAPC is present in real trim files)
+                continue
+            try:
+                stamps = [
+                    float(
+                        np.asarray(
+                            nefis.read(_MAP_INFO_SERIES, element, t + 1)
+                        ).ravel()[0]
+                    )
+                    for t in range(n_time)
+                ]
+            except (
+                KeyError,
+                IndexError,
+                NefisError,
+            ):  # pragma: no cover - a corrupt time element
+                continue
+            return np.asarray(stamps, dtype=np.float64)
+        return None  # pragma: no cover - no readable time element
