@@ -8,6 +8,7 @@ Tabla 10.6); it matches the 4 faces of the ``minimal.fed`` mesh, so the two atta
 import pyramids  # noqa: F401  # isort:skip
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -96,6 +97,124 @@ def test_sniff_accepts_the_fixture_and_declines_a_non_cell_textout(tmp_path):
     other = tmp_path / "other.textout"
     other.write_text("4 8\n" + "1.0 2.0 3.0 4.0 5.0 6.0 7.0 8.0\n", encoding="utf-8")
     assert driver.can_open(str(other)) is False
+
+
+def test_read_data_refuses_an_empty_file(tmp_path):
+    """An empty ``.textout`` is a format error, not a silent empty result.
+
+    Test scenario:
+        A file with no significant lines has no header, so it carries no cell results.
+    """
+    with pytest.raises(FileFormatNotSupportedError, match="is empty"):
+        RiverFlow2dResultsDriver().read_data(_write(tmp_path, "\n   \n"), _mesh())
+
+
+def test_read_data_refuses_a_non_integer_header(tmp_path):
+    """A header whose cell count is not an integer is refused as not ``NELEM 16``.
+
+    Test scenario:
+        ``x 16`` has the right parameter count but a non-integer cell count, so the
+        header cannot be trusted and the file is declined.
+    """
+    text = "x 16\n" + "\n".join(" ".join(["1.0"] * 16) for _ in range(4)) + "\n"
+    with pytest.raises(FileFormatNotSupportedError, match="header is not 'NELEM 16'"):
+        RiverFlow2dResultsDriver().read_data(_write(tmp_path, text), _mesh())
+
+
+def test_read_data_refuses_fewer_rows_than_declared(tmp_path):
+    """A file holding fewer data rows than its header declares is refused.
+
+    Test scenario:
+        The header declares 4 cells but only 2 rows follow; the shortfall is named
+        rather than padded or truncated silently.
+    """
+    text = "4 16\n" + "\n".join(" ".join(["1.0"] * 16) for _ in range(2)) + "\n"
+    with pytest.raises(FileFormatNotSupportedError, match="holds 2 data rows"):
+        RiverFlow2dResultsDriver().read_data(_write(tmp_path, text), _mesh())
+
+
+def test_read_data_refuses_a_non_numeric_field(tmp_path):
+    """A non-numeric value inside an otherwise-16-field row is refused.
+
+    Test scenario:
+        Row 4's final field is ``nan_field`` text rather than a number, so the file is a
+        format error naming the offending row.
+    """
+    good = [" ".join(["1.0"] * 16) for _ in range(3)]
+    bad = " ".join(["1.0"] * 15 + ["not_a_number"])
+    text = "4 16\n" + "\n".join(good + [bad]) + "\n"
+    with pytest.raises(FileFormatNotSupportedError, match="non-numeric field"):
+        RiverFlow2dResultsDriver().read_data(_write(tmp_path, text), _mesh())
+
+
+@pytest.mark.parametrize(
+    "text, reason",
+    [
+        ("4 16\n", "only a header line, no data row"),
+        ("x 16\n" + " ".join(["1.0"] * 16) + "\n", "non-integer cell count"),
+        ("4 16\n1.0 2.0 3.0\n", "first data row shorter than 16 fields"),
+        (
+            "4 16\n" + " ".join(["1.0"] * 15 + ["xx"]) + "\n",
+            "non-numeric first-row field",
+        ),
+    ],
+)
+def test_sniff_declines_malformed_cell_files(tmp_path, text, reason):
+    """``can_open`` declines a ``.textout`` that is not RiverFlow2D-cell-shaped.
+
+    Args:
+        text: The malformed file body written to a ``.textout``.
+        reason: Human-readable description of why this candidate must be declined.
+
+    Test scenario:
+        Each candidate shares the ``.textout`` suffix but fails one sniff check (too
+        few lines, a non-integer count, a short first row, or a non-numeric field), so
+        ``can_open`` must return ``False`` rather than raise.
+    """
+    path = tmp_path / "candidate.textout"
+    path.write_text(text, encoding="utf-8")
+    assert RiverFlow2dResultsDriver().can_open(str(path)) is False, reason
+
+
+def test_write_defaults_absent_columns_to_zero(tmp_path):
+    """A mesh missing some result columns still writes a valid file, zero-filling them.
+
+    Test scenario:
+        The bare ``.FED`` mesh carries no ``froude``/``depth`` face variables, so those
+        columns must be written as ``0.0`` while the file stays a well-formed 16-column,
+        4-row ``.textout`` that re-reads.
+    """
+    driver = RiverFlow2dResultsDriver()
+    mesh = _mesh()
+    out = tmp_path / "bare.textout"
+    driver.write(mesh, str(out))
+
+    reread = driver.read_data(str(out), mesh)
+    assert len(reread) == 16, f"expected 16 columns, got {len(reread)}"
+    np.testing.assert_allclose(
+        reread["froude"].data, [0.0, 0.0, 0.0, 0.0], err_msg="absent column not zeroed"
+    )
+    np.testing.assert_allclose(reread["depth"].data, [0.0, 0.0, 0.0, 0.0])
+
+
+def test_column_drops_a_wrong_length_variable():
+    """``_column`` returns ``None`` for a variable whose length does not match the faces.
+
+    Test scenario:
+        A stale ``depth`` variable of length 3 cannot line up with a 4-face mesh, so the
+        writer's column helper drops it (to be written as the ``0.0`` default) rather
+        than emit a misaligned column.
+    """
+    stale = SimpleNamespace(data=np.array([1.0, 2.0, 3.0]))
+    dataset = SimpleNamespace(
+        variable_names=["depth"], get=lambda name: stale if name == "depth" else None
+    )
+    assert RiverFlow2dResultsDriver._column(dataset, "depth", 4) is None, (
+        "a length-3 variable must be dropped for a 4-face mesh"
+    )
+    assert RiverFlow2dResultsDriver._column(dataset, "manning_n", 4) is None, (
+        "a name absent from the dataset must be dropped"
+    )
 
 
 def test_write_round_trips_the_cell_results(tmp_path):
