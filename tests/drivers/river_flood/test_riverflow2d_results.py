@@ -165,6 +165,18 @@ def test_read_data_refuses_fewer_rows_than_declared(tmp_path):
         RiverFlow2dResultsDriver().read_data(_write(tmp_path, text), _mesh())
 
 
+def test_read_data_refuses_more_rows_than_declared(tmp_path):
+    """A file holding more data rows than its header declares is refused, not truncated.
+
+    Test scenario:
+        The header declares 4 cells but 6 rows follow; the surplus is refused (symmetric
+        with the too-few-rows error) rather than silently keeping only the first 4.
+    """
+    text = "4 16\n" + "\n".join(" ".join(["1.0"] * 16) for _ in range(6)) + "\n"
+    with pytest.raises(FileFormatNotSupportedError, match="holds 6 data rows"):
+        RiverFlow2dResultsDriver().read_data(_write(tmp_path, text), _mesh())
+
+
 def test_read_data_refuses_a_non_numeric_field(tmp_path):
     """A non-numeric value inside an otherwise-16-field row is refused.
 

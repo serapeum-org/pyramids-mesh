@@ -179,7 +179,8 @@ class RiverFlow2dResultsDriver(BaseDriver):
 
         Raises:
             FileFormatNotSupportedError: On an empty file, a header that is not
-                ``NELEM 16``, a short file, or a data row that is not 16 numbers.
+                ``NELEM 16``, a file whose data-row count does not equal its declared cell
+                count, or a data row that is not 16 numbers.
             ValueError: If the file's cell count disagrees with ``dataset``'s face count.
         """
         n_face = int(dataset.mesh.n_face)
@@ -254,7 +255,8 @@ def _read_cells(path: str, n_face: int) -> np.ndarray:
 
     Raises:
         FileFormatNotSupportedError: On an empty file, a header that is not ``NELEM 16``, a
-            file shorter than its declared cell count, or a row that is not 16 numbers.
+            file whose data-row count does not equal its declared cell count, or a row that
+            is not 16 numbers.
         ValueError: If the header's cell count does not equal ``n_face``.
     """
     rows = _significant_rows(path)
@@ -278,8 +280,8 @@ def _read_cells(path: str, n_face: int) -> np.ndarray:
         raise ValueError(
             f"{path!r} declares {nelem} cells but the mesh has {n_face} faces"
         )
-    data_rows = rows[1 : 1 + nelem]
-    if len(data_rows) < nelem:
+    data_rows = rows[1:]
+    if len(data_rows) != nelem:
         raise FileFormatNotSupportedError(
             f"{path!r} header declares {nelem} cells but the file holds "
             f"{len(data_rows)} data rows"
