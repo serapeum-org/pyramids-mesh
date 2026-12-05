@@ -281,7 +281,7 @@ def test_boundary_header_without_counts_is_tolerated(tmp_path):
 
 
 def test_write_round_trips_nodes_depth_and_triangles(tmp_path):
-    """read -> write -> read reproduces the grid and node_z; boundary grouping is dropped (S7)."""
+    """read -> write -> read reproduces the grid, node_z and the boundary marker (S7/S8)."""
     original = _read()
     out = tmp_path / "fort.14"
     AdcircDriver().write(original, str(out))
@@ -294,9 +294,11 @@ def test_write_round_trips_nodes_depth_and_triangles(tmp_path):
         == original.mesh.face_node_connectivity.data.tolist()
     )
     np.testing.assert_allclose(back.get("node_z").data, original.get("node_z").data)
-    # The per-node flag cannot reconstruct NOPE/NBOU grouping (pyramids-core#1741),
-    # so the writer emits empty boundary sections and boundary_marker does not round-trip.
-    assert "boundary_marker" not in back.variable_names
+    # S8: the writer now emits real NOPE/NBOU sections from the boundary node-strings,
+    # so the per-node boundary_marker round-trips too (was dropped under S7's empty sections).
+    np.testing.assert_array_equal(
+        back.get("boundary_marker").data, original.get("boundary_marker").data
+    )
 
 
 def test_write_to_a_directory_creates_fort14(tmp_path):
@@ -312,3 +314,29 @@ def test_write_rejects_a_non_grid_path(tmp_path):
         FileFormatNotSupportedError, match="fort.14 file or a directory"
     ):
         AdcircDriver().write(dataset, str(tmp_path / "grid.txt"))
+
+
+def test_boundary_sections_become_boundary_node_strings():
+    """fort.14 NOPE/NBOU become ordered, typed BoundaryNodeStrings (S8)."""
+    strings = _read().boundary_node_strings
+    assert len(strings) == 2
+    by_kind = {s.kind: s for s in strings}
+    assert set(by_kind) == {"open", "land"}
+    assert by_kind["open"].n_nodes == 75
+    assert by_kind["land"].n_nodes == 285
+    # nodes are 0-based indices into the node array
+    assert int(by_kind["open"].nodes.min()) >= 0
+    assert int(by_kind["open"].nodes.max()) < 3070
+
+
+def test_write_round_trips_boundary_node_strings(tmp_path):
+    """read -> write -> read reproduces the open/land node-strings with their kinds (S8)."""
+    original = _read()
+    out = tmp_path / "fort.14"
+    AdcircDriver().write(original, str(out))
+    back = AdcircDriver().read(str(out))
+    before = {s.kind: s for s in original.boundary_node_strings}
+    after = {s.kind: s for s in back.boundary_node_strings}
+    assert set(after) == {"open", "land"}
+    np.testing.assert_array_equal(after["open"].nodes, before["open"].nodes)
+    np.testing.assert_array_equal(after["land"].nodes, before["land"].nodes)

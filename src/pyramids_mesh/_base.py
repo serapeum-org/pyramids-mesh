@@ -23,6 +23,7 @@ from typing import Any
 import numpy as np
 from pyramids.netcdf.ugrid import (
     MESH_DRIVER_API_VERSION,
+    BoundaryNodeString,
     Connectivity,
     Mesh1d,
     Mesh1d2d,
@@ -338,6 +339,10 @@ class ParsedMesh:
             is one; ``None`` otherwise. When set, the parse's own ``node_x``/``edges`` are
             the 1D half and this is the 2D half, built together into a
             :class:`~pyramids.netcdf.ugrid.Mesh1d2d` (issue #133).
+        boundary_node_strings: Declared, ordered, typed boundary node-strings the source
+            carries (an ADCIRC ``fort.14`` ``NOPE``/``NBOU`` section), as
+            :class:`~pyramids.netcdf.ugrid.BoundaryNodeString` objects with 0-based node
+            indices; empty when the format declares none. Carried onto the 2D dataset.
     """
 
     node_x: np.ndarray
@@ -359,6 +364,7 @@ class ParsedMesh:
     global_attributes: dict[str, Any] = field(default_factory=dict)
     topology_dimension: int = 2
     mesh_name: str = "mesh2d"
+    boundary_node_strings: list[BoundaryNodeString] = field(default_factory=list)
 
 
 class BaseDriver:
@@ -1071,6 +1077,7 @@ class BaseDriver:
             crs_wkt=crs_wkt,
             file_name=str(path),
             volume_topology=volume_topology,
+            boundary_node_strings=parsed.boundary_node_strings or None,
         )
 
     def _warn_network_drops(self, parsed: ParsedMesh) -> None:
