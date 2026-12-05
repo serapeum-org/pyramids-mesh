@@ -27,8 +27,8 @@ refused -- a point cloud is not a mesh. Node ids are 1-based and resolved throug
 ``None``.
 
 Writing (:meth:`KratosDriver.write`) emits a geometry model part -- nodes and one
-``Begin Elements`` block per face width, and one ``Begin SubModelPart`` block per
-``MeshGroup`` -- round-tripping a mesh this driver read, named sets included.
+``Begin Elements`` block per face width, and a ``SubModelPart`` hierarchy rebuilt from the
+mesh's ``MeshGroup``s -- round-tripping a mesh this driver read, named sets included.
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ from __future__ import annotations
 import pyramids  # noqa: F401  # isort:skip
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 import numpy as np
 from pyramids.base._errors import FileFormatNotSupportedError
@@ -63,6 +63,10 @@ _SUBMODELPART_NODES = "SUBMODELPARTNODES"
 _SUBMODELPART_ELEMENTS = "SUBMODELPARTELEMENTS"
 _SUBMODELPART_CONDITIONS = "SUBMODELPARTCONDITIONS"
 # The inner id-list blocks keyed to the member kind they fill on a part.
+# The per-kind name suffix the reader adds when a SubModelPart carries members of more than
+# one kind (a single-kind part keeps its bare name). The writer reads these suffixes back to
+# recombine the split into one `Begin SubModelPart` block with both member lists.
+_GROUP_KIND_SUFFIX = {"node": " (nodes)", "face": " (faces)"}
 _SUBMODELPART_MEMBER_KEY = {
     _SUBMODELPART_NODES: "node",
     _SUBMODELPART_ELEMENTS: "element",
@@ -124,9 +128,9 @@ class KratosDriver(BaseDriver):
           A 1D ``Mesh1d`` carries topology and a CRS only, so none of this is attached to a
           network.
         - **Writing emits a geometry model part.** :meth:`write` round-trips nodes,
-          elements and the ``SubModelPart`` named sets -- one ``Begin SubModelPart`` block
-          per ``MeshGroup`` (``node`` groups as ``SubModelPartNodes``, ``face`` groups as
-          ``SubModelPartElements``).
+          elements and the ``SubModelPart`` named sets, rebuilding a loadable Kratos
+          hierarchy from the ``MeshGroup``s -- the multi-kind ``<name> (nodes)`` /
+          ``(faces)`` split recombined into one part, dotted paths re-nested.
         - The format carries no datum, so ``crs`` is ``None``.
 
     Example:
@@ -216,10 +220,13 @@ class KratosDriver(BaseDriver):
         written at full ``float64`` precision, so a projected easting in the millions does
         not lose metres to a fixed number of decimals.
 
-        Each :class:`~pyramids.netcdf.ugrid.MeshGroup` on ``dataset.groups`` is written back
-        as a ``Begin SubModelPart`` block -- a ``node`` group as ``SubModelPartNodes``, a
-        ``face`` group as ``SubModelPartElements`` -- so a read then write round-trips the
-        named sets. Arbitrary ``NodalData``/``ElementalData`` are still not emitted.
+        The dataset's :class:`~pyramids.netcdf.ugrid.MeshGroup`s are written back as a
+        loadable Kratos ``SubModelPart`` hierarchy: the reader's multi-kind ``<name>
+        (nodes)`` / ``(faces)`` split is recombined into one ``Begin SubModelPart <name>``
+        block with both node and element lists, and a dotted path (``Outer.Inner``) is
+        re-nested as a child block -- so a read then write round-trips the named sets and
+        every emitted name is a valid single-token Kratos identifier. Arbitrary
+        ``NodalData``/``ElementalData`` are still not emitted.
 
         Args:
             dataset: The :class:`~pyramids.netcdf.ugrid.MeshDataset` to write.
@@ -317,31 +324,112 @@ class KratosDriver(BaseDriver):
     def _write_submodelpart_blocks(
         handle: object, dataset: MeshDataset, face_to_elem: dict[int, int]
     ) -> None:
-        """Write one ``Begin SubModelPart`` block per :class:`MeshGroup` on the dataset.
+        """Write the dataset's :class:`MeshGroup`s back as Kratos ``SubModelPart`` blocks.
 
-        Each group becomes a ``Begin SubModelPart <name> ... End SubModelPart`` carrying a
-        single inner member list: ``Begin SubModelPartNodes`` for a ``node`` group (member
-        indices written 1-based) or ``Begin SubModelPartElements`` for a ``face`` group
-        (member face indices mapped through ``face_to_elem`` to the element ids the writer
-        assigned). A group name is emitted verbatim, so a read's dotted-path and
-        ``<name> (nodes)`` / ``(faces)`` names round-trip. An ``edge`` group has no element
-        in a 2D face mesh and is skipped; a face member outside ``face_to_elem`` is dropped.
+        Reconstructs a loadable Kratos hierarchy, inverting the reader's two naming
+        transforms: a multi-kind part the reader split into ``<name> (nodes)`` /
+        ``(faces)`` groups is recombined into one ``Begin SubModelPart <name>`` block
+        carrying both a ``SubModelPartNodes`` and a ``SubModelPartElements`` list, and a
+        dotted path (``Outer.Inner``) is re-nested as a child ``Begin SubModelPart Inner``
+        inside its parent -- so every emitted name is a single-token Kratos identifier.
+        Node members are written 1-based; face members map through ``face_to_elem`` to the
+        element ids the writer assigned; an ``edge`` group (no element in a 2D mesh) and a
+        face member outside ``face_to_elem`` are dropped.
         """
-        for name, group in dataset.groups.items():
-            members = np.asarray(group.members).tolist()
-            if group.kind == "node":
-                inner, ids = "SubModelPartNodes", [int(m) + 1 for m in members]
-            elif group.kind == "face":
-                inner = "SubModelPartElements"
-                ids = [face_to_elem[int(m)] for m in members if int(m) in face_to_elem]
+        parts, roots = KratosDriver._reassemble_submodelparts(
+            dataset.groups, face_to_elem
+        )
+        for path in roots:
+            KratosDriver._emit_submodelpart(handle, path, parts)
+
+    @staticmethod
+    def _reassemble_submodelparts(
+        groups: Mapping[str, MeshGroup], face_to_elem: dict[int, int]
+    ) -> tuple[dict[str, _PartNode], list[str]]:
+        """Fold the MeshGroups back into a tree of SubModelParts keyed by dotted path.
+
+        Returns the parts keyed by full dotted path and the ordered top-level paths. Each
+        group's name decodes to a part path and a member kind (:meth:`_split_group_name`);
+        a dotted path registers the part as a child of its parent, creating empty ancestor
+        parts as needed.
+        """
+        parts: dict[str, _PartNode] = {}
+        roots: list[str] = []
+
+        def ensure(path: str) -> _PartNode:
+            if path in parts:
+                return parts[path]
+            node = parts[path] = _PartNode()
+            parent, _dot, _leaf = path.rpartition(".")
+            if parent:
+                ensure(parent).children.append(path)
             else:
+                roots.append(path)
+            return node
+
+        for name, group in groups.items():
+            base, member_kind = KratosDriver._split_group_name(name, group.kind)
+            if member_kind is None:
                 continue
-            handle.write(f"\nBegin SubModelPart {name}\n")
-            handle.write(f"Begin {inner}\n")
-            for member_id in ids:
-                handle.write(f"{member_id}\n")
-            handle.write(f"End {inner}\n")
-            handle.write("End SubModelPart\n")
+            members = np.asarray(group.members).tolist()
+            part = ensure(base)
+            if member_kind == "node":
+                part.node_ids.extend(int(m) + 1 for m in members)
+            else:
+                part.element_ids.extend(
+                    face_to_elem[int(m)] for m in members if int(m) in face_to_elem
+                )
+        return parts, roots
+
+    @staticmethod
+    def _split_group_name(name: str, kind: str) -> tuple[str, str | None]:
+        """Decode a group name into its ``(part path, member kind)``.
+
+        A ``<name> (nodes)`` / ``(faces)`` suffix (the reader's multi-kind split) names the
+        member kind and is stripped from the path; otherwise a ``node`` group is nodes and
+        a ``face`` group is elements. An ``edge`` group has no element in a 2D face mesh, so
+        its member kind is ``None`` -- the caller skips it.
+        """
+        for member_kind, suffix in _GROUP_KIND_SUFFIX.items():
+            if name.endswith(suffix):
+                return name[: -len(suffix)], member_kind
+        return name, kind if kind in ("node", "face") else None
+
+    @staticmethod
+    def _emit_submodelpart(
+        handle: object, path: str, parts: dict[str, _PartNode]
+    ) -> None:
+        """Write the ``Begin SubModelPart`` block for ``path``, then its nested children."""
+        part = parts[path]
+        handle.write(f"\nBegin SubModelPart {path.rpartition('.')[2]}\n")
+        KratosDriver._emit_member_list(handle, "SubModelPartNodes", part.node_ids)
+        KratosDriver._emit_member_list(handle, "SubModelPartElements", part.element_ids)
+        for child in part.children:
+            KratosDriver._emit_submodelpart(handle, child, parts)
+        handle.write("End SubModelPart\n")
+
+    @staticmethod
+    def _emit_member_list(handle: object, block: str, ids: list[int]) -> None:
+        """Write a ``Begin <block> ... End <block>`` id list, or nothing when empty."""
+        if not ids:
+            return
+        handle.write(f"Begin {block}\n")
+        for member_id in ids:
+            handle.write(f"{member_id}\n")
+        handle.write(f"End {block}\n")
+
+
+class _PartNode:
+    """A SubModelPart being reassembled for writing: its members and nested children.
+
+    ``node_ids`` / ``element_ids`` are the 1-based ids to emit; ``children`` holds the full
+    dotted paths of the parts nested one level under this one.
+    """
+
+    def __init__(self) -> None:
+        self.node_ids: list[int] = []
+        self.element_ids: list[int] = []
+        self.children: list[str] = []
 
 
 class _ElementGroup:
@@ -788,10 +876,9 @@ class _Scan:
             ]
             multi = len(present) > 1
             for kind, found in present:
-                label = "nodes" if kind == "node" else "faces"
                 groups.append(
                     MeshGroup(
-                        name=f"{name} ({label})" if multi else name,
+                        name=name + _GROUP_KIND_SUFFIX[kind] if multi else name,
                         kind=kind,
                         members=np.array(list(dict.fromkeys(found)), dtype=np.int64),
                     )

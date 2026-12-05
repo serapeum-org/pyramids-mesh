@@ -810,18 +810,33 @@ def test_submodelpart_groups_round_trip_through_write(tmp_path):
     assert _groups_shape(original)  # guard: the fixture really does carry groups
 
 
-def test_write_emits_expected_submodelpart_blocks(tmp_path):
-    """write() emits a Begin SubModelPart block per group with the right inner list."""
+def _emitted_submodelpart_names(text):
+    """Return the part names from every ``Begin SubModelPart <name>`` line in an .mdpa."""
+    marker = "Begin SubModelPart "
+    return [
+        line.strip()[len(marker) :]
+        for line in text.splitlines()
+        if line.strip().startswith(marker)
+    ]
+
+
+def test_write_reconstructs_valid_kratos_submodelparts(tmp_path):
+    """write() rebuilds single-token parts: multi-kind recombined, nesting re-nested."""
     out = tmp_path / "emit.mdpa"
     KratosDriver().write(_read(_SUBMODELPARTS), str(out))
     text = out.read_text(encoding="utf-8")
+    names = _emitted_submodelpart_names(text)
 
     assert "Begin SubModelPart Inlet" in text
-    assert "Begin SubModelPartNodes" in text
     assert "Begin SubModelPart Fluid" in text
-    assert "Begin SubModelPartElements" in text
-    assert "Begin SubModelPart Interface (nodes)" in text
-    assert "Begin SubModelPart Outer.Inner" in text
+    # The multi-kind Interface part is recombined into ONE single-token part...
+    assert "Begin SubModelPart Interface\n" in text
+    assert "Interface (nodes)" not in text and "Interface (faces)" not in text
+    # ...carrying both inner lists, and the nested Inner is re-nested, not flat-dotted.
+    assert "Begin SubModelPart Inner" in text
+    assert "Outer.Inner" not in text
+    # Every emitted name is a valid single-token Kratos identifier (no spaces).
+    assert names and all(" " not in n for n in names), names
 
 
 def test_write_skips_edge_kind_groups(tmp_path):
