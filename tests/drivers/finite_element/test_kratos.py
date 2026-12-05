@@ -694,3 +694,60 @@ def test_one_d_network_drops_submodelpart_groups(tmp_path):
 def test_a_mesh_without_submodelparts_has_no_groups():
     """A file carrying no SubModelPart yields an empty groups mapping, not an error."""
     assert _read(_CUBE).groups == {}
+
+
+def test_submodelpart_conditions_index_faces_for_a_condition_built_mesh(tmp_path):
+    """For a condition-built mesh a part's condition ids (not element ids) index faces."""
+    text = (
+        "Begin Nodes\n1 0 0 0\n2 1 0 0\n3 0 1 0\n4 1 1 0\nEnd Nodes\n"
+        "Begin Conditions SurfaceCondition3D3N\n1 1 1 2 3\n2 1 2 4 3\nEnd Conditions\n"
+        "Begin SubModelPart Boundary\n"
+        "Begin SubModelPartConditions\n1\n2\nEnd SubModelPartConditions\n"
+        "End SubModelPart\n"
+    )
+    groups = _read(_write(tmp_path, "cond_smp.mdpa", text)).groups
+
+    assert groups["Boundary"].kind == "face"
+    assert sorted(groups["Boundary"].members.tolist()) == [0, 1]
+
+
+def test_submodelpart_member_block_without_an_open_part_is_ignored(tmp_path):
+    """A member block with no enclosing SubModelPart is ignored, not a crash."""
+    text = (
+        "Begin Nodes\n1 0 0 0\n2 1 0 0\n3 0 1 0\nEnd Nodes\n"
+        "Begin Elements Element2D3N\n1 1 1 2 3\nEnd Elements\n"
+        "Begin SubModelPartNodes\n1\n2\nEnd SubModelPartNodes\n"
+    )
+    result = _read(_write(tmp_path, "stray.mdpa", text))
+
+    assert result.groups == {}
+
+
+def test_duplicate_submodelpart_member_ids_are_deduped(tmp_path):
+    """A member id listed twice appears once in the group, in first-seen order."""
+    text = (
+        "Begin Nodes\n1 0 0 0\n2 1 0 0\n3 0 1 0\nEnd Nodes\n"
+        "Begin Elements Element2D3N\n1 1 1 2 3\nEnd Elements\n"
+        "Begin SubModelPart Dup\n"
+        "Begin SubModelPartNodes\n1\n1\n2\nEnd SubModelPartNodes\n"
+        "End SubModelPart\n"
+    )
+    groups = _read(_write(tmp_path, "dup.mdpa", text)).groups
+
+    assert groups["Dup"].members.tolist() == [0, 1]
+
+
+def test_unrecognised_inner_block_does_not_break_submodelpart_collection(tmp_path):
+    """A SubModelPartData block inside a part is skipped; its member lists still collect."""
+    text = (
+        "Begin Nodes\n1 0 0 0\n2 1 0 0\n3 0 1 0\nEnd Nodes\n"
+        "Begin Elements Element2D3N\n1 1 1 2 3\nEnd Elements\n"
+        "Begin SubModelPart Part\n"
+        "Begin SubModelPartData\nWEIGHT 1.0\nEnd SubModelPartData\n"
+        "Begin SubModelPartNodes\n1\n3\nEnd SubModelPartNodes\n"
+        "End SubModelPart\n"
+    )
+    groups = _read(_write(tmp_path, "smp_data.mdpa", text)).groups
+
+    assert groups["Part"].kind == "node"
+    assert sorted(groups["Part"].members.tolist()) == [0, 2]
