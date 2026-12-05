@@ -380,23 +380,9 @@ class _Scan:
         block = fields[0].upper() if fields else ""
         self._data_rows = None
         self._smp_target = None
-        if block == _SUBMODELPART:
-            name = fields[1] if len(fields) > 1 else ""
-            self._smp_stack.append(name)
-            # Key a part by its dotted path (Kratos's own sub-model-part identity), so two
-            # nested parts that share a leaf name -- `Fluid.Inlet` vs `Thermal.Inlet` --
-            # stay distinct rather than merging into one group.
-            self.submodelparts.setdefault(
-                ".".join(self._smp_stack),
-                {"node": [], "element": [], "condition": []},
-            )
-            self._block = _SUBMODELPART
-            self._group = None
-        elif block in _SUBMODELPART_MEMBER_KEY:
-            self._block = block
-            self._group = None
-            self._smp_target = self._submodelpart_id_list(block)
-        elif block == _NODES:
+        if self._open_submodelpart(block, fields):
+            return
+        if block == _NODES:
             self._block = _NODES
             self._group = None
         elif block in (_ELEMENTS, _CONDITIONS):
@@ -421,6 +407,32 @@ class _Scan:
             # untouched, so a part's member blocks are still collected around it.
             self._block = None
             self._group = None
+
+    def _open_submodelpart(self, block: str, fields: list[str]) -> bool:
+        """Open a SubModelPart or one of its member blocks; report whether it was one.
+
+        A ``Begin SubModelPart <name>`` pushes the part onto the stack and registers it
+        keyed by its dotted path (Kratos's own identity), so two nested parts sharing a
+        leaf name -- ``Fluid.Inlet`` vs ``Thermal.Inlet`` -- stay distinct rather than
+        merging. A ``Begin SubModelPart{Nodes,Elements,Conditions}`` points
+        ``_smp_target`` at that part's id list of the matching kind. Any other block is
+        not ours: return ``False`` so :meth:`_open_block` handles it.
+        """
+        if block == _SUBMODELPART:
+            self._smp_stack.append(fields[1] if len(fields) > 1 else "")
+            self.submodelparts.setdefault(
+                ".".join(self._smp_stack),
+                {"node": [], "element": [], "condition": []},
+            )
+            self._block = _SUBMODELPART
+            self._group = None
+            return True
+        if block in _SUBMODELPART_MEMBER_KEY:
+            self._block = block
+            self._group = None
+            self._smp_target = self._submodelpart_id_list(block)
+            return True
+        return False
 
     def _submodelpart_id_list(self, block: str) -> list[int] | None:
         """Return the open part's id list for an inner Nodes/Elements/Conditions block.
