@@ -33,9 +33,10 @@ _NODE_FIELDS = 5
 _ELEMENT_HEADER_FIELDS = 3
 _ELEMENT_HEADER = "element header"
 
-# EUM item/unit codes the reader does not keep; written as documented defaults on a round
-# trip, since the mesh model carries none of them. The element type code is chosen from the
-# face width (triangle vs quad) and is likewise not read back. The ``LONG/LAT`` placeholder
+# Default EUM item/unit codes, the fallback the writer emits only when a dataset carries no
+# ``eum_item`` / ``eum_unit`` global attributes -- a read of an EUM header carries them, so a
+# round trip restores the file's own codes. The element type code is chosen from the face
+# width (triangle vs quad) and is not read back. The ``LONG/LAT`` placeholder
 # stands in for a mesh with no resolvable CRS. ``_DEFAULT_BOUNDARY`` is the fallback the
 # writer emits only when a dataset carries no ``boundary_code`` variable -- a read of a
 # Mike21 file does carry one, so a round trip restores the real per-node codes.
@@ -247,10 +248,11 @@ class Mike21Driver(BaseDriver):
         present, else ``0``; a triangle in a quad-width table is padded with a trailing
         ``0`` node id, the format's own convention.
 
-        The EUM item and unit codes and the element type code are not carried on the mesh
-        model, so they are written as documented defaults; the reader does not read them
-        back. The per-node boundary code *is* round-tripped: it is taken from a
-        node-located ``boundary_code`` variable when present, else the documented default.
+        The element type code is chosen from the face width and is not read back. The EUM
+        item/unit codes and the per-node boundary code *are* round-tripped: the EUM codes
+        come from the dataset's ``eum_item`` / ``eum_unit`` global attributes (carried by a
+        read of an EUM header) and the boundary code from a node-located ``boundary_code``
+        variable, each falling back to the documented default when absent.
         A real CRS (EPSG or WKT) is written as the projection field, else the DHI-internal
         ``LONG/LAT`` placeholder.
 
@@ -292,13 +294,12 @@ class Mike21Driver(BaseDriver):
         node_y = np.asarray(mesh.node_y, dtype=np.float64)
         node_z = _writer_node_z(dataset, len(node_x))
         boundary = _writer_boundary_code(dataset, len(node_x))
+        eum_item, eum_unit = _writer_eum_codes(dataset)
         max_nodes = faces.shape[1] if faces.ndim == 2 else 3
         type_code = _MIKE21_ELEMENT_TYPE.get(max_nodes, _MIKE21_ELEMENT_TYPE[3])
         projection = _crs_to_projection(dataset)
         with open(path, "w", encoding="utf-8") as handle:
-            handle.write(
-                f"{_DEFAULT_ITEM} {_DEFAULT_UNIT} {len(node_x)} {projection}\n"
-            )
+            handle.write(f"{eum_item} {eum_unit} {len(node_x)} {projection}\n")
             for index in range(len(node_x)):
                 z = 0.0 if node_z is None else float(node_z[index])
                 code = _DEFAULT_BOUNDARY if boundary is None else int(boundary[index])
@@ -341,6 +342,26 @@ def _boundary_code_variables(codes: list[int | None]) -> dict[str, ParsedVariabl
             values=np.asarray(codes, dtype=np.int64),
         )
     }
+
+
+def _writer_eum_codes(dataset) -> tuple[int, int]:
+    """Return the EUM (item, unit) codes to write: the dataset's carried pair, else defaults.
+
+    A dataset read from a Mike21 EUM header carries ``eum_item`` / ``eum_unit`` in its
+    global attributes (see :meth:`_Mike21Scan.build`), so a round trip restores the file's
+    original codes; a mesh built elsewhere, or read from a legacy header, has none and the
+    documented defaults are written.
+
+    Args:
+        dataset: The dataset being written.
+
+    Returns:
+        tuple[int, int]: The ``(item, unit)`` codes for the header line.
+    """
+    attributes = getattr(dataset, "global_attributes", None) or {}
+    item = attributes.get("eum_item", _DEFAULT_ITEM)
+    unit = attributes.get("eum_unit", _DEFAULT_UNIT)
+    return int(item), int(unit)
 
 
 def _writer_node_z(dataset, expected: int):
@@ -665,9 +686,15 @@ class _Mike21Scan:
             raise FileFormatNotSupportedError(
                 f"{self.path!r} is empty: a Mike21 mesh starts with a header line"
             )
-        node_count, crs = self._read_header()
+        node_count, crs, eum_item, eum_unit = self._read_header()
         node_ids, node_x, node_y, node_z, boundary_codes = self._read_nodes(node_count)
         faces = self._read_elements(native_id_map(node_ids))
+        global_attributes: dict[str, object] = {"source": "DHI Mike21 mesh"}
+        # The header's EUM item/unit codes are carried so the writer round-trips them
+        # instead of overwriting with the defaults; a legacy header has none.
+        if eum_item is not None:
+            global_attributes["eum_item"] = eum_item
+            global_attributes["eum_unit"] = eum_unit
         return ParsedMesh(
             node_x=np.array(node_x, dtype=np.float64),
             node_y=np.array(node_y, dtype=np.float64),
@@ -681,12 +708,12 @@ class _Mike21Scan:
             node_z=np.array(node_z, dtype=np.float64),
             crs=crs,
             variables=_boundary_code_variables(boundary_codes),
-            global_attributes={"source": "DHI Mike21 mesh"},
+            global_attributes=global_attributes,
             topology_dimension=2,
             mesh_name="mesh2d",
         )
 
-    def _read_header(self) -> tuple[int, str | int | None]:
+    def _read_header(self) -> tuple[int, str | int | None, int | None, int | None]:
         """Read the header in either layout: EUM 4-field or legacy 2-field.
 
         The current form is ``<eum_item> <eum_unit> <node_count> <projection...>`` and
@@ -694,7 +721,9 @@ class _Mike21Scan:
         tells them apart and locates the node count and the projection field.
 
         Returns:
-            tuple[int, str | int | None]: The node count and the mapped CRS.
+            tuple[int, str | int | None, int | None, int | None]: The node count, the mapped
+            CRS, and the EUM item and unit codes -- the latter two present only for an EUM
+            header (``None`` for a legacy one), so the writer can round-trip them.
 
         Raises:
             FileFormatNotSupportedError: If the first line is neither header layout.
@@ -727,6 +756,10 @@ class _Mike21Scan:
         node_count, projection_index = _pick_consistent_header(
             self.lines, _header_candidates(header, classified)
         )
+        # An EUM header (projection at index 3) leads with the item and unit codes; a legacy
+        # header (projection at index 1) carries neither.
+        eum_item = int(header[0]) if projection_index == 3 else None
+        eum_unit = int(header[1]) if projection_index == 3 else None
         # The projection is everything after the node count, taken from the raw header
         # line so a WKT string keeps its internal spacing rather than being re-joined on
         # single spaces. The header is always the first non-blank line, so raw_lines[0].
@@ -735,7 +768,12 @@ class _Mike21Scan:
         projection_text = (
             projection[projection_index] if len(projection) > projection_index else ""
         )
-        return node_count, _projection_to_crs(projection_text.strip())
+        return (
+            node_count,
+            _projection_to_crs(projection_text.strip()),
+            eum_item,
+            eum_unit,
+        )
 
     def _read_nodes(
         self, node_count: int

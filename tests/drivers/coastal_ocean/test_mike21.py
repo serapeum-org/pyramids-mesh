@@ -805,6 +805,52 @@ class TestMike21Writer:
         dataset = type("_Dataset", (), {"variable_names": ()})()
         assert mike21._writer_boundary_code(dataset, 4) is None
 
+    def test_round_trip_preserves_eum_codes(self, tmp_path):
+        """Non-default EUM item/unit codes survive read -> write -> read (M3)."""
+        text = (
+            "999 42 3 NON-UTM\n"
+            "1 0.0 0.0 0.0 1\n2 1.0 0.0 0.0 1\n3 0.0 1.0 0.0 1\n"
+            "1 3 21\n1 1 2 3\n"
+        )
+        before = Mike21Driver().read(_write(tmp_path, text))
+        assert before.global_attributes["eum_item"] == 999
+        assert before.global_attributes["eum_unit"] == 42
+
+        out = tmp_path / "out.mesh"
+        before.io.to_file(str(out), driver="mike21")
+        assert out.read_text(encoding="utf-8").splitlines()[0].startswith("999 42 3")
+
+        after = Mike21Driver().read(str(out))
+        assert after.global_attributes["eum_item"] == 999
+        assert after.global_attributes["eum_unit"] == 42
+
+    def test_legacy_header_has_no_eum_codes_and_writer_uses_defaults(self, tmp_path):
+        """A legacy header carries no EUM codes, so the writer emits the documented defaults."""
+        import warnings as _w
+
+        text = (
+            "3 NON-UTM\n"
+            "1 0.0 0.0 0.0 1\n2 1.0 0.0 0.0 1\n3 0.0 1.0 0.0 1\n"
+            "1 3 21\n1 1 2 3\n"
+        )
+        with _w.catch_warnings():
+            _w.simplefilter("error")  # NON-UTM must not warn
+            before = Mike21Driver().read(_write(tmp_path, text))
+        assert "eum_item" not in before.global_attributes
+
+        out = tmp_path / "out.mesh"
+        before.io.to_file(str(out), driver="mike21")
+        header = out.read_text(encoding="utf-8").splitlines()[0]
+        assert header.startswith(f"{mike21._DEFAULT_ITEM} {mike21._DEFAULT_UNIT} 3")
+
+    def test_writer_eum_codes_defaults_when_absent(self):
+        """`_writer_eum_codes` falls back to the defaults when no codes are carried."""
+        dataset = type("_Dataset", (), {"global_attributes": {}})()
+        assert mike21._writer_eum_codes(dataset) == (
+            mike21._DEFAULT_ITEM,
+            mike21._DEFAULT_UNIT,
+        )
+
     def test_triangle_in_a_quad_table_pads_with_zero(self, tmp_path):
         """A mixed quad+triangle mesh round-trips, the triangle padded to the quad width."""
         text = (
