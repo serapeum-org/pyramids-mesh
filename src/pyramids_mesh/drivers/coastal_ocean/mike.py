@@ -24,7 +24,7 @@ import sys
 
 import numpy as np
 from pyramids.base._errors import FileFormatNotSupportedError
-from pyramids.netcdf.ugrid import MESH_DRIVER_API_VERSION
+from pyramids.netcdf.ugrid import MESH_DRIVER_API_VERSION, MeshDataset
 
 from pyramids_mesh._base import BaseDriver, ParsedMesh, ParsedVariable
 from pyramids_mesh.drivers.coastal_ocean._mike_projection import _projection_to_crs
@@ -264,7 +264,7 @@ class DfsuDriver(BaseDriver):
         """
         return _DfsuReader(path, lazy=lazy).build()
 
-    def write(self, dataset, path: str, **_options: object) -> None:
+    def write(self, dataset: MeshDataset, path: str, **_options: object) -> None:
         """Write a 2-D mesh and its face-located results to a DFSU file.
 
         Rebuilds a ``mikeio`` ``GeometryFM2D`` from the dataset's nodes and element table --
