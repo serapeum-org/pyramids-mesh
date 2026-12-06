@@ -487,7 +487,11 @@ class Delft3D4MapDriver(BaseDriver):
             if element is None or "REAL" not in element["type"].upper():
                 continue  # a non-REAL map-series field (e.g. an integer mask) is not a result
             if list(element["dims"]) != list(grid_shape):
-                continue  # skip 3-D (layered) fields -- the vertical-layer read gap is D7
+                # Skip 3-D (layered) NEFIS fields: attaching them is a separate follow-up.
+                # The FM-map vertical-layer read (D7) is covered upstream (pyramids-core
+                # #1743/#1750, characterised in test_delft3d_fm_boundary.py); this NEFIS path
+                # would additionally need a 3-D trim fixture and a layered-variable attach.
+                continue
             slabs = [
                 np.asarray(
                     nefis.read(_MAP_SERIES, name, t + 1), dtype=np.float64
