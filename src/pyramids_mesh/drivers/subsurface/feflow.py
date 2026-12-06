@@ -337,13 +337,10 @@ class _FeflowReader:
                 elements,
             )
         if elements is not None and _XYZCOOR in sections and not sections.get(_COOR):
-            raise FileFormatNotSupportedError(
-                f"{self.path!r} is a VARNODE + XYZCOOR deck: variable-valence elements with "
-                f"full 3-D per-node coordinates and no layering -- an unstructured 3-D volume "
-                f"mesh (tetrahedra / mixed cells). pyramids has no general 3-D cell topology "
-                f"to represent these faithfully yet (pyramids-core#1742), so this reader "
-                f"declines it rather than mis-read the volume cells as 2-D faces"
-            )
+            # VARNODE + XYZCOOR, no layering: a genuinely unstructured 3-D volume mesh
+            # (tetrahedra / mixed cells). pyramids-core 0.86.0 represents these as a Mesh3d
+            # (cell->node connectivity), so build one instead of declining (#221).
+            return self._build_cells(sections, n_nodes, elements, scale)
         if elements is not None:
             faces = self._faces_from_lists(elements)
         else:
@@ -772,6 +769,46 @@ class _FeflowReader:
         for row, ids in enumerate(elements):
             faces[row, : len(ids)] = ids
         return faces
+
+    def _build_cells(
+        self,
+        sections: dict[str, list[str]],
+        n_nodes: int,
+        elements: list[list[int]],
+        scale: np.ndarray,
+    ) -> ParsedMesh:
+        """Build an unstructured 3-D cell mesh from ``VARNODE`` + ``XYZCOOR`` (#221).
+
+        A deck whose connectivity is ``VARNODE`` and whose coordinates are per-node
+        ``XYZCOOR``, with no layering, is a genuinely 3-D volume mesh (tetrahedra / mixed
+        cells). The per-cell node lists (already parsed from ``VARNODE``) become a fill-padded
+        ragged cell->node connectivity, and ``XYZCOOR`` gives the node ``x``/``y``/``z``; the
+        base path turns this into a :class:`~pyramids.netcdf.ugrid.Mesh3d`.
+
+        Args:
+            sections: The grouped keyword sections.
+            n_nodes: Total node count from ``DIMENS`` (cross-checks the ``XYZCOOR`` rows).
+            elements: One 1-based node-id list per cell, from :meth:`_parse_varnode`.
+            scale: The per-axis ``SCALE`` transform.
+
+        Returns:
+            ParsedMesh: Nodes with ``node_z`` and a ``cells`` connectivity (``topology_dimension``
+                ``3``), which the base path builds into a ``Mesh3d``.
+        """
+        node_x, node_y, node_z = self._parse_xyzcoor(sections[_XYZCOOR], n_nodes, scale)
+        return ParsedMesh(
+            node_x=node_x,
+            node_y=node_y,
+            node_z=node_z,
+            cells=self._faces_from_lists(elements),
+            fill_value=_FILL,
+            start_index=1,
+            original_start_index=1,
+            crs=self._parse_crs(),
+            global_attributes={"source": "DHI FEFLOW .fem (3-D cells)"},
+            topology_dimension=3,
+            mesh_name="mesh3d",
+        )
 
     def _parse_scale(self, lines: list[str]) -> np.ndarray:
         """Read the ``SCALE`` row into six ``(scale, offset)`` numbers per axis.

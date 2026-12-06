@@ -54,17 +54,22 @@ def test_xyzcoor_surface_reads_through_the_driver_with_elevation(tmp_path):
     assert parsed.node_z.tolist() == [10.0, 11.0, 12.0, 13.0]
 
 
-def test_varnode_xyzcoor_unstructured_deck_is_declined(tmp_path):
-    """A VARNODE + XYZCOOR tet deck (unstructured 3-D) is declined, citing #1742."""
+def test_varnode_xyzcoor_unstructured_deck_builds_cells(tmp_path):
+    """A VARNODE + XYZCOOR tet deck is read as a 3-D cell parse (#221), not declined.
+
+    (It used to decline citing pyramids-core#1742; 0.86.0's Mesh3d made it readable. The
+    full Mesh3d read is covered in test_feflow_mesh3d.py.)
+    """
     tet = (
         "PROBLEM:\nCLASS (v.7.0)\n   2 1 0 3 0 0 8 8 0 0\n"
         "DIMENS\n  4   1   0\nSCALE\n 1,0,1,0,1,0\n"
         "VARNODE\n 1 4 4\n 6 1 2 3 4\n"
         "XYZCOOR\n 0,0,0\n 1,0,0\n 0,1,0\n 0,0,1\nEND\n"
     )
-    reader = _reader(tmp_path, tet)
-    with pytest.raises(FileFormatNotSupportedError, match="pyramids-core#1742"):
-        reader.build()
+    parsed = _reader(tmp_path, tet).build()
+    assert parsed.cells.tolist() == [[1, 2, 3, 4]]
+    assert parsed.faces is None
+    assert parsed.topology_dimension == 3
 
 
 def test_xyzcoor_row_count_mismatch_is_rejected(tmp_path):
