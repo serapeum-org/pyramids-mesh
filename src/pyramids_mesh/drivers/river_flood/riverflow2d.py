@@ -142,16 +142,23 @@ class RiverFlow2dDriver(BaseDriver):
             return False
         return all(_maybe_float(token) is not None for token in node[1:4])
 
-    def _parse(self, path: str, *, lazy: bool) -> ParsedMesh:
+    def _parse(
+        self, path: str, *, lazy: bool, crs: str | int | None = None
+    ) -> ParsedMesh:
         """Read a ``.FED`` file into a :class:`ParsedMesh`.
 
         Args:
             path: The ``.FED`` file.
             lazy: Unused -- a ``.FED`` is plain text and read eagerly.
+            crs: Optional coordinate reference system to attach to the mesh, as an EPSG int
+                or a WKT string. A ``.FED`` stores projected metric coordinates but declares
+                no authority, so ``crs`` is ``None`` by default; pass it when the projection
+                is known out of band. Supplied through ``read``/``read_file`` as a read
+                option (pyramids-core 0.86.0, issue #1749).
 
         Returns:
-            ParsedMesh: Nodes, bed elevation, the 1-based triangular connectivity and the
-                element Manning/WSE/erode face variables.
+            ParsedMesh: Nodes, bed elevation, the 1-based triangular connectivity, the
+                element Manning/WSE/erode face variables, and ``crs`` when given.
 
         Raises:
             FileFormatNotSupportedError: On a missing or malformed header, a short or
@@ -160,7 +167,10 @@ class RiverFlow2dDriver(BaseDriver):
                 declaring no elements.
             ValueError: If an element references a node id outside ``1..NNODES``.
         """
-        return _FedReader(path).build()
+        parsed = _FedReader(path).build()
+        if crs is not None:
+            parsed.crs = crs
+        return parsed
 
     def write(self, dataset: MeshDataset, path: str, **_options: object) -> None:
         """Write a mesh back to a RiverFlow2D ``.FED`` file.

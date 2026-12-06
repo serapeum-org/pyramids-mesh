@@ -123,10 +123,12 @@ def test_mike21_bare_longlat_resolves_to_wgs84(tmp_path):
     with pytest.warns(UserWarning, match="assuming WGS84"):
         dataset = Mike21Driver().read(_write(tmp_path, _UNIT_SQUARE))
 
-    # The resolved EPSG lands on the wrapped mesh, like the existing EPSG-code path. (The
-    # dataset-level crs_wkt/epsg stays unset for an int EPSG in the 2-D construct path --
-    # a pre-existing _base contract, guarded by test_base.py, not S1's to change.)
+    # The resolved EPSG lands on the wrapped mesh, and also on the dataset: the 2-D construct
+    # path widens an int EPSG to crs_wkt via _crs_wkt_from (matching the 1-D path), so
+    # dataset.epsg reads it back. (It once dropped an int EPSG here; corrected with A3, guarded
+    # by test_base.py::test_crs_reaches_crs_wkt_for_both_an_int_and_a_string.)
     assert dataset.mesh.crs == 4326
+    assert dataset.epsg == 4326
 
 
 def test_mike21_unknown_projection_label_leaves_crs_none(tmp_path):
