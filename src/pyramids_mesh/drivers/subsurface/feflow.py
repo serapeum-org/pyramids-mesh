@@ -569,23 +569,47 @@ class _FeflowReader:
                     if line[:6].lower() == "geocs=":
                         # Capture the CRS value verbatim (case and spaces preserved).
                         self._geocs = line[6:].strip() or None
-                    if line[0].isalpha() or line[0] == "_":
-                        current = line.split()[0].upper().rstrip(":")
-                        if current == _BINARY:
-                            raise FileFormatNotSupportedError(
-                                f"{self.path!r} declares a BINARY section, so it is a "
-                                f"binary FEFLOW .fem whose mesh is stored in a binary "
-                                f"block, not the ASCII NODE/COOR sections this reader "
-                                f"parses; only the classic ASCII .fem format is supported"
-                            )
-                        sections.setdefault(current, [])
-                    elif current is not None:
-                        sections[current].append(line)
+                    current = self._classify_line(line, current, sections)
         except OSError as error:
             raise FileFormatNotSupportedError(
                 f"{self.path!r} could not be read as a FEFLOW .fem file: {error}"
             ) from error
         return sections
+
+    def _classify_line(
+        self, line: str, current: str | None, sections: dict[str, list[str]]
+    ) -> str | None:
+        """Route one non-blank line into ``sections`` and return the active section.
+
+        A line whose first character is a letter or underscore opens a section (its first
+        token, upper-cased, colon stripped) and becomes the active one; any other line is a
+        data row appended to the active section. A ``BINARY`` header is declined, since this
+        reader parses only the classic ASCII layout.
+
+        Args:
+            line: The stripped, non-empty line.
+            current: The section active before this line.
+            sections: The section map being built (mutated in place).
+
+        Returns:
+            str | None: The section active after this line.
+
+        Raises:
+            FileFormatNotSupportedError: If the line opens a ``BINARY`` section.
+        """
+        if line[0].isalpha() or line[0] == "_":
+            current = line.split()[0].upper().rstrip(":")
+            if current == _BINARY:
+                raise FileFormatNotSupportedError(
+                    f"{self.path!r} declares a BINARY section, so it is a binary FEFLOW "
+                    f".fem whose mesh is stored in a binary block, not the ASCII NODE/COOR "
+                    f"sections this reader parses; only the classic ASCII .fem format is "
+                    f"supported"
+                )
+            sections.setdefault(current, [])
+        elif current is not None:
+            sections[current].append(line)
+        return current
 
     def _parse_crs(self) -> str | None:
         """Return the deck's CRS as WKT, or ``None`` when absent or unparseable.
