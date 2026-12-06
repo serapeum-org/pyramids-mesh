@@ -57,6 +57,23 @@ def test_unparseable_geocs_degrades_to_none(tmp_path):
     assert parsed.crs is None
 
 
+def test_geocs_on_a_layered_deck_sets_the_crs(tmp_path):
+    """The layered build path also applies the CRS (a prism deck with a GeoCS line)."""
+    layered = (
+        "PROBLEM:\nCLASS (v.7.0)\n   2 1 0 3 1 0 8 8 0 0\n"
+        "DIMENS\n  6   1   6\nSCALE\n 1,0,1,0,1,0\n"
+        "OPTIONS\n GeoCS=EPSG:28992\n"
+        "NODE\n 1 2 3 4 5 6\nCOOR\n 0.0, 1.0, 0.0, 0.0, 0.0, 1.0\n"
+        "ELEV_I\n 0.0\t 1-3\n -5.0\t 4-6\nEND\n"
+    )
+    path = tmp_path / "layered.fem"
+    path.write_text(layered)
+    parsed = _FeflowReader(str(path)).build()
+    assert parsed.volume is not None  # confirms the layered path was taken
+    assert parsed.crs is not None
+    assert "28992" in parsed.crs
+
+
 def test_geocs_reads_through_the_driver(tmp_path):
     """The full read surfaces the CRS on the MeshDataset (EPSG recoverable)."""
     path = tmp_path / "full.fem"
