@@ -33,6 +33,15 @@ bed = mesh.get("node_z")        # node-located bed elevation (ZB)
 n = mesh.get("manning_n")       # face-located Manning's n (MANNINGN)
 ```
 
+A `.FED` declares no projection, so the mesh reads with `crs = None`. When the projection is
+known out of band, pass it as a `crs=` read option (an EPSG int or a WKT string); it is attached
+to the returned mesh (needs pyramids-core ≥ 0.86.0, which forwards read options to the driver):
+
+```python
+mesh = MeshDataset.read_file("model.fed", driver="riverflow2d", crs=25830)
+mesh.epsg        # 25830
+```
+
 Writing emits the mesh back to a `.FED` (a read → write → read round-trip is exact):
 
 ```python
@@ -73,8 +82,9 @@ RiverFlow2dDriver().write(mesh, "out.fed")
   ParaView export). A single `.textout` timestep is read/written by the
   [`riverflow2d-results`](riverflow2d-results.md) driver; `.OUTFILES`-indexed multi-timestep
   discovery is a documented follow-up.
-- **No CRS.** A `.FED` carries projected metric coordinates but declares no authority, so
-  `crs` is `None` rather than guessed.
+- **No CRS unless you supply one.** A `.FED` carries projected metric coordinates but declares
+  no authority, so `crs` is `None` rather than guessed. Pass a `crs=` read option (EPSG int or
+  WKT) when the projection is known — see Dispatch above.
 
 ## API
 

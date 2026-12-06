@@ -237,6 +237,37 @@ def test_read_valid_three_node_file(tmp_path):
     assert ds.mesh.n_face == 1, f"expected 1 face, got {ds.mesh.n_face}"
 
 
+def test_read_without_crs_leaves_it_none(tmp_path):
+    """A `.FED` declares no authority, so a plain read produces a mesh with no CRS."""
+    ds = RiverFlow2dDriver().read(_write(tmp_path, _VALID))
+    assert ds.crs is None, f"expected no CRS, got {ds.crs!r}"
+
+
+def test_read_accepts_a_crs_override(tmp_path):
+    """A caller who knows the projection can attach it at read time via ``crs=``.
+
+    Test scenario:
+        A `.FED` carries projected metric coordinates but no authority; passing
+        ``crs=25830`` makes the built mesh carry EPSG:25830.
+    """
+    ds = RiverFlow2dDriver().read(_write(tmp_path, _VALID), crs=25830)
+    assert ds.epsg == 25830, f"expected EPSG 25830, got {ds.epsg!r}"
+
+
+def test_read_file_forwards_crs_to_the_driver(tmp_path):
+    """``MeshDataset.read_file`` forwards ``crs=`` down to the driver (pyramids-core 0.86.0).
+
+    Test scenario:
+        The end-to-end entry point, not just the driver object: the EPSG given to
+        ``read_file`` lands on the returned mesh.
+    """
+    from pyramids.netcdf.ugrid import MeshDataset
+
+    path = _write(tmp_path, _VALID)
+    ds = MeshDataset.read_file(path, driver="riverflow2d", crs=25830)
+    assert ds.epsg == 25830, f"expected EPSG 25830, got {ds.epsg!r}"
+
+
 def test_read_rejects_short_header(tmp_path):
     """A header with fewer than two integers is a format error.
 
