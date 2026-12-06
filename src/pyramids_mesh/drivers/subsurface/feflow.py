@@ -307,12 +307,17 @@ class _FeflowReader:
         self._cell_types: list[int] | None = None
 
     def build(self) -> ParsedMesh:
-        """Read the sections and build the finite-element surface mesh.
+        """Read the sections and build the finite-element mesh.
+
+        Most decks build a 2-D surface (``faces`` from ``NODE``/``VARNODE``, coordinates from
+        ``COOR``); a layered prism/hex deck adds a ``VolumeLayers`` payload; and a
+        ``VARNODE`` + ``XYZCOOR`` unstructured deck builds a 3-D cell parse (``cells`` +
+        ``node_z``) that the base path turns into a ``Mesh3d`` (#221).
 
         Returns:
-            ParsedMesh: Nodes from ``COOR`` (``SCALE`` applied), 1-based, fill-padded
-                faces from ``NODE``, and ``node_z`` when ``COOR`` carries three
-                coordinates per node.
+            ParsedMesh: Nodes from ``COOR`` / ``XYZCOOR`` (``SCALE`` applied), 1-based,
+                fill-padded ``faces`` (surface) or ``cells`` (3-D), and ``node_z`` for a 3-D
+                deck.
 
         Raises:
             FileFormatNotSupportedError: If a required section is missing or malformed.

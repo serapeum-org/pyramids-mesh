@@ -728,7 +728,8 @@ class BaseDriver:
             mesh_name: The topology name to build under; defaults to the parsed name.
 
         Returns:
-            MeshDataset | Mesh1d | Network | Mesh1d2d: A ``Network`` for the ``network1d``
+            MeshDataset | Mesh1d | Network | Mesh1d2d | Mesh3d: A ``Mesh3d`` for a 3-D
+                unstructured cell parse (``cells`` set), a ``Network`` for the ``network1d``
                 branch layer, a ``Mesh1d2d`` for a coupled 1D2D file, a bare ``Mesh1d`` or
                 a ``MeshDataset`` for a 1D topology, else a ``MeshDataset`` surface.
         """
