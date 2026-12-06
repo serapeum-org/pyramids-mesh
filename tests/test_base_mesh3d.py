@@ -55,7 +55,9 @@ def _parsed(cells, *, node_z=_NODE_Z, start_index=0, fill_value=-1, cell_types=N
 
 def test_parsed_cells_build_a_mesh3d():
     """`cells` on the parse become a Mesh3d with the right node and cell counts."""
-    mesh = _CellDriver()._construct(_parsed(_CELLS_0), path="m.celltest", mesh_name=None)
+    mesh = _CellDriver()._construct(
+        _parsed(_CELLS_0), path="m.celltest", mesh_name=None
+    )
     assert isinstance(mesh, Mesh3d), type(mesh)
     assert mesh.n_node == 5
     assert mesh.n_cell == 2
@@ -63,14 +65,18 @@ def test_parsed_cells_build_a_mesh3d():
 
 def test_cell_connectivity_uses_the_standard_ugrid_cf_role():
     """The cell->node connectivity carries the UGRID `volume_node_connectivity` cf_role."""
-    mesh = _CellDriver()._construct(_parsed(_CELLS_0), path="m.celltest", mesh_name=None)
+    mesh = _CellDriver()._construct(
+        _parsed(_CELLS_0), path="m.celltest", mesh_name=None
+    )
     assert mesh.cell_node_connectivity.cf_role == "volume_node_connectivity"
 
 
 def test_cell_types_are_carried_through():
     """A per-cell type tag rides onto the Mesh3d."""
     mesh = _CellDriver()._construct(
-        _parsed(_CELLS_0, cell_types=np.array([6, 6])), path="m.celltest", mesh_name=None
+        _parsed(_CELLS_0, cell_types=np.array([6, 6])),
+        path="m.celltest",
+        mesh_name=None,
     )
     assert mesh.cell_types is not None
     assert mesh.cell_types.tolist() == [6, 6]

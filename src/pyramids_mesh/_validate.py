@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import warnings
 from dataclasses import replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 
@@ -225,14 +225,18 @@ def _normalise_cells(parsed: ParsedMesh) -> ParsedMesh:
     writer_base = parsed.start_index
     if parsed.original_start_index is not None:
         writer_base = parsed.original_start_index
-    normalised: ParsedMesh = replace(
-        parsed,
-        cells=cells,
-        fill_value=-1,
-        start_index=0,
-        original_start_index=writer_base,
+    # cast: dataclasses.replace is typed as the generic DataclassInstance, so spell out that
+    # replacing a ParsedMesh yields a ParsedMesh (SonarCloud S3800).
+    return cast(
+        "ParsedMesh",
+        replace(
+            parsed,
+            cells=cells,
+            fill_value=-1,
+            start_index=0,
+            original_start_index=writer_base,
+        ),
     )
-    return normalised
 
 
 def _normalise_connectivity(

@@ -1065,7 +1065,9 @@ class BaseDriver:
             cf_role="volume_node_connectivity",
             original_start_index=_recorded_start_index(parsed),
         )
-        cell_types = None if parsed.cell_types is None else np.asarray(parsed.cell_types)
+        cell_types = (
+            None if parsed.cell_types is None else np.asarray(parsed.cell_types)
+        )
         return Mesh3d(
             node_x,
             node_y,
