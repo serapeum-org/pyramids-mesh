@@ -108,11 +108,13 @@ class FeflowDriver(BaseDriver):
         - **Node ids are 1-based.** Connectivity is resolved to 0-based and the base
           recorded for a writer. A mixed-valence deck pads short rows; a single-valence
           deck (the triangular test fixture) pads nothing.
-        - **No CRS.** A ``.fem`` file may carry an optional ``GeoCS`` block (a
-          ``GeoCS_crswkt`` authority string); this reader does not interpret it, so ``crs``
-          is ``None``. Node coordinates are returned in the file's own frame: the ``SCALE``
-          statement's per-axis scale/offset is applied to recover them from the stored
-          ``COOR`` values, as the FEFLOW format specifies.
+        - **CRS from ``GeoCS``.** A populated ``GeoCS=`` option value is read and normalised to
+          WKT via GDAL's ``SetFromUserInput`` (it accepts an ``epsg:`` authority string, WKT,
+          PROJ4, PROJ-JSON or ESRI ``.prj`` text); an empty value -- which is every public
+          sample -- or one GDAL cannot interpret leaves ``crs`` as ``None``. Node coordinates
+          are returned in the file's own frame: the ``SCALE`` statement's per-axis
+          scale/offset is applied to recover them from the stored ``COOR`` values, as the
+          FEFLOW format specifies.
         - **``.fem`` is shared with Nastran.** ``can_open`` keys on the ``PROBLEM:`` /
           ``CLASS`` signature so a Nastran deck sharing the suffix is declined rather than
           mis-parsed.
@@ -205,9 +207,10 @@ class FeflowDriver(BaseDriver):
         Only the 2-D footprint is written. A ``MeshDataset``'s ``Mesh2d`` carries x and y
         only, so node elevation -- including a 3-D surface's ``node_z`` the reader surfaces as
         a variable -- is **not** written; pyramids-core already warns that the mesh frame is
-        written without its data. A 1-D network (no faces) or a layered/volume mesh
-        (``volume_topology``) is declined, because the layered ``ELEV_I`` slice structure this
-        package reads is not reconstructed on write.
+        written without its data. The dataset's CRS is likewise not emitted (no ``GeoCS=`` line
+        is produced), so a read-then-write drops the projection the reader recovered. A 1-D
+        network (no faces) or a layered/volume mesh (``volume_topology``) is declined, because
+        the layered ``ELEV_I`` slice structure this package reads is not reconstructed on write.
 
         Args:
             dataset: The :class:`~pyramids.netcdf.ugrid.MeshDataset` to write.
@@ -294,6 +297,10 @@ class _FeflowReader:
 
     def __init__(self, path: str) -> None:
         self.path = path
+        # The raw ``GeoCS=`` option value, captured verbatim during the section scan (the
+        # section keyword logic upper-cases and splits on spaces, which would mangle a WKT or
+        # PROJ4 value, so it is read off the raw line instead). ``None`` until seen.
+        self._geocs: str | None = None
 
     def build(self) -> ParsedMesh:
         """Read the sections and build the finite-element surface mesh.
@@ -352,7 +359,7 @@ class _FeflowReader:
             start_index=1,  # NODE ids are 1-based; pyramids re-bases and records the base
             original_start_index=1,
             node_z=node_z,
-            crs=None,
+            crs=self._parse_crs(),
             variables=self._parse_data_variables(sections, n_nodes, n_elements),
             global_attributes={"source": "DHI FEFLOW .fem"},
             topology_dimension=2,
@@ -513,7 +520,7 @@ class _FeflowReader:
             fill_value=_FILL,
             start_index=1,
             original_start_index=1,
-            crs=None,
+            crs=self._parse_crs(),
             variables={},
             global_attributes={"source": "DHI FEFLOW .fem (layered)"},
             topology_dimension=2,
@@ -559,23 +566,82 @@ class _FeflowReader:
                     line = raw.strip()
                     if not line:
                         continue
-                    if line[0].isalpha() or line[0] == "_":
-                        current = line.split()[0].upper().rstrip(":")
-                        if current == _BINARY:
-                            raise FileFormatNotSupportedError(
-                                f"{self.path!r} declares a BINARY section, so it is a "
-                                f"binary FEFLOW .fem whose mesh is stored in a binary "
-                                f"block, not the ASCII NODE/COOR sections this reader "
-                                f"parses; only the classic ASCII .fem format is supported"
-                            )
-                        sections.setdefault(current, [])
-                    elif current is not None:
-                        sections[current].append(line)
+                    if line[:6].lower() == "geocs=":
+                        # Capture the CRS value verbatim (case and spaces preserved).
+                        self._geocs = line[6:].strip() or None
+                    current = self._classify_line(line, current, sections)
         except OSError as error:
             raise FileFormatNotSupportedError(
                 f"{self.path!r} could not be read as a FEFLOW .fem file: {error}"
             ) from error
         return sections
+
+    def _classify_line(
+        self, line: str, current: str | None, sections: dict[str, list[str]]
+    ) -> str | None:
+        """Route one non-blank line into ``sections`` and return the active section.
+
+        A line whose first character is a letter or underscore opens a section (its first
+        token, upper-cased, colon stripped) and becomes the active one; any other line is a
+        data row appended to the active section. A ``BINARY`` header is declined, since this
+        reader parses only the classic ASCII layout.
+
+        Args:
+            line: The stripped, non-empty line.
+            current: The section active before this line.
+            sections: The section map being built (mutated in place).
+
+        Returns:
+            str | None: The section active after this line.
+
+        Raises:
+            FileFormatNotSupportedError: If the line opens a ``BINARY`` section.
+        """
+        if line[0].isalpha() or line[0] == "_":
+            current = line.split()[0].upper().rstrip(":")
+            if current == _BINARY:
+                raise FileFormatNotSupportedError(
+                    f"{self.path!r} declares a BINARY section, so it is a binary FEFLOW "
+                    f".fem whose mesh is stored in a binary block, not the ASCII NODE/COOR "
+                    f"sections this reader parses; only the classic ASCII .fem format is "
+                    f"supported"
+                )
+            sections.setdefault(current, [])
+        elif current is not None:
+            sections[current].append(line)
+        return current
+
+    def _parse_crs(self) -> str | None:
+        """Return the deck's CRS as WKT, or ``None`` when absent or unparseable.
+
+        The ``GeoCS=`` option value (captured in :meth:`_read_sections`) is, per DHI's ``ifm``
+        API, one of several interchangeable encodings -- an authority string (``epsg:4326``),
+        WKT, a PROJ4 string, PROJ-JSON, or ESRI ``.prj`` text. GDAL's
+        ``SpatialReference.SetFromUserInput`` accepts all of them, so the raw value is handed
+        to it and re-exported as WKT (the form :func:`~pyramids_mesh._base._crs_wkt_from`
+        passes straight through). An empty value, or one GDAL cannot interpret, yields ``None``
+        rather than a wrong projection.
+
+        ``osgeo`` is the copy pyramids vendors (already on ``sys.path`` from ``import
+        pyramids``); the import is kept inside the method so this package never grows a
+        top-level GDAL import.
+
+        Returns:
+            str | None: The CRS as a WKT string, or ``None`` when there is no usable ``GeoCS``.
+        """
+        if not self._geocs:
+            return None
+        from osgeo import osr
+
+        srs = osr.SpatialReference()
+        try:
+            # GDAL signals a bad CRS by raising (caught below) on this build; the non-zero
+            # return path guards GDAL builds that report failure by code instead.
+            if srs.SetFromUserInput(self._geocs) != 0:  # pragma: no cover
+                return None
+        except (RuntimeError, ValueError):
+            return None
+        return srs.ExportToWkt() or None
 
     def _dimens_counts(self, lines: list[str]) -> tuple[int, int]:
         """Read ``(n_nodes, n_elements)`` from the ``DIMENS`` row, ignoring the valence.
