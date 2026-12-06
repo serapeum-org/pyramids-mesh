@@ -610,7 +610,9 @@ class _FeflowReader:
 
         srs = osr.SpatialReference()
         try:
-            if srs.SetFromUserInput(self._geocs) != 0:
+            # GDAL signals a bad CRS by raising (caught below) on this build; the non-zero
+            # return path guards GDAL builds that report failure by code instead.
+            if srs.SetFromUserInput(self._geocs) != 0:  # pragma: no cover
                 return None
         except (RuntimeError, ValueError):
             return None
