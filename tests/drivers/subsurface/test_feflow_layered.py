@@ -26,9 +26,13 @@ _HEADER = "PROBLEM:\nCLASS (v.7.501)\n   2 1 0 3 {layers} 0 8 8 0 0\n"
 def _one_column_prisms(layers: int) -> str:
     n_nodes = 3 * (layers + 1)
     coor = "COOR\n 0.0, 1.0, 0.0,  0.0, 0.0, 1.0\n"  # slice (x*3 then y*3)
-    elev = "ELEV_I\n" + "".join(
-        f" {-5.0 * s:.1f}\t {s * 3 + 1}-{s * 3 + 3}\n" for s in range(layers + 1)
-    )
+    # ELEV_I is slice-organised: slice 1 is implicit, each later slice opens with a bare
+    # slice-number marker; the id-list (1-3) is slice-local. Slice s sits at z = -5*s.
+    elev_lines = [" 0.0\t 1-3"]
+    for s in range(1, layers + 1):
+        elev_lines.append(f" {s + 1}")
+        elev_lines.append(f" {-5.0 * s:.1f}\t 1-3")
+    elev = "ELEV_I\n" + "\n".join(elev_lines) + "\n"
     node = "NODE\n" + "".join(
         # prism of layer l: top slice l (l*3+1..), bottom slice l+1
         f" {l * 3 + 1} {l * 3 + 2} {l * 3 + 3} {l * 3 + 4} {l * 3 + 5} {l * 3 + 6}\n"
@@ -59,6 +63,18 @@ def test_single_layer_prism_builds_a_footprint_and_one_volume_per_column(tmp_pat
     assert parsed.volume is not None
     assert parsed.volume.layer_count.tolist() == [1]
     assert parsed.volume.volume_offset.tolist() == [0, 1]
+
+
+def test_layer_z_from_elev_i_is_bottom_first(tmp_path):
+    """ELEV_I becomes a per-volume layer_z, each cell's mean elevation, bottom-first.
+
+    `_one_column_prisms(3)` puts slice s at z = -5*s (0, -5, -10, -15), so the three stacked
+    cells mean to -2.5 / -7.5 / -12.5; ordered bottom-first (ascending) that is
+    [-12.5, -7.5, -2.5].
+    """
+    parsed = _reader(tmp_path, _one_column_prisms(3)).build()
+    assert parsed.volume.layer_z is not None
+    assert parsed.volume.layer_z.tolist() == [-12.5, -7.5, -2.5]
 
 
 def test_multi_layer_prism_stacks_cells_in_the_one_column(tmp_path):

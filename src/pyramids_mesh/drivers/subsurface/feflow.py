@@ -452,8 +452,8 @@ class _FeflowReader:
         column's base face (its top-slice nodes, re-indexed slice-local) -- and a
         :class:`~pyramids_mesh._base.VolumeLayers` records the ``layers`` cells stacked in
         each column. A mixed deck (prism + hex, via ``VARNODE``) yields a fill-padded footprint
-        (triangles beside quads). Per-node elevations (``ELEV_I``) are a follow-up; the
-        topology lands first.
+        (triangles beside quads). The per-node ``ELEV_I`` elevations become the volumes'
+        ``layer_z`` (see :meth:`_layer_z`).
 
         Args:
             sections: The grouped keyword sections.
@@ -518,6 +518,7 @@ class _FeflowReader:
             volume_offset=np.arange(
                 0, (n_columns + 1) * layers, layers, dtype=np.int64
             ),
+            layer_z=self._layer_z(sections, base_faces, nodes_per_slice, layers),
         )
         return ParsedMesh(
             node_x=node_x,
@@ -533,6 +534,84 @@ class _FeflowReader:
             mesh_name="mesh2d",
             volume=volume,
         )
+
+    def _layer_z(
+        self,
+        sections: dict[str, list[str]],
+        base_faces: list[list[int]],
+        nodes_per_slice: int,
+        layers: int,
+    ) -> np.ndarray | None:
+        """Per-volume vertical coordinate from ``ELEV_I``, CSR order, bottom layer first.
+
+        Each stacked volume's ``layer_z`` is the mean elevation of its cell's nodes -- the
+        column's base-face nodes on the two bounding slices (slice-major id
+        ``slice * nodes_per_slice + local``). Within a column the ``layers`` values are
+        ordered bottom-first (ascending elevation), which is the order
+        :class:`~pyramids.netcdf.ugrid.VolumeTopology` expects and is independent of the
+        file's slice orientation. Columns follow the footprint order, matching
+        ``volume_offset``.
+
+        Args:
+            sections: The grouped keyword sections (must carry ``ELEV_I``; ``_is_layered``
+                guarantees it on the build path).
+            base_faces: Each column's base face as 1-based slice-local node ids.
+            nodes_per_slice: Nodes in one slice.
+            layers: Layers per column.
+
+        Returns:
+            np.ndarray | None: ``(n_volume,)`` float64 elevations, or ``None`` when the deck
+                carries no ``ELEV_I``.
+        """
+        if _ELEV not in sections:
+            return None
+        elevation = self._parse_node_elevation(
+            sections[_ELEV], nodes_per_slice, layers + 1
+        )
+        column_z: list[float] = []
+        for base_face in base_faces:
+            locals0 = [local - 1 for local in base_face]
+            means = []
+            for layer in range(layers):
+                lower = layer * nodes_per_slice
+                upper = (layer + 1) * nodes_per_slice
+                nodes = [lower + loc for loc in locals0] + [upper + loc for loc in locals0]
+                means.append(float(np.mean(elevation[nodes])))
+            means.sort()  # bottom-first: lowest elevation of the column first
+            column_z.extend(means)
+        return np.asarray(column_z, dtype=np.float64)
+
+    def _parse_node_elevation(
+        self, lines: list[str], nodes_per_slice: int, slices: int
+    ) -> np.ndarray:
+        """Per-node elevation from a layered ``ELEV_I`` section (slice-organised).
+
+        ``ELEV_I`` on a layered deck is organised by slice, not as one flat per-node run: a
+        bare integer line selects the 1-based slice (the first slice, ``1``, is implicit), and
+        a ``<z> <id-list>`` line assigns that elevation to the given **slice-local** node ids
+        on the current slice. A local id ``L`` on slice ``s`` is the slice-major global node
+        ``(s - 1) * nodes_per_slice + L``.
+
+        Args:
+            lines: The data rows of the ``ELEV_I`` section.
+            nodes_per_slice: Nodes in one slice.
+            slices: Slice count (``layers + 1``).
+
+        Returns:
+            np.ndarray: ``(nodes_per_slice * slices,)`` float64 elevations.
+        """
+        elevation = np.full(nodes_per_slice * slices, np.nan, dtype=np.float64)
+        current_slice = 1
+        for line in lines:
+            tokens = line.replace(",", " ").split()
+            if len(tokens) == 1 and not self._is_value_token(tokens[0]):
+                current_slice = int(tokens[0])
+                continue
+            value = float(tokens[0])
+            base = (current_slice - 1) * nodes_per_slice
+            for local in self._parse_id_list(tokens[1:]):
+                elevation[base + (local - 1)] = value
+        return elevation
 
     def _read_sections(self) -> dict[str, list[str]]:
         """Group the data lines by the keyword section they sit in.
