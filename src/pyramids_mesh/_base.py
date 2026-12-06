@@ -14,6 +14,7 @@ See ``planning/design.md`` sections 3, 6, 17 and 19. Implemented by task S2.
 
 from __future__ import annotations
 
+import inspect
 import os
 import warnings
 from collections.abc import Callable
@@ -518,7 +519,12 @@ class BaseDriver:
         return [self._default_mesh_name]
 
     def read(
-        self, path: str, *, mesh_name: str | None = None, lazy: bool = True
+        self,
+        path: str,
+        *,
+        mesh_name: str | None = None,
+        lazy: bool = True,
+        **options: Any,
     ) -> MeshDataset | Mesh1d | Network | Mesh1d2d:
         """Read the file into a fully-built pyramids object.
 
@@ -537,6 +543,13 @@ class BaseDriver:
                 anywhere.
             lazy: Forwarded to ``_parse`` so a format with a real deferred loader can
                 honour it.
+            **options: Format-specific read settings, forwarded to ``_parse`` uninterpreted
+                -- the read counterpart of ``write``'s ``**options``, and what
+                ``MeshDataset.read_file`` passes down (pyramids-core 0.86.0, issue #1749). A
+                driver opts into an option by naming it in its ``_parse`` signature; an option
+                no ``_parse`` accepts is refused by name rather than reaching it as an
+                unexpected keyword. The motivating case is a format storing projected
+                coordinates with no declared authority, where only the caller knows the CRS.
 
         Returns:
             MeshDataset | Mesh1d | Network | Mesh1d2d: The built object -- a dataset or a
@@ -659,9 +672,37 @@ class BaseDriver:
                 ...     print(str(error).split(";")[0])
                 surfaceonly does not offer a 'network1d' topology in 'flat.tiny'
         """
-        parsed = self._parse(path, lazy=lazy)
+        if options:
+            self._reject_unknown_read_options(options)
+        parsed = self._parse(path, lazy=lazy, **options)
         parsed = validate_and_normalise(parsed)
         return self._construct(parsed, path=path, mesh_name=mesh_name)
+
+    def _reject_unknown_read_options(self, options: dict[str, Any]) -> None:
+        """Refuse a read option this driver's ``_parse`` cannot accept, with a clear message.
+
+        ``MeshDataset.read_file`` forwards ``**options`` to the driver uninterpreted
+        (pyramids-core 0.86.0, issue #1749). A driver opts into an option by naming it in its
+        ``_parse`` signature (or by taking ``**kwargs``); anything else would reach ``_parse``
+        as an unexpected keyword and raise a bare ``TypeError``. This turns that into a message
+        naming the driver and the rejected option(s). A ``_parse`` that takes ``**kwargs``
+        accepts everything, so nothing is rejected.
+
+        Args:
+            options: The read options passed to :meth:`read`; only called when non-empty.
+
+        Raises:
+            TypeError: If any option is not a parameter of this driver's ``_parse`` and
+                ``_parse`` declares no ``**kwargs`` catch-all.
+        """
+        parameters = inspect.signature(self._parse).parameters
+        if any(p.kind is p.VAR_KEYWORD for p in parameters.values()):
+            return
+        unknown = sorted(name for name in options if name not in parameters)
+        if unknown:
+            raise TypeError(
+                f"the {self.name!r} driver does not accept read option(s) {unknown}"
+            )
 
     # -- hooks a driver implements -------------------------------------------------
 
@@ -1067,7 +1108,11 @@ class BaseDriver:
             crs=parsed.crs,
         )
         data_variables = self._build_variables(parsed, name)
-        crs_wkt = parsed.crs if isinstance(parsed.crs, str) else None
+        # Widen an EPSG int or a WKT string to the ``crs_wkt`` the dataset records, matching
+        # `_construct_dataset_1d`. The old `isinstance(..., str)` check silently dropped an
+        # int EPSG, so a driver that set `parsed.crs = 25830` (a read `crs=` override) built a
+        # mesh with no CRS.
+        crs_wkt = _crs_wkt_from(parsed.crs)
         volume_topology = None
         if parsed.volume is not None:
             volume_topology = VolumeTopology(

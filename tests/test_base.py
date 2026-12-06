@@ -49,6 +49,18 @@ def _unit_square(**overrides) -> ParsedMesh:
     return ParsedMesh(**base)
 
 
+class _OptionDriver(_StubDriver):
+    """A stub whose ``_parse`` records a read option, to prove ``read`` forwards it."""
+
+    def __init__(self, parsed: ParsedMesh) -> None:
+        super().__init__(parsed)
+        self.seen: object = "unset"
+
+    def _parse(self, path: str, *, lazy: bool, tag: object = None) -> ParsedMesh:
+        self.seen = tag
+        return self._parsed
+
+
 def test_base_driver_read_is_template_method():
     """A valid stub ``_parse`` flows through to a built ``MeshDataset``."""
     dataset = _StubDriver(_unit_square()).read("mesh.stub")
@@ -56,6 +68,26 @@ def test_base_driver_read_is_template_method():
     assert isinstance(dataset, MeshDataset)
     assert dataset.mesh.n_node == 4
     assert dataset.mesh.n_face == 2
+
+
+def test_read_forwards_a_declared_option_to_parse():
+    """A read option a driver's ``_parse`` declares is forwarded to it."""
+    driver = _OptionDriver(_unit_square())
+    driver.read("mesh.stub", tag="hello")
+    assert driver.seen == "hello", f"option not forwarded; _parse saw {driver.seen!r}"
+
+
+def test_read_without_options_leaves_parse_call_unchanged():
+    """With no read options the call is identical to before — the option default stands."""
+    driver = _OptionDriver(_unit_square())
+    driver.read("mesh.stub")
+    assert driver.seen is None, f"expected the default None, got {driver.seen!r}"
+
+
+def test_read_rejects_an_option_the_driver_does_not_accept():
+    """An option a driver's ``_parse`` cannot take is refused with a clear message."""
+    with pytest.raises(TypeError, match="does not accept read option"):
+        _StubDriver(_unit_square()).read("mesh.stub", bogus=1)
 
 
 def test_node_z_becomes_variable_not_coordinate():
@@ -612,24 +644,32 @@ _WKT = (
 
 
 @pytest.mark.parametrize(
-    "crs, expected_wkt",
+    "crs, expected_wkt, wkt_contains",
     [
-        pytest.param(None, None, id="no-crs"),
-        pytest.param(4326, None, id="epsg-int"),
-        pytest.param(_WKT, _WKT, id="wkt-string"),
+        pytest.param(None, None, None, id="no-crs"),
+        pytest.param(4326, None, "WGS 84", id="epsg-int"),
+        pytest.param(_WKT, _WKT, None, id="wkt-string"),
     ],
 )
-def test_crs_reaches_crs_wkt_only_when_it_is_a_string(crs, expected_wkt):
-    """``crs_wkt`` carries a WKT CRS and nothing else; an EPSG int is not stringified.
+def test_crs_reaches_crs_wkt_for_both_an_int_and_a_string(
+    crs, expected_wkt, wkt_contains
+):
+    """The 2D dataset's ``crs_wkt`` carries both an EPSG int and a WKT string, as WKT.
 
-    ``ParsedMesh`` accepts both because Selafin and DFSU carry no EPSG, and the
-    dataset's ``crs_wkt`` is filled from the string case alone. Every fixture in the
-    suite parses ``crs=None``, so the type test was only ever executed one way and an
-    int written into ``crs_wkt`` as ``"4326"`` would have gone unnoticed.
+    ``ParsedMesh.crs`` accepts an EPSG int or a WKT string. Both are widened to WKT via
+    ``_crs_wkt_from`` (an int EPSG becomes its full ``PROJCS``/``GEOGCS`` WKT, never the
+    literal ``"4326"``), matching the 1D dataset path. This is what lets a driver attach a
+    caller-supplied ``crs=`` read override (finding A3): before the fix the 2D path kept
+    ``crs_wkt`` only for a string and silently dropped an int EPSG.
     """
     dataset = _StubDriver(_unit_square(crs=crs)).read("mesh.stub")
 
-    assert dataset.crs_wkt == expected_wkt, f"crs_wkt was {dataset.crs_wkt!r}"
+    if wkt_contains is not None:
+        assert dataset.crs_wkt is not None, "an int EPSG must widen to WKT, not drop"
+        assert wkt_contains in dataset.crs_wkt, f"crs_wkt was {dataset.crs_wkt!r}"
+        assert dataset.crs_wkt != str(crs), "the int must be real WKT, not stringified"
+    else:
+        assert dataset.crs_wkt == expected_wkt, f"crs_wkt was {dataset.crs_wkt!r}"
     assert dataset.mesh.crs == crs, f"the mesh lost the CRS: {dataset.mesh.crs!r}"
 
 
