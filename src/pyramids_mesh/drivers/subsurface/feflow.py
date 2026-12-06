@@ -207,9 +207,10 @@ class FeflowDriver(BaseDriver):
         Only the 2-D footprint is written. A ``MeshDataset``'s ``Mesh2d`` carries x and y
         only, so node elevation -- including a 3-D surface's ``node_z`` the reader surfaces as
         a variable -- is **not** written; pyramids-core already warns that the mesh frame is
-        written without its data. A 1-D network (no faces) or a layered/volume mesh
-        (``volume_topology``) is declined, because the layered ``ELEV_I`` slice structure this
-        package reads is not reconstructed on write.
+        written without its data. The dataset's CRS is likewise not emitted (no ``GeoCS=`` line
+        is produced), so a read-then-write drops the projection the reader recovered. A 1-D
+        network (no faces) or a layered/volume mesh (``volume_topology``) is declined, because
+        the layered ``ELEV_I`` slice structure this package reads is not reconstructed on write.
 
         Args:
             dataset: The :class:`~pyramids.netcdf.ugrid.MeshDataset` to write.
