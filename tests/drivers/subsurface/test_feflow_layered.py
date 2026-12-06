@@ -77,6 +77,27 @@ def test_layer_z_from_elev_i_is_bottom_first(tmp_path):
     assert parsed.volume.layer_z.tolist() == [-12.5, -7.5, -2.5]
 
 
+def test_layer_z_covers_multiple_columns(tmp_path):
+    """Two triangular columns x 2 layers: layer_z is per column, footprint order, bottom-first.
+
+    Slices sit at z = 0 / -5 / -10, so each column's two cells mean to -2.5 / -7.5; bottom-first
+    that is [-7.5, -2.5], and the two columns concatenate to [-7.5, -2.5, -7.5, -2.5].
+    """
+    deck = (
+        "PROBLEM:\nCLASS (v.7.501)\n   2 1 0 3 2 0 8 8 0 0\n"
+        "DIMENS\n  18   4   6\nSCALE\n 1,0,1,0,1,0\n"
+        "NODE\n 1 2 3 7 8 9\n 4 5 6 10 11 12\n 7 8 9 13 14 15\n 10 11 12 16 17 18\n"
+        "COOR\n 0.0, 1.0, 0.0, 2.0, 3.0, 2.0,  0.0, 0.0, 1.0, 0.0, 0.0, 1.0\n"
+        "ELEV_I\n 0.0\t 1-6\n 2\n -5.0\t 1-6\n 3\n -10.0\t 1-6\nEND\n"
+    )
+    path = tmp_path / "twocol.fem"
+    path.write_text(deck)
+    parsed = _FeflowReader(str(path)).build()
+    assert parsed.volume.layer_count.tolist() == [2, 2]
+    assert parsed.volume.volume_offset.tolist() == [0, 2, 4]
+    assert parsed.volume.layer_z.tolist() == [-7.5, -2.5, -7.5, -2.5]
+
+
 def test_layer_z_is_none_without_an_elev_i_section(tmp_path):
     """_layer_z returns None when the deck carries no ELEV_I (the build path never hits this)."""
     reader = _FeflowReader(str(tmp_path / "x.fem"))
