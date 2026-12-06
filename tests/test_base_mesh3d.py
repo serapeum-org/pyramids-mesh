@@ -61,6 +61,12 @@ def test_parsed_cells_build_a_mesh3d():
     assert mesh.n_cell == 2
 
 
+def test_cell_connectivity_uses_the_standard_ugrid_cf_role():
+    """The cell->node connectivity carries the UGRID `volume_node_connectivity` cf_role."""
+    mesh = _CellDriver()._construct(_parsed(_CELLS_0), path="m.celltest", mesh_name=None)
+    assert mesh.cell_node_connectivity.cf_role == "volume_node_connectivity"
+
+
 def test_cell_types_are_carried_through():
     """A per-cell type tag rides onto the Mesh3d."""
     mesh = _CellDriver()._construct(

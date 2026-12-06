@@ -1060,7 +1060,9 @@ class BaseDriver:
         cell_conn = Connectivity(
             data=np.asarray(parsed.cells),
             fill_value=-1,
-            cf_role="cell_node_connectivity",
+            # The UGRID term for a 3-D cell topology is volume_node_connectivity -- the
+            # cf_role pyramids-core's own Mesh3d.from_arrays / to_file use when serialising.
+            cf_role="volume_node_connectivity",
             original_start_index=_recorded_start_index(parsed),
         )
         cell_types = None if parsed.cell_types is None else np.asarray(parsed.cell_types)
