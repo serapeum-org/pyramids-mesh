@@ -107,5 +107,6 @@ def test_mixed_valence_cells_come_back_fill_padded():
 
 def test_cells_without_node_z_are_rejected():
     """A 3-D cell parse without node elevations is declined in validation."""
+    parsed = _parsed(_CELLS_0, node_z=None)
     with pytest.raises(ValueError, match="node_z"):
-        validate_and_normalise(_parsed(_CELLS_0, node_z=None))
+        validate_and_normalise(parsed)

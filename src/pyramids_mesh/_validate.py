@@ -225,13 +225,14 @@ def _normalise_cells(parsed: ParsedMesh) -> ParsedMesh:
     writer_base = parsed.start_index
     if parsed.original_start_index is not None:
         writer_base = parsed.original_start_index
-    return replace(
+    normalised: ParsedMesh = replace(
         parsed,
         cells=cells,
         fill_value=-1,
         start_index=0,
         original_start_index=writer_base,
     )
+    return normalised
 
 
 def _normalise_connectivity(
