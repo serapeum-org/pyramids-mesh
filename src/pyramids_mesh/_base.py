@@ -335,8 +335,14 @@ class ParsedMesh:
             sets -- attached to the built 2D dataset; empty when the format or parse has
             none. A 1D (``Mesh1d``) result carries topology and a CRS only, so groups are
             dropped there.
-        topology_dimension: ``2`` for a mesh, ``1`` for a network.
+        topology_dimension: ``2`` for a mesh, ``1`` for a network, ``3`` for a cell mesh.
         mesh_name: The topology name to build under.
+        cells: A 3-D unstructured cell->node connectivity, ``(n_cell, max_nodes)``,
+            fill-padded; ``None`` for a 2-D/1-D parse. When set the result is a
+            :class:`~pyramids.netcdf.ugrid.Mesh3d` built from ``node_x``/``node_y``/``node_z``
+            and these cells, so ``node_z`` is required (issue #221).
+        cell_types: Optional per-cell element-type tag, ``(n_cell,)``, carried onto the
+            ``Mesh3d``; ``None`` leaves the cell types unset.
         network_branches: The 1D branch (``network1d``) layer, when the file carries one
             and the driver offers it under :attr:`BaseDriver.network_mesh_name`; ``None``
             otherwise. Selected by ``mesh_name`` into a
