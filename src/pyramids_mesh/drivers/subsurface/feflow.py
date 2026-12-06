@@ -301,6 +301,10 @@ class _FeflowReader:
         # section keyword logic upper-cases and splits on spaces, which would mangle a WKT or
         # PROJ4 value, so it is read off the raw line instead). ``None`` until seen.
         self._geocs: str | None = None
+        # Per-element FEFLOW type code (the leading VARNODE token), captured in
+        # :meth:`_parse_varnode` and surfaced as ``cell_types`` on a 3-D cell mesh. ``None``
+        # until a VARNODE section is parsed.
+        self._cell_types: list[int] | None = None
 
     def build(self) -> ParsedMesh:
         """Read the sections and build the finite-element surface mesh.
@@ -741,6 +745,7 @@ class _FeflowReader:
                 f"{len(element_rows)} element rows"
             )
         elements = []
+        types = []
         for row in element_rows:
             try:
                 tokens = [int(token) for token in row.replace(",", " ").split()]
@@ -748,7 +753,9 @@ class _FeflowReader:
                 raise FileFormatNotSupportedError(
                     f"{self.path!r} VARNODE row {row!r} is non-numeric: {error}"
                 ) from error
-            elements.append(tokens[1:])  # drop the leading element-type code
+            types.append(tokens[0])  # the leading token is the FEFLOW element-type code
+            elements.append(tokens[1:])
+        self._cell_types = types
         return elements
 
     def _faces_from_lists(self, elements: list[list[int]]) -> np.ndarray:
@@ -782,8 +789,9 @@ class _FeflowReader:
         A deck whose connectivity is ``VARNODE`` and whose coordinates are per-node
         ``XYZCOOR``, with no layering, is a genuinely 3-D volume mesh (tetrahedra / mixed
         cells). The per-cell node lists (already parsed from ``VARNODE``) become a fill-padded
-        ragged cell->node connectivity, and ``XYZCOOR`` gives the node ``x``/``y``/``z``; the
-        base path turns this into a :class:`~pyramids.netcdf.ugrid.Mesh3d`.
+        ragged cell->node connectivity, ``XYZCOOR`` gives the node ``x``/``y``/``z``, and each
+        cell's leading ``VARNODE`` element-type code becomes its ``cell_types`` tag; the base
+        path turns this into a :class:`~pyramids.netcdf.ugrid.Mesh3d`.
 
         Args:
             sections: The grouped keyword sections.
@@ -796,11 +804,13 @@ class _FeflowReader:
                 ``3``), which the base path builds into a ``Mesh3d``.
         """
         node_x, node_y, node_z = self._parse_xyzcoor(sections[_XYZCOOR], n_nodes, scale)
+        cell_types = None if self._cell_types is None else np.asarray(self._cell_types)
         return ParsedMesh(
             node_x=node_x,
             node_y=node_y,
             node_z=node_z,
             cells=self._faces_from_lists(elements),
+            cell_types=cell_types,
             fill_value=_FILL,
             start_index=1,
             original_start_index=1,

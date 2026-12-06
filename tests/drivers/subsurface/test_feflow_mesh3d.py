@@ -53,6 +53,13 @@ def test_mixed_valence_cells_are_fill_padded(tmp_path):
     assert parsed.cells[1].tolist() == [1, 2, 3, 4, 5]
 
 
+def test_cell_types_come_from_the_varnode_element_codes(tmp_path):
+    """The leading VARNODE token (FEFLOW element type) is kept as the per-cell type."""
+    parsed = _reader(tmp_path, _MIXED).build()
+    assert parsed.cell_types is not None
+    assert parsed.cell_types.tolist() == [6, 7]  # tet code, pyramid code
+
+
 def test_unstructured_deck_reads_as_a_mesh3d(tmp_path):
     """The full read returns a Mesh3d with the right node and cell counts."""
     path = tmp_path / "tet.fem"
