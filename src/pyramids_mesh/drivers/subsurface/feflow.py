@@ -575,7 +575,9 @@ class _FeflowReader:
             for layer in range(layers):
                 lower = layer * nodes_per_slice
                 upper = (layer + 1) * nodes_per_slice
-                nodes = [lower + loc for loc in locals0] + [upper + loc for loc in locals0]
+                nodes = [lower + loc for loc in locals0] + [
+                    upper + loc for loc in locals0
+                ]
                 means.append(float(np.mean(elevation[nodes])))
             means.sort()  # bottom-first: lowest elevation of the column first
             column_z.extend(means)
