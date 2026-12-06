@@ -385,7 +385,7 @@ def test_coupled_1d2d_write_preserves_contact_ids(tmp_path):
     ``link1d2d`` identifier strings (pyramids-core#1751, the write half) -- it emits a
     ``link1d2d_ids`` array and a ``contact_ids`` (plural) attribute pointing at it. The
     ``delft3d-1d`` reader surfaces them back onto :attr:`Mesh1d2d.contact_ids` because
-    :meth:`DeltaresNetworkDriver._contact_ids` accepts that plural spelling as well as the
+    :meth:`_DeltaresReader._contact_ids` accepts that plural spelling as well as the
     singular ``contact_id`` real D-HYDRO files use. Together the two give a lossless
     ``contact_ids`` round trip, which this test pins; before 0.86.0 the writer dropped the
     ids and this was a strict-xfail tripwire.
