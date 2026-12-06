@@ -90,6 +90,17 @@ def test_read_rejects_an_option_the_driver_does_not_accept():
         _StubDriver(_unit_square()).read("mesh.stub", bogus=1)
 
 
+def test_read_accepts_any_option_when_parse_takes_kwargs():
+    """A ``_parse`` with a ``**kwargs`` catch-all accepts any read option, unrejected."""
+
+    class _KwargsDriver(_StubDriver):
+        def _parse(self, path: str, *, lazy: bool, **kwargs: object) -> ParsedMesh:
+            return self._parsed
+
+    dataset = _KwargsDriver(_unit_square()).read("mesh.stub", anything=1, more="ok")
+    assert isinstance(dataset, MeshDataset), "a **kwargs _parse must accept any option"
+
+
 def test_node_z_becomes_variable_not_coordinate():
     """``node_z`` is carried as a node-located variable, never a mesh coordinate."""
     parsed = _unit_square(node_z=np.array([1.0, 2.0, 3.0, 4.0]))
