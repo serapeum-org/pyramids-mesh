@@ -72,21 +72,24 @@ def test_builtin_reader_surfaces_the_vertical_layer_coordinate_of_a_3d_map():
     stays ``(time, face)``. No Delft3D driver code is needed -- the built-in reader ingests it --
     so this characterisation pins that upstream read, exactly as the I4/I5 tests above do.
     """
-    ds = MeshDataset.read_file(str(_MAP3D))
+    ds = MeshDataset.read_file(_MAP3D)
     assert isinstance(ds.mesh, Mesh2d)
     assert ds.n_face == 4
     assert ds.epsg == 28992
-    assert ds.n_layer == 4
+    assert ds.n_layer == 3
 
     layer = ds.layer_coordinate
     assert layer is not None
     assert layer.standard_name == "ocean_sigma_coordinate"
     assert layer.positive == "up"
-    assert np.allclose(np.asarray(layer.values), [-0.125, -0.375, -0.625, -0.875])
+    assert np.allclose(np.asarray(layer.values), [-0.2, -0.5, -0.8])
 
     assert set(ds.variable_names) == {"mesh2d_s1", "mesh2d_sa1"}
+    # The three sizes are distinct (time=2, n_layer=3, face=4), so the shape AND the arange
+    # values together pin the axis order -- a layer<->face transpose would fail both.
     sa1 = ds["mesh2d_sa1"]
     assert sa1.has_time is True
-    assert np.asarray(sa1.data).shape == (3, 4, 4)  # (time, n_layer, face)
+    assert np.asarray(sa1.data).shape == (2, 3, 4)  # (time, n_layer, face)
+    assert np.allclose(np.asarray(sa1.data), np.arange(2 * 3 * 4).reshape(2, 3, 4))
     s1 = ds["mesh2d_s1"]
-    assert np.asarray(s1.data).shape == (3, 4)  # (time, face) -- no layer axis
+    assert np.asarray(s1.data).shape == (2, 4)  # (time, face) -- no layer axis
