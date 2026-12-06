@@ -6,9 +6,10 @@ pyramids-core 0.84.0's built-in ``MeshDataset.read_file`` does with such a file,
 authored to D-Flow FM UGRID conventions (``Mesh2d_*`` names, 1-based ``face_nodes``, ``mesh2d_*`` results over
 time, a ``projected_coordinate_system`` grid-mapping, and for the 3-D case an ``ocean_sigma_coordinate`` layer).
 
-Finding: 2-D maps read fully (mesh + results + CRS); a 3-D map's results are read with their
-``(time, layer, face)`` shape but the vertical layer is **not modelled** (``n_volume`` is ``None``) -- tracked
-upstream as pyramids-core#1743.
+Finding: 2-D maps read fully (mesh + results + CRS). A 3-D map's results read with their
+``(time, layer, face)`` shape, and since pyramids-core 0.86.0 (#1750, which corrected and closed #1743) the
+``ocean_sigma_coordinate`` layer is surfaced on ``MeshDataset.layer_coordinate`` with ``n_layer`` -- while
+``n_volume`` stays ``None`` by design (that models a ragged per-column volume, not a uniform-layer map).
 """
 
 import pyramids  # noqa: F401  # isort:skip
@@ -45,17 +46,33 @@ def test_builtin_reader_reads_a_2d_fm_map_with_results_and_crs():
     assert np.asarray(ds["mesh2d_s1"].data).shape == (3, 4)  # (time, face)
 
 
-def test_builtin_reader_carries_3d_results_but_does_not_model_the_layer():
-    """A 3-D FM map's ``(time, layer, face)`` results are read, but the layer is not modelled.
+def test_builtin_reader_surfaces_the_3d_sigma_layer_coordinate():
+    """D7: a 3-D FM map's ``(time, layer, face)`` results read, and the sigma layer is now surfaced.
 
-    pyramids-core 0.84.0 reads ``mesh2d_sa1`` with its full ``(time, layer, face)`` shape, yet ``n_volume`` is
-    ``None`` and the ``ocean_sigma_coordinate`` is not surfaced as a layer axis -- the vertical layering is a raw
-    array axis, not a modelled 3-D volume. This is the D4 shortfall, reported as pyramids-core#1743.
+    pyramids-core 0.86.0 (#1750) corrected and closed #1743: the ``ocean_sigma_coordinate`` layer-centre values
+    are surfaced on ``MeshDataset.layer_coordinate`` and the uniform layer axis as ``n_layer`` (so ``isel_layer``
+    etc. apply). ``n_volume`` stays ``None`` **by design** -- that models a *ragged* per-column volume topology,
+    not a uniform-layer map -- which #1743 originally misdiagnosed as the gap. ``mesh2d_sa1`` keeps its full
+    ``(time, layer, face)`` shape; the arange fill lets the value assertion catch a layer<->face transpose, not
+    just a wrong rank. No Delft3D driver code is involved -- this characterises pyramids-core's built-in read.
     """
     ds = MeshDataset.read_file(str(_FM3D))
     assert isinstance(ds.mesh, Mesh2d)
     assert ds.epsg == 28992
-    assert np.asarray(ds["mesh2d_sa1"].data).shape == (3, 4, 4)  # (time, layer, face)
-    assert (
-        ds.n_volume is None
-    )  # the sigma layer is not modelled as a 3-D volume topology
+    assert ds.n_layer == 4
+
+    layer = ds.layer_coordinate
+    assert layer is not None
+    assert layer.standard_name == "ocean_sigma_coordinate"
+    assert layer.positive == "up"
+    assert np.allclose(np.asarray(layer.values), [-0.125, -0.375, -0.625, -0.875])
+
+    sa1 = np.asarray(ds["mesh2d_sa1"].data)
+    assert sa1.shape == (3, 4, 4)  # (time, layer, face)
+    assert np.allclose(
+        sa1, np.arange(3 * 4 * 4).reshape(3, 4, 4)
+    )  # pins the axis order
+
+    # n_volume is for a ragged per-column volume topology, not a uniform-layer map, so it
+    # stays None here by design (the #1743 -> #1750 correction).
+    assert ds.n_volume is None

@@ -489,7 +489,7 @@ class Delft3D4MapDriver(BaseDriver):
             if list(element["dims"]) != list(grid_shape):
                 # Skip 3-D (layered) NEFIS fields: attaching them is a separate follow-up.
                 # The FM-map vertical-layer read (D7) is covered upstream (pyramids-core
-                # #1743/#1750, characterised in test_delft3d_fm_output.py); this NEFIS path
+                # #1743/#1750, characterised in test_delft3d_fm_boundary.py); this NEFIS path
                 # would additionally need a 3-D trim fixture and a layered-variable attach.
                 continue
             slabs = [
