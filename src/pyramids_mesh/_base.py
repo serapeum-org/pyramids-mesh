@@ -1071,6 +1071,15 @@ class BaseDriver:
             },
             crs_wkt=crs_wkt,
         )
+        # Carry the network1d branch layer on the dataset when the file has one, so a
+        # read -> write keeps it: pyramids-core 0.86.0 serialises MeshDataset.network when
+        # the caller passes no network= (#1752). The driver only parsed the raw arrays; the
+        # Network data model and its serialisation are pyramids-core's (ADR-0005).
+        network = (
+            self._construct_network_layer(parsed)
+            if parsed.network_branches is not None
+            else None
+        )
         return MeshDataset(
             mesh=mesh,
             data_variables=data_variables,
@@ -1078,6 +1087,7 @@ class BaseDriver:
             topology_info=topology_info,
             crs_wkt=crs_wkt,
             file_name=str(path),
+            network=network,
         )
 
     def _construct_mesh3d(

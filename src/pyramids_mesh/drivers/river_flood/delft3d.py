@@ -70,6 +70,9 @@ from pyramids_mesh.drivers.river_flood.threedi import (
 _MESH_TOPOLOGY = "mesh_topology"
 _MESH_TOPOLOGY_CONTACT = "mesh_topology_contact"
 _FACE_NODE = "face_node_connectivity"
+# pyramids-core's network1d writer tags the branch-id array with this cf_role (as a
+# standalone variable) instead of a branch_id attribute on the topology.
+_BRANCH_ID = "branch_id"
 
 # The standard_name a UGRID node-coordinate carries, used to tell the x and y
 # coordinates apart from the branch index and offset in the same node_coordinates list.
@@ -336,6 +339,32 @@ def _topology_variables(group) -> dict:
         if _as_str(attributes.get("cf_role")) == _MESH_TOPOLOGY:
             topologies[name] = attributes
     return topologies
+
+
+def _branch_id_variable(group, network_name: str) -> str | None:
+    """Return the branch-id array pyramids-core's ``network1d`` writer emits, or ``None``.
+
+    That writer tags the ids with ``cf_role: branch_id`` on a standalone variable rather
+    than naming them through a ``branch_id`` attribute on the topology. The conventional
+    ``<network>_branch_id`` name is preferred so the right array is chosen when a file
+    carries more than one; otherwise the first variable with that ``cf_role`` is used.
+
+    Args:
+        group: The NetCDF root group.
+        network_name: The branch-network topology's name.
+
+    Returns:
+        str | None: The branch-id variable's name, or ``None`` when none is tagged.
+    """
+    preferred = f"{network_name}_branch_id"
+    fallback = None
+    for name in group.GetMDArrayNames(_SHOW_ALL):
+        if _as_str(_attr_map(group.OpenMDArray(name)).get("cf_role")) == _BRANCH_ID:
+            if name == preferred:
+                return name
+            if fallback is None:
+                fallback = name
+    return fallback
 
 
 def _contact_topology(group) -> tuple[str, dict] | None:
@@ -704,8 +733,12 @@ class _DeltaresReader:
         """Return the network's branch identifiers, or positional ids as a fallback.
 
         The network topology's ``branch_id`` attribute names a string array of one
-        identifier per branch, defining branch order. When it is absent, unreadable, or
-        does not have one entry per branch, positional ids ``"0"`` .. ``"n-1"`` are
+        identifier per branch, defining branch order. Deltares ``*_net.nc`` files use that
+        attribute; pyramids-core's own ``network1d`` writer instead emits the ids as a
+        standalone variable tagged ``cf_role: branch_id`` (named ``<network>_branch_id``)
+        with no pointer on the topology, so both conventions are accepted and a 1D model
+        written through the driver round-trips its ids. When neither is present, unreadable,
+        or does not have one entry per branch, positional ids ``"0"`` .. ``"n-1"`` are
         synthesised so a :class:`~pyramids.netcdf.ugrid.Network` can still be built -- the
         identifiers are labels, not geometry.
 
@@ -719,6 +752,8 @@ class _DeltaresReader:
         """
         network = _topology_variables(group).get(network_name)
         name = _as_str(network.get("branch_id")) if network else None
+        if name is None:
+            name = _branch_id_variable(group, network_name)
         if name is not None:
             try:
                 values = group.OpenMDArray(name).Read()

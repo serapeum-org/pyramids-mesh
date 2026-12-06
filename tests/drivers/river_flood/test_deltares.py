@@ -36,6 +36,7 @@ from pyramids_mesh.drivers.river_flood.delft3d import (
     DeltaresNetworkDriver,
     _as_str,
     _attr_map,
+    _branch_id_variable,
     _branch_offset_names,
     _contact_mesh_order,
     _DeltaresReader,
@@ -337,6 +338,36 @@ def test_a_1d_network_round_trips_through_the_driver_writer(tmp_path):
     assert np.allclose(back.mesh.node_x, ds.mesh.node_x)
     assert np.allclose(back.mesh.node_y, ds.mesh.node_y)
     assert back.epsg == 28992
+
+
+def test_a_1d_model_write_preserves_the_network1d_layer(tmp_path):
+    """D2: a 1D model written through the driver keeps its ``network1d`` branch layer.
+
+    Reading a Deltares 1D file as a ``MeshDataset`` now carries the ``network1d`` branch
+    layer on :attr:`MeshDataset.network` (built from the parse's branch arrays), so writing
+    it back through ``MeshDataset.io.to_file(path, driver="delft3d-1d")`` emits both the
+    ``mesh1d`` discretisation and the ``network1d`` layer -- pyramids-core 0.86.0 writes the
+    carried network when the caller passes none (#1752). The written file therefore re-reads
+    its branch layer as a ``Network`` (which it could not before: the write dropped it).
+    Serialisation is pyramids-core's (ADR-0005); the driver only carries the parsed layer
+    onto the dataset.
+    """
+    ds = _read_dataset(_KORTE)
+    source_net = Network.read_file(
+        str(_KORTE), driver="delft3d-1d", mesh_name="network1d"
+    )
+    assert ds.network is not None  # the read now carries the branch layer
+
+    out = tmp_path / "round_trip_with_network.nc"
+    ds.io.to_file(str(out), driver="delft3d-1d")
+
+    back_net = Network.read_file(str(out), driver="delft3d-1d", mesh_name="network1d")
+    assert isinstance(back_net, Network)
+    assert back_net.n_branch == source_net.n_branch
+    assert back_net.branch_ids.tolist() == source_net.branch_ids.tolist()
+    # the discretisation still round-trips alongside the branch layer
+    back = MeshDataset.read_file(str(out), driver="delft3d-1d")
+    assert (back.n_node, back.n_edge) == (ds.n_node, ds.n_edge)
 
 
 def test_a_coupled_1d2d_round_trips_through_the_driver_writer(tmp_path):
@@ -834,6 +865,37 @@ def test_contact_ids_reads_both_the_singular_and_plural_attribute_spellings():
     assert reader._contact_ids(
         both, {"contact_id": "sing", "contact_ids": "plur"}, 2
     ).tolist() == ["s0", "s1"]
+
+
+def test_branch_id_variable_finds_the_cf_role_tagged_array():
+    """``_branch_id_variable`` locates pyramids-core's ``cf_role: branch_id`` array.
+
+    The ``<network>_branch_id`` name is preferred so the right array is chosen when a file
+    carries more than one cf_role-tagged variable; otherwise the first such variable is
+    used, and ``None`` is returned when none is tagged (then positional ids are synthesised).
+    """
+    branch_attr = [_Attr("cf_role", "branch_id")]
+    preferred = _Group(
+        {
+            "network1d_branch_id": _Array(attrs=branch_attr),
+            "other_branch_id": _Array(attrs=branch_attr),
+        }
+    )
+    assert _branch_id_variable(preferred, "network1d") == "network1d_branch_id"
+
+    # no conventional name -> fall back to the FIRST cf_role: branch_id variable, and a
+    # later tagged variable does not displace it
+    only_other = _Group(
+        {
+            "odd_name_ids": _Array(attrs=branch_attr),
+            "later_ids": _Array(attrs=branch_attr),
+        }
+    )
+    assert _branch_id_variable(only_other, "network1d") == "odd_name_ids"
+
+    # nothing tagged -> None
+    none_tagged = _Group({"geom_x": _Array(attrs=[_Attr("cf_role", "something_else")])})
+    assert _branch_id_variable(none_tagged, "network1d") is None
 
 
 def test_crs_ignores_an_empty_crs_wkt():
