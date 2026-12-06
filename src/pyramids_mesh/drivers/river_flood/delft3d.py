@@ -696,7 +696,8 @@ class _DeltaresReader:
         polylines, per-branch vertex count and declared length come from
         :func:`_network_branch_geometry` -- the same raw arrays the node-coordinate
         reconstruction reads -- and the branch identifiers from the network topology's
-        ``branch_id``. These are carried on a
+        ``branch_id`` attribute or pyramids-core's ``cf_role: branch_id`` variable
+        (see :meth:`_branch_ids`). These are carried on a
         :class:`~pyramids_mesh._base.NetworkBranches` so
         :meth:`~pyramids_mesh._base.BaseDriver._construct_network_layer` can build a
         :class:`~pyramids.netcdf.ugrid.Network` (issue #135); the branch data model itself
