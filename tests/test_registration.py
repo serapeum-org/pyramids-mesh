@@ -81,6 +81,7 @@ DEPENDENCY_FREE_DRIVERS: set[str] = {
     "off",
     "gid",
     "riverflow2d",
+    "riverflow2d-results",
 }
 
 # Drivers gated behind an optional extra; present only when the extra is installed.

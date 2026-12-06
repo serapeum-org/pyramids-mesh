@@ -133,6 +133,7 @@ nav:
       - HEC-RAS 2D: reference/river_flood/hecras.md
       - FLO-2D (flood): reference/river_flood/flo2d.md
       - RiverFlow2D (.fed): reference/river_flood/riverflow2d.md
+      - RiverFlow2D (.textout results): reference/river_flood/riverflow2d-results.md
       - SRH-2D: reference/river_flood/srh2d.md
       - 2DM (SMS/TUFLOW): reference/river_flood/2dm.md
       - DAT (SMS results): reference/river_flood/dat.md

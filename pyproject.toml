@@ -223,6 +223,7 @@ stl = "pyramids_mesh.drivers.geometry.stl:StlDriver"
 off = "pyramids_mesh.drivers.geometry.off:OffDriver"
 gid = "pyramids_mesh.drivers.river_flood.gid:GidDriver"
 riverflow2d = "pyramids_mesh.drivers.river_flood.riverflow2d:RiverFlow2dDriver"
+riverflow2d-results = "pyramids_mesh.drivers.river_flood.riverflow2d_results:RiverFlow2dResultsDriver"
 
 
 [project.urls]
