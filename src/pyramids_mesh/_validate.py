@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import warnings
 from dataclasses import replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 
@@ -131,6 +131,10 @@ def validate_and_normalise(parsed: ParsedMesh) -> ParsedMesh:
             ...     print(str(error).split(";")[0])
             this mesh declares topology_dimension 2 but no faces
     """
+    if parsed.cells is not None:
+        # A 3-D unstructured cell parse (#221): nodes x/y/z + a cell->node connectivity, no
+        # faces and no 2-D winding. Normalise the cell connectivity like faces and return.
+        return _normalise_cells(parsed)
     if parsed.faces is None and parsed.topology_dimension != 1:
         # Caught here rather than left to construction, which accepted it: the mesh came
         # back carrying a 0-d object array for its connectivity, and the IndexError only
@@ -192,6 +196,46 @@ def validate_and_normalise(parsed: ParsedMesh) -> ParsedMesh:
         fill_value=-1,
         start_index=0,
         original_start_index=writer_base,
+    )
+
+
+def _normalise_cells(parsed: ParsedMesh) -> ParsedMesh:
+    """Normalise a 3-D unstructured cell parse (``cells`` + ``node_z``).
+
+    Mirrors the 2-D path for the cell->node connectivity -- rectangularity check, re-basing
+    to 0-based, ``fill_value`` to ``-1``, ``original_start_index`` carrying the writer base --
+    but requires ``node_z`` (a 3-D mesh has elevation) and runs no 2-D winding fix.
+
+    Args:
+        parsed: The parse with ``cells`` set.
+
+    Returns:
+        ParsedMesh: A copy with the cell connectivity 0-based and index bases settled.
+
+    Raises:
+        ValueError: If the cell connectivity is ragged or ``node_z`` is absent.
+    """
+    _require_rectangular(parsed.cells, "cells")
+    if parsed.node_z is None:
+        raise ValueError("a 3-D cell mesh needs node_z (node elevations)")
+    n_node = int(np.asarray(parsed.node_x).shape[0])
+    cells = _normalise_connectivity(
+        parsed.cells, parsed.start_index, parsed.fill_value, n_node, "cells"
+    )
+    writer_base = parsed.start_index
+    if parsed.original_start_index is not None:
+        writer_base = parsed.original_start_index
+    # cast: dataclasses.replace is typed as the generic DataclassInstance, so spell out that
+    # replacing a ParsedMesh yields a ParsedMesh (SonarCloud S3800).
+    return cast(
+        "ParsedMesh",
+        replace(
+            parsed,
+            cells=cells,
+            fill_value=-1,
+            start_index=0,
+            original_start_index=writer_base,
+        ),
     )
 
 

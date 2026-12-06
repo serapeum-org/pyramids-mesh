@@ -28,6 +28,7 @@ from pyramids.netcdf.ugrid import (
     Mesh1d,
     Mesh1d2d,
     Mesh2d,
+    Mesh3d,
     MeshDataset,
     MeshGroup,
     MeshTopologyInfo,
@@ -334,8 +335,14 @@ class ParsedMesh:
             sets -- attached to the built 2D dataset; empty when the format or parse has
             none. A 1D (``Mesh1d``) result carries topology and a CRS only, so groups are
             dropped there.
-        topology_dimension: ``2`` for a mesh, ``1`` for a network.
+        topology_dimension: ``2`` for a mesh, ``1`` for a network, ``3`` for a cell mesh.
         mesh_name: The topology name to build under.
+        cells: A 3-D unstructured cell->node connectivity, ``(n_cell, max_nodes)``,
+            fill-padded; ``None`` for a 2-D/1-D parse. When set the result is a
+            :class:`~pyramids.netcdf.ugrid.Mesh3d` built from ``node_x``/``node_y``/``node_z``
+            and these cells, so ``node_z`` is required (issue #221).
+        cell_types: Optional per-cell element-type tag, ``(n_cell,)``, carried onto the
+            ``Mesh3d``; ``None`` leaves the cell types unset.
         network_branches: The 1D branch (``network1d``) layer, when the file carries one
             and the driver offers it under :attr:`BaseDriver.network_mesh_name`; ``None``
             otherwise. Selected by ``mesh_name`` into a
@@ -359,6 +366,12 @@ class ParsedMesh:
     network_branches: NetworkBranches | None = None
     coupled: CoupledSurface | None = None
     volume: VolumeLayers | None = None
+    # A genuinely 3-D unstructured cell topology (#221): when set, the parse builds a
+    # pyramids ``Mesh3d`` (nodes x/y/z + this cell->node connectivity), not a 2-D surface.
+    # ``cells`` is fill-padded ragged like ``faces`` and shares ``start_index`` /
+    # ``fill_value``; ``node_z`` is required; ``cell_types`` is the optional per-cell tag.
+    cells: np.ndarray | None = None
+    cell_types: np.ndarray | None = None
     fill_value: int = -1
     start_index: int = 0
     original_start_index: int | None = None
@@ -706,7 +719,7 @@ class BaseDriver:
 
     def _construct(
         self, parsed: ParsedMesh, *, path: str, mesh_name: str | None
-    ) -> MeshDataset | Mesh1d | Network | Mesh1d2d:
+    ) -> MeshDataset | Mesh1d | Network | Mesh1d2d | Mesh3d:
         """Build pyramids objects from a validated :class:`ParsedMesh`.
 
         Args:
@@ -715,7 +728,8 @@ class BaseDriver:
             mesh_name: The topology name to build under; defaults to the parsed name.
 
         Returns:
-            MeshDataset | Mesh1d | Network | Mesh1d2d: A ``Network`` for the ``network1d``
+            MeshDataset | Mesh1d | Network | Mesh1d2d | Mesh3d: A ``Mesh3d`` for a 3-D
+                unstructured cell parse (``cells`` set), a ``Network`` for the ``network1d``
                 branch layer, a ``Mesh1d2d`` for a coupled 1D2D file, a bare ``Mesh1d`` or
                 a ``MeshDataset`` for a 1D topology, else a ``MeshDataset`` surface.
         """
@@ -728,6 +742,11 @@ class BaseDriver:
         # silently ignored on a coupled or branch-layer read.
         if mesh_name is not None:
             self._require_offered(mesh_name, path)
+        # A genuinely 3-D unstructured cell parse (nodes x/y/z + a cell->node connectivity)
+        # comes back as a Mesh3d (#221), not a 2-D surface -- it has no faces and the 2-D
+        # paths below would reject it.
+        if parsed.cells is not None:
+            return self._construct_mesh3d(parsed, node_x, node_y)
         # The 1D branch (network1d) layer is a separate object from the mesh1d
         # discretisation this same parse describes: naming it returns the branches as a
         # Network (issue #135), not the computational Mesh1d. Gated on a parsed branch
@@ -1018,6 +1037,44 @@ class BaseDriver:
             topology_info=topology_info,
             crs_wkt=crs_wkt,
             file_name=str(path),
+        )
+
+    def _construct_mesh3d(
+        self, parsed: ParsedMesh, node_x: np.ndarray, node_y: np.ndarray
+    ) -> Mesh3d:
+        """Build a :class:`~pyramids.netcdf.ugrid.Mesh3d` from a 3-D unstructured parse.
+
+        The parse carries node ``x``/``y``/``z`` and a fill-padded ragged cell->node
+        connectivity (``parsed.cells``), already re-based to 0-based by
+        :func:`~pyramids_mesh._validate.validate_and_normalise`. ``cell_types`` rides along
+        when the driver tagged each cell; the CRS is carried through unchanged.
+
+        Args:
+            parsed: The validated, normalised 3-D cell parse (``cells`` and ``node_z`` set).
+            node_x: Node x-coordinates as float64.
+            node_y: Node y-coordinates as float64.
+
+        Returns:
+            Mesh3d: The unstructured cell mesh.
+        """
+        cell_conn = Connectivity(
+            data=np.asarray(parsed.cells),
+            fill_value=-1,
+            # The UGRID term for a 3-D cell topology is volume_node_connectivity -- the
+            # cf_role pyramids-core's own Mesh3d.from_arrays / to_file use when serialising.
+            cf_role="volume_node_connectivity",
+            original_start_index=_recorded_start_index(parsed),
+        )
+        cell_types = (
+            None if parsed.cell_types is None else np.asarray(parsed.cell_types)
+        )
+        return Mesh3d(
+            node_x,
+            node_y,
+            np.asarray(parsed.node_z, dtype=np.float64),
+            cell_node_connectivity=cell_conn,
+            cell_types=cell_types,
+            crs=parsed.crs,
         )
 
     def _construct_dataset(
