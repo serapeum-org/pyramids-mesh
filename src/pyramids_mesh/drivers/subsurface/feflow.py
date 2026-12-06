@@ -108,11 +108,13 @@ class FeflowDriver(BaseDriver):
         - **Node ids are 1-based.** Connectivity is resolved to 0-based and the base
           recorded for a writer. A mixed-valence deck pads short rows; a single-valence
           deck (the triangular test fixture) pads nothing.
-        - **No CRS.** A ``.fem`` file may carry an optional ``GeoCS`` block (a
-          ``GeoCS_crswkt`` authority string); this reader does not interpret it, so ``crs``
-          is ``None``. Node coordinates are returned in the file's own frame: the ``SCALE``
-          statement's per-axis scale/offset is applied to recover them from the stored
-          ``COOR`` values, as the FEFLOW format specifies.
+        - **CRS from ``GeoCS``.** A populated ``GeoCS=`` option value is read and normalised to
+          WKT via GDAL's ``SetFromUserInput`` (it accepts an ``epsg:`` authority string, WKT,
+          PROJ4, PROJ-JSON or ESRI ``.prj`` text); an empty value -- which is every public
+          sample -- or one GDAL cannot interpret leaves ``crs`` as ``None``. Node coordinates
+          are returned in the file's own frame: the ``SCALE`` statement's per-axis
+          scale/offset is applied to recover them from the stored ``COOR`` values, as the
+          FEFLOW format specifies.
         - **``.fem`` is shared with Nastran.** ``can_open`` keys on the ``PROBLEM:`` /
           ``CLASS`` signature so a Nastran deck sharing the suffix is declined rather than
           mis-parsed.
@@ -294,6 +296,10 @@ class _FeflowReader:
 
     def __init__(self, path: str) -> None:
         self.path = path
+        # The raw ``GeoCS=`` option value, captured verbatim during the section scan (the
+        # section keyword logic upper-cases and splits on spaces, which would mangle a WKT or
+        # PROJ4 value, so it is read off the raw line instead). ``None`` until seen.
+        self._geocs: str | None = None
 
     def build(self) -> ParsedMesh:
         """Read the sections and build the finite-element surface mesh.
@@ -352,7 +358,7 @@ class _FeflowReader:
             start_index=1,  # NODE ids are 1-based; pyramids re-bases and records the base
             original_start_index=1,
             node_z=node_z,
-            crs=None,
+            crs=self._parse_crs(),
             variables=self._parse_data_variables(sections, n_nodes, n_elements),
             global_attributes={"source": "DHI FEFLOW .fem"},
             topology_dimension=2,
@@ -513,7 +519,7 @@ class _FeflowReader:
             fill_value=_FILL,
             start_index=1,
             original_start_index=1,
-            crs=None,
+            crs=self._parse_crs(),
             variables={},
             global_attributes={"source": "DHI FEFLOW .fem (layered)"},
             topology_dimension=2,
@@ -559,6 +565,9 @@ class _FeflowReader:
                     line = raw.strip()
                     if not line:
                         continue
+                    if line[:6].lower() == "geocs=":
+                        # Capture the CRS value verbatim (case and spaces preserved).
+                        self._geocs = line[6:].strip() or None
                     if line[0].isalpha() or line[0] == "_":
                         current = line.split()[0].upper().rstrip(":")
                         if current == _BINARY:
@@ -576,6 +585,36 @@ class _FeflowReader:
                 f"{self.path!r} could not be read as a FEFLOW .fem file: {error}"
             ) from error
         return sections
+
+    def _parse_crs(self) -> str | None:
+        """Return the deck's CRS as WKT, or ``None`` when absent or unparseable.
+
+        The ``GeoCS=`` option value (captured in :meth:`_read_sections`) is, per DHI's ``ifm``
+        API, one of several interchangeable encodings -- an authority string (``epsg:4326``),
+        WKT, a PROJ4 string, PROJ-JSON, or ESRI ``.prj`` text. GDAL's
+        ``SpatialReference.SetFromUserInput`` accepts all of them, so the raw value is handed
+        to it and re-exported as WKT (the form :func:`~pyramids_mesh._base._crs_wkt_from`
+        passes straight through). An empty value, or one GDAL cannot interpret, yields ``None``
+        rather than a wrong projection.
+
+        ``osgeo`` is the copy pyramids vendors (already on ``sys.path`` from ``import
+        pyramids``); the import is kept inside the method so this package never grows a
+        top-level GDAL import.
+
+        Returns:
+            str | None: The CRS as a WKT string, or ``None`` when there is no usable ``GeoCS``.
+        """
+        if not self._geocs:
+            return None
+        from osgeo import osr
+
+        srs = osr.SpatialReference()
+        try:
+            if srs.SetFromUserInput(self._geocs) != 0:
+                return None
+        except (RuntimeError, ValueError):
+            return None
+        return srs.ExportToWkt() or None
 
     def _dimens_counts(self, lines: list[str]) -> tuple[int, int]:
         """Read ``(n_nodes, n_elements)`` from the ``DIMENS`` row, ignoring the valence.
