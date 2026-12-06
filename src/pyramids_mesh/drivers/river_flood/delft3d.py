@@ -834,10 +834,15 @@ class _DeltaresReader:
     def _contact_ids(self, group, attributes: dict, count: int) -> np.ndarray | None:
         """Return per-contact identifiers, or ``None`` when absent or unreadable.
 
-        The contact topology's ``contact_id`` attribute names a string array of one id per
-        contact. It is carried only when present, readable and one-per-contact; anything
-        else yields ``None`` (the positional index is then used in exports). Ids are
-        labels, so a missing or odd array never fails the read.
+        An attribute on the contact variable names a string array of one id per contact.
+        Two spellings occur in the wild and both are accepted: Deltares / D-HYDRO
+        ``*_net.nc`` files write ``contact_id`` (singular), while
+        :meth:`pyramids.netcdf.ugrid.Mesh1d2d.to_file` writes ``contact_ids`` (plural,
+        pyramids-core >=0.86.0) -- so a coupled model round-trips through the driver with
+        its ids intact. The singular spelling wins when both are present. The array is
+        carried only when present, readable and one-per-contact; anything else yields
+        ``None`` (the positional index is then used in exports). Ids are labels, so a
+        missing or odd array never fails the read.
 
         Args:
             group: The NetCDF root group.
@@ -847,7 +852,9 @@ class _DeltaresReader:
         Returns:
             np.ndarray | None: One id per contact, or ``None``.
         """
-        id_name = _as_str(attributes.get("contact_id"))
+        id_name = _as_str(attributes.get("contact_id")) or _as_str(
+            attributes.get("contact_ids")
+        )
         if id_name is None:
             return None
         try:

@@ -351,8 +351,8 @@ def test_a_coupled_1d2d_round_trips_through_the_driver_writer(tmp_path):
     pins that a model read through the ``delft3d-1d`` driver round-trips through that writer
     and re-reads through the driver equal: the mesh1d channel, the nine-face Mesh2d, and the
     three ``link1d2d`` contacts with their 1D-node/2D-face mapping all survive. (The
-    per-contact *identifiers* do not yet survive the write -- an upstream fidelity gap pinned
-    separately by :func:`test_coupled_1d2d_write_drops_contact_ids_upstream_gap`.)
+    per-contact *identifiers* survive too, as of pyramids-core 0.86.0; that is pinned
+    separately by :func:`test_coupled_1d2d_write_preserves_contact_ids`.)
     """
     model = Mesh1d2d.read_file(str(_UGRID_1D2D), driver="delft3d-1d")
     out = tmp_path / "round_trip_1d2d.nc"
@@ -378,26 +378,23 @@ def test_a_coupled_1d2d_round_trips_through_the_driver_writer(tmp_path):
     assert back.contact_2d_face.tolist() == model.contact_2d_face.tolist()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="pyramids-core#1751: Mesh1d2d.to_file drops contact_ids; this XPASSes when fixed upstream",
-)
-def test_coupled_1d2d_write_drops_contact_ids_upstream_gap(tmp_path):
-    """D1 tripwire: the coupled write does not yet preserve the per-contact identifiers.
+def test_coupled_1d2d_write_preserves_contact_ids(tmp_path):
+    """D1: the per-contact identifiers survive a coupled-model round trip through the driver.
 
-    ``Mesh1d2d.to_file`` (pyramids-core 0.85.0) writes the contact connectivity but not the
-    ``link1d2d`` identifier strings, so a round-tripped model comes back with
-    ``contact_ids is None`` (pyramids-core#1751). Serialization is pyramids-core's job
-    (ADR-0005), so the fix is upstream, not here. This is ``xfail(strict=True)`` rather than
-    an inverted assertion: it flips to XPASS the moment the upstream writer preserves the
-    identifiers, signalling that the floor can gain the fidelity guarantee.
+    pyramids-core 0.86.0 made :meth:`~pyramids.netcdf.ugrid.Mesh1d2d.to_file` serialise the
+    ``link1d2d`` identifier strings (pyramids-core#1751, the write half) -- it emits a
+    ``link1d2d_ids`` array and a ``contact_ids`` (plural) attribute pointing at it. The
+    ``delft3d-1d`` reader surfaces them back onto :attr:`Mesh1d2d.contact_ids` because
+    :meth:`DeltaresNetworkDriver._contact_ids` accepts that plural spelling as well as the
+    singular ``contact_id`` real D-HYDRO files use. Together the two give a lossless
+    ``contact_ids`` round trip, which this test pins; before 0.86.0 the writer dropped the
+    ids and this was a strict-xfail tripwire.
     """
     model = Mesh1d2d.read_file(str(_UGRID_1D2D), driver="delft3d-1d")
     assert model.contact_ids is not None  # present on read
     out = tmp_path / "round_trip_1d2d_ids.nc"
     model.to_file(str(out))
     back = Mesh1d2d.read_file(str(out), driver="delft3d-1d")
-    # XFAIL today: contact_ids is None after the round trip (the identifiers are dropped)
     assert back.contact_ids is not None
     assert [str(c) for c in back.contact_ids] == [str(c) for c in model.contact_ids]
 
@@ -813,7 +810,7 @@ def test_two_d_mesh_declines_fewer_than_two_node_coordinates():
 
 
 def test_contact_ids_returns_none_when_absent_unreadable_or_miscounted():
-    """``_contact_ids`` yields ``None`` when ``contact_id`` is missing, unreadable, or has
+    """``_contact_ids`` yields ``None`` when the id attribute is missing, unreadable, or has
     the wrong length -- ids are optional labels (#133)."""
     reader = _reader()
     assert reader._contact_ids(_Group({}), {}, 2) is None
@@ -821,6 +818,22 @@ def test_contact_ids_returns_none_when_absent_unreadable_or_miscounted():
     assert reader._contact_ids(raises, {"contact_id": "cids"}, 2) is None
     mismatch = _Group({"cids": _Array(read=["only-one"])})
     assert reader._contact_ids(mismatch, {"contact_id": "cids"}, 2) is None
+
+
+def test_contact_ids_reads_both_the_singular_and_plural_attribute_spellings():
+    """``_contact_ids`` accepts ``contact_id`` (Deltares files) and ``contact_ids`` (the
+    plural spelling pyramids-core 0.86.0's ``Mesh1d2d.to_file`` writes); the singular wins
+    when both are present."""
+    reader = _reader()
+    group = _Group({"ids": _Array(read=["a", "b"])})
+    assert reader._contact_ids(group, {"contact_id": "ids"}, 2).tolist() == ["a", "b"]
+    assert reader._contact_ids(group, {"contact_ids": "ids"}, 2).tolist() == ["a", "b"]
+    both = _Group(
+        {"sing": _Array(read=["s0", "s1"]), "plur": _Array(read=["p0", "p1"])}
+    )
+    assert reader._contact_ids(
+        both, {"contact_id": "sing", "contact_ids": "plur"}, 2
+    ).tolist() == ["s0", "s1"]
 
 
 def test_crs_ignores_an_empty_crs_wkt():
