@@ -77,6 +77,12 @@ def test_layer_z_from_elev_i_is_bottom_first(tmp_path):
     assert parsed.volume.layer_z.tolist() == [-12.5, -7.5, -2.5]
 
 
+def test_layer_z_is_none_without_an_elev_i_section(tmp_path):
+    """_layer_z returns None when the deck carries no ELEV_I (the build path never hits this)."""
+    reader = _FeflowReader(str(tmp_path / "x.fem"))
+    assert reader._layer_z({}, [[1, 2, 3]], 3, 2) is None
+
+
 def test_multi_layer_prism_stacks_cells_in_the_one_column(tmp_path):
     """L=3: the footprint is still one triangle; the column owns three stacked cells."""
     parsed = _reader(tmp_path, _one_column_prisms(3)).build()
