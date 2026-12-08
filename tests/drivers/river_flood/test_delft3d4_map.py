@@ -72,17 +72,40 @@ def test_results_are_node_variables_over_time():
     assert np.allclose(s1[1], -1.5)
 
 
-def test_non_real_and_3d_layered_series_fields_are_skipped():
-    """Only 2-D REAL map-series fields are attached: a non-REAL field and a 3-D field are skipped.
+def test_a_non_real_series_field_is_skipped():
+    """A non-REAL map-series field is not a result and is skipped; REAL fields are kept.
 
-    The synthetic map series carries ``S1`` (2-D REAL, kept), ``KFU`` (a non-REAL integer field)
-    and ``R1`` (a 3-D ``(NMAX, MMAX, KMAX)`` layered field). Skipping the layered field is the
-    D7 boundary -- the vertical-layer read gap tracked as pyramids-core#1743.
+    The synthetic map series carries ``S1`` (2-D REAL, kept), ``R1`` (3-D layered REAL, kept --
+    see :func:`test_a_3d_layered_series_field_is_attached_with_a_layer_axis`) and ``KFU`` (a
+    non-REAL integer field, skipped).
     """
     ds = MeshDataset.read_file(str(_TRIM), driver="delft3d-4-map")
     assert "S1" in ds.variable_names
     assert "KFU" not in ds.variable_names  # non-REAL field skipped
-    assert "R1" not in ds.variable_names  # 3-D layered field skipped (D7)
+
+
+def test_a_3d_layered_series_field_is_attached_with_a_layer_axis():
+    """D8: a 3-D ``(NMAX, MMAX, KMAX)`` REAL map-series field attaches as ``(time, layer, node)``.
+
+    ``R1`` is read onto the kept active nodes with its layer axis preserved: the dataset reports
+    ``n_layer`` and the array is ``(n_time, n_layer, n_node)``. The fixture fills ``R1`` with
+    ``1000*t + 100*k + flat_grid_index``, so the per-node deltas pin the time and layer axes and
+    the layer-0/time-0 values pin the active-node selection (the inactive flat index 0 is dropped).
+    """
+    ds = MeshDataset.read_file(str(_TRIM), driver="delft3d-4-map")
+    assert "R1" in ds.variable_names
+    assert ds.n_layer == 2
+    r1 = np.asarray(ds["R1"].data)
+    assert r1.shape == (2, 2, ds.n_node)  # (time, layer, node); n_node == 11
+    assert ds["R1"].has_time is True
+    # the 11 active grid points (flat 1..11) are selected; the inactive flat index 0 is dropped
+    assert sorted(r1[0, 0].tolist()) == list(range(1, 12))
+    assert np.allclose(
+        r1[0, 1] - r1[0, 0], 100.0
+    )  # layer axis: layer 1 == layer 0 + 100
+    assert np.allclose(
+        r1[1, 0] - r1[0, 0], 1000.0
+    )  # time axis: step 1 == step 0 + 1000
 
 
 def test_kcs_mask_rides_along_as_a_node_variable():
