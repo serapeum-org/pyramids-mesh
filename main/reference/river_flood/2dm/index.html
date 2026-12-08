@@ -948,6 +948,8 @@
       
         
       
+        
+      
     
     
     
@@ -1095,6 +1097,34 @@
     
   
     RiverFlow2D (.fed)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../riverflow2d-results/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    RiverFlow2D (.textout results)
   
 
     
@@ -3432,7 +3462,7 @@ a larger one is refused rather than allocated.</p>
   <code>lazy_data</code> is not declared.</li>
 </ul>
 <h2 id="writing"><a class="toclink" href="#writing">Writing</a><a class="headerlink" href="#writing" title="Permanent link">#</a></h2>
-<p><code>MeshDataset.to_file("out.2dm", driver="2dm")</code> writes the mesh back. It emits <code>MESH2D</code>,
+<p><code>mesh.io.to_file("out.2dm", driver="2dm")</code> writes the mesh back. It emits <code>MESH2D</code>,
 one <code>ND</code> per node, and one <code>E3T</code>/<code>E4Q</code>/<code>E6T</code> per face — the element keyword chosen from
 the face's <strong>real</strong> vertex count, ignoring <code>-1</code> fill.</p>
 <ul>
@@ -3451,8 +3481,8 @@ the face's <strong>real</strong> vertex count, ignoring <code>-1</code> fill.</p
 <div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pyramids.netcdf.ugrid</span><span class="w"> </span><span class="kn">import</span> <span class="n">MeshDataset</span>
 <a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>
 <a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="n">mesh</span> <span class="o">=</span> <span class="n">MeshDataset</span><span class="o">.</span><span class="n">read_file</span><span class="p">(</span><span class="s2">"domain.2dm"</span><span class="p">)</span>
-<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="n">mesh</span><span class="o">.</span><span class="n">to_file</span><span class="p">(</span><span class="s2">"copy.2dm"</span><span class="p">,</span> <span class="n">driver</span><span class="o">=</span><span class="s2">"2dm"</span><span class="p">)</span>              <span class="c1"># exact round trip</span>
-<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="n">mesh</span><span class="o">.</span><span class="n">to_file</span><span class="p">(</span><span class="s2">"small.2dm"</span><span class="p">,</span> <span class="n">driver</span><span class="o">=</span><span class="s2">"2dm"</span><span class="p">,</span> <span class="n">precision</span><span class="o">=</span><span class="mi">8</span><span class="p">)</span>  <span class="c1"># 8 significant digits</span>
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="n">mesh</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">to_file</span><span class="p">(</span><span class="s2">"copy.2dm"</span><span class="p">,</span> <span class="n">driver</span><span class="o">=</span><span class="s2">"2dm"</span><span class="p">)</span>              <span class="c1"># exact round trip</span>
+<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="n">mesh</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">to_file</span><span class="p">(</span><span class="s2">"small.2dm"</span><span class="p">,</span> <span class="n">driver</span><span class="o">=</span><span class="s2">"2dm"</span><span class="p">,</span> <span class="n">precision</span><span class="o">=</span><span class="mi">8</span><span class="p">)</span>  <span class="c1"># 8 significant digits</span>
 </code></pre></div>
 
 

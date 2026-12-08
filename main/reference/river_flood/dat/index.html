@@ -948,6 +948,8 @@
       
         
       
+        
+      
     
     
     
@@ -1095,6 +1097,34 @@
     
   
     RiverFlow2D (.fed)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../riverflow2d-results/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    RiverFlow2D (.textout results)
   
 
     
@@ -3507,7 +3537,7 @@ already have rather than opened on its own.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pyramids.netcdf.ugrid</span><span class="w"> </span><span class="kn">import</span> <span class="n">MeshDataset</span>
 <a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>
 <a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="n">dataset</span> <span class="o">=</span> <span class="n">MeshDataset</span><span class="o">.</span><span class="n">read_file</span><span class="p">(</span><span class="s2">"domain.2dm"</span><span class="p">)</span>
-<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="n">with_results</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">attach_data</span><span class="p">(</span><span class="s2">"depth.dat"</span><span class="p">)</span>
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="n">with_results</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">variables</span><span class="o">.</span><span class="n">attach_data</span><span class="p">(</span><span class="s2">"depth.dat"</span><span class="p">)</span>
 </code></pre></div>
 <h2 id="the-element-count-check-is-the-whole-safeguard"><a class="toclink" href="#the-element-count-check-is-the-whole-safeguard">The element-count check is the whole safeguard</a><a class="headerlink" href="#the-element-count-check-is-the-whole-safeguard" title="Permanent link">#</a></h2>
 <p>Nothing inside a DAT file identifies the mesh it belongs to — no name, no checksum, no topology
@@ -3657,7 +3687,7 @@ variable name.</p>
 <p>DAT carries values and no topology -- it is a results-only format --
 so this driver declares <code>needs_mesh</code> and implements <code>read_data</code> instead of
 <code>read</code>. The values attach to a mesh the caller already holds, through
-<code>MeshDataset.read_file("domain.2dm").attach_data("depth.dat")</code>.</p>
+<code>MeshDataset.read_file("domain.2dm").variables.attach_data("depth.dat")</code>.</p>
 <p>Two dialects are supported. The <strong>new</strong> one opens with a <code>DATASET</code> card; the
 <strong>old</strong> one has no such line and is recognised by <code>SCALAR</code>, <code>VECTOR</code>, <code>TS</code> or
 <code>TIMEUNITS</code> appearing in the file. They differ in <code>TS</code> arity, which is why the
@@ -3724,8 +3754,8 @@ with tempfile.TemporaryDirectory() as directory:
 ...     dat_path = os.path.join(directory, "depth.dat")
 ...     build_minimal_fixture(mesh_path)
 ...     build_minimal_fixture_dat(dat_path)
-...     attached = MeshDataset.read_file(mesh_path).attach_data(dat_path)
-sorted(attached.data_variable_names)
+...     attached = MeshDataset.read_file(mesh_path).variables.attach_data(dat_path)
+sorted(attached.variable_names)
 ['depth', 'material', 'node_z']
 depth = attached.get("depth")
 depth.location, depth.shape
@@ -3773,7 +3803,7 @@ with tempfile.TemporaryDirectory() as directory:
 ...         print("NAME depth", file=handle)
 ...         print("ENDDS", file=handle)
 ...     try:
-...         MeshDataset.read_file(mesh_path).attach_data(dat_path)
+...         MeshDataset.read_file(mesh_path).variables.attach_data(dat_path)
 ...     except ValueError as error:
 ...         print(str(error).split(": ")[-1])
 declares ND 9 but the mesh has 4 nodes</p>
@@ -4116,7 +4146,7 @@ declares ND 9 but the mesh has 4 nodes</p>
 <a id="__codelineno-0-511" name="__codelineno-0-511"></a><span class="sd">    DAT carries values and no topology -- it is a results-only format --</span>
 <a id="__codelineno-0-512" name="__codelineno-0-512"></a><span class="sd">    so this driver declares ``needs_mesh`` and implements ``read_data`` instead of</span>
 <a id="__codelineno-0-513" name="__codelineno-0-513"></a><span class="sd">    ``read``. The values attach to a mesh the caller already holds, through</span>
-<a id="__codelineno-0-514" name="__codelineno-0-514"></a><span class="sd">    ``MeshDataset.read_file("domain.2dm").attach_data("depth.dat")``.</span>
+<a id="__codelineno-0-514" name="__codelineno-0-514"></a><span class="sd">    ``MeshDataset.read_file("domain.2dm").variables.attach_data("depth.dat")``.</span>
 <a id="__codelineno-0-515" name="__codelineno-0-515"></a>
 <a id="__codelineno-0-516" name="__codelineno-0-516"></a><span class="sd">    Two dialects are supported. The **new** one opens with a ``DATASET`` card; the</span>
 <a id="__codelineno-0-517" name="__codelineno-0-517"></a><span class="sd">    **old** one has no such line and is recognised by ``SCALAR``, ``VECTOR``, ``TS`` or</span>
@@ -4175,8 +4205,8 @@ declares ND 9 but the mesh has 4 nodes</p>
 <a id="__codelineno-0-570" name="__codelineno-0-570"></a><span class="sd">            ...     dat_path = os.path.join(directory, "depth.dat")</span>
 <a id="__codelineno-0-571" name="__codelineno-0-571"></a><span class="sd">            ...     build_minimal_fixture(mesh_path)</span>
 <a id="__codelineno-0-572" name="__codelineno-0-572"></a><span class="sd">            ...     build_minimal_fixture_dat(dat_path)</span>
-<a id="__codelineno-0-573" name="__codelineno-0-573"></a><span class="sd">            ...     attached = MeshDataset.read_file(mesh_path).attach_data(dat_path)</span>
-<a id="__codelineno-0-574" name="__codelineno-0-574"></a><span class="sd">            &gt;&gt;&gt; sorted(attached.data_variable_names)</span>
+<a id="__codelineno-0-573" name="__codelineno-0-573"></a><span class="sd">            ...     attached = MeshDataset.read_file(mesh_path).variables.attach_data(dat_path)</span>
+<a id="__codelineno-0-574" name="__codelineno-0-574"></a><span class="sd">            &gt;&gt;&gt; sorted(attached.variable_names)</span>
 <a id="__codelineno-0-575" name="__codelineno-0-575"></a><span class="sd">            ['depth', 'material', 'node_z']</span>
 <a id="__codelineno-0-576" name="__codelineno-0-576"></a><span class="sd">            &gt;&gt;&gt; depth = attached.get("depth")</span>
 <a id="__codelineno-0-577" name="__codelineno-0-577"></a><span class="sd">            &gt;&gt;&gt; depth.location, depth.shape</span>
@@ -4212,7 +4242,7 @@ declares ND 9 but the mesh has 4 nodes</p>
 <a id="__codelineno-0-607" name="__codelineno-0-607"></a><span class="sd">            ...         print("NAME depth", file=handle)</span>
 <a id="__codelineno-0-608" name="__codelineno-0-608"></a><span class="sd">            ...         print("ENDDS", file=handle)</span>
 <a id="__codelineno-0-609" name="__codelineno-0-609"></a><span class="sd">            ...     try:</span>
-<a id="__codelineno-0-610" name="__codelineno-0-610"></a><span class="sd">            ...         MeshDataset.read_file(mesh_path).attach_data(dat_path)</span>
+<a id="__codelineno-0-610" name="__codelineno-0-610"></a><span class="sd">            ...         MeshDataset.read_file(mesh_path).variables.attach_data(dat_path)</span>
 <a id="__codelineno-0-611" name="__codelineno-0-611"></a><span class="sd">            ...     except ValueError as error:</span>
 <a id="__codelineno-0-612" name="__codelineno-0-612"></a><span class="sd">            ...         print(str(error).split(": ")[-1])</span>
 <a id="__codelineno-0-613" name="__codelineno-0-613"></a><span class="sd">            declares ND 9 but the mesh has 4 nodes</span>
@@ -4224,7 +4254,7 @@ declares ND 9 but the mesh has 4 nodes</p>
 <a id="__codelineno-0-619" name="__codelineno-0-619"></a>    <span class="n">api_version</span> <span class="o">=</span> <span class="n">MESH_DRIVER_API_VERSION</span>
 <a id="__codelineno-0-620" name="__codelineno-0-620"></a>    <span class="c1"># `needs_mesh` is what makes `read_data` the entry point rather than `read`: the</span>
 <a id="__codelineno-0-621" name="__codelineno-0-621"></a>    <span class="c1"># format carries no topology, so the mesh has to come from the caller.</span>
-<a id="__codelineno-0-622" name="__codelineno-0-622"></a>    <span class="c1"># `write_mesh` is declared because `MeshDataset.to_file` dispatches every driver</span>
+<a id="__codelineno-0-622" name="__codelineno-0-622"></a>    <span class="c1"># `write_mesh` is declared because `MeshDataset.io.to_file` dispatches every driver</span>
 <a id="__codelineno-0-623" name="__codelineno-0-623"></a>    <span class="c1"># write through it; `write()` here writes the per-element value groups, not a mesh</span>
 <a id="__codelineno-0-624" name="__codelineno-0-624"></a>    <span class="c1"># (DAT carries no topology), and `write_data` marks that the data variables are</span>
 <a id="__codelineno-0-625" name="__codelineno-0-625"></a>    <span class="c1"># persisted so `to_file` does not warn that they were dropped.</span>
@@ -4284,7 +4314,7 @@ declares ND 9 but the mesh has 4 nodes</p>
 <a id="__codelineno-0-679" name="__codelineno-0-679"></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
 <a id="__codelineno-0-680" name="__codelineno-0-680"></a>            <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2"> carries values but no mesh, so it has no read(); attach it to "</span>
 <a id="__codelineno-0-681" name="__codelineno-0-681"></a>            <span class="sa">f</span><span class="s2">"a mesh you already have with "</span>
-<a id="__codelineno-0-682" name="__codelineno-0-682"></a>            <span class="sa">f</span><span class="s2">"MeshDataset.read_file(mesh_path).attach_data(</span><span class="si">{</span><span class="n">path</span><span class="si">!r}</span><span class="s2">)"</span>
+<a id="__codelineno-0-682" name="__codelineno-0-682"></a>            <span class="sa">f</span><span class="s2">"MeshDataset.read_file(mesh_path).variables.attach_data(</span><span class="si">{</span><span class="n">path</span><span class="si">!r}</span><span class="s2">)"</span>
 <a id="__codelineno-0-683" name="__codelineno-0-683"></a>        <span class="p">)</span>
 <a id="__codelineno-0-684" name="__codelineno-0-684"></a>
 <a id="__codelineno-0-685" name="__codelineno-0-685"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">read_data</span><span class="p">(</span>
@@ -4357,7 +4387,7 @@ declares ND 9 but the mesh has 4 nodes</p>
 <a id="__codelineno-0-752" name="__codelineno-0-752"></a><span class="sd">            FileFormatNotSupportedError: If the dataset carries no data variables, or its</span>
 <a id="__codelineno-0-753" name="__codelineno-0-753"></a><span class="sd">                variables mix node and face locations (a DAT file is single-location).</span>
 <a id="__codelineno-0-754" name="__codelineno-0-754"></a><span class="sd">        """</span>
-<a id="__codelineno-0-755" name="__codelineno-0-755"></a>        <span class="n">names</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">dataset</span><span class="o">.</span><span class="n">data_variable_names</span><span class="p">)</span>
+<a id="__codelineno-0-755" name="__codelineno-0-755"></a>        <span class="n">names</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">dataset</span><span class="o">.</span><span class="n">variable_names</span><span class="p">)</span>
 <a id="__codelineno-0-756" name="__codelineno-0-756"></a>        <span class="n">actives</span> <span class="o">=</span> <span class="p">{</span>
 <a id="__codelineno-0-757" name="__codelineno-0-757"></a>            <span class="n">name</span><span class="p">[:</span> <span class="o">-</span><span class="nb">len</span><span class="p">(</span><span class="s2">"_active"</span><span class="p">)]:</span> <span class="n">dataset</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
 <a id="__codelineno-0-758" name="__codelineno-0-758"></a>            <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">names</span>
@@ -4589,179 +4619,179 @@ str(caught[0].message).split(" and ")[-1]
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/pyramids_mesh/_base.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-230">230</a></span>
-<span class="normal"><a href="#__codelineno-0-231">231</a></span>
-<span class="normal"><a href="#__codelineno-0-232">232</a></span>
-<span class="normal"><a href="#__codelineno-0-233">233</a></span>
-<span class="normal"><a href="#__codelineno-0-234">234</a></span>
-<span class="normal"><a href="#__codelineno-0-235">235</a></span>
-<span class="normal"><a href="#__codelineno-0-236">236</a></span>
-<span class="normal"><a href="#__codelineno-0-237">237</a></span>
-<span class="normal"><a href="#__codelineno-0-238">238</a></span>
-<span class="normal"><a href="#__codelineno-0-239">239</a></span>
-<span class="normal"><a href="#__codelineno-0-240">240</a></span>
-<span class="normal"><a href="#__codelineno-0-241">241</a></span>
-<span class="normal"><a href="#__codelineno-0-242">242</a></span>
-<span class="normal"><a href="#__codelineno-0-243">243</a></span>
-<span class="normal"><a href="#__codelineno-0-244">244</a></span>
-<span class="normal"><a href="#__codelineno-0-245">245</a></span>
-<span class="normal"><a href="#__codelineno-0-246">246</a></span>
-<span class="normal"><a href="#__codelineno-0-247">247</a></span>
-<span class="normal"><a href="#__codelineno-0-248">248</a></span>
-<span class="normal"><a href="#__codelineno-0-249">249</a></span>
-<span class="normal"><a href="#__codelineno-0-250">250</a></span>
-<span class="normal"><a href="#__codelineno-0-251">251</a></span>
-<span class="normal"><a href="#__codelineno-0-252">252</a></span>
-<span class="normal"><a href="#__codelineno-0-253">253</a></span>
-<span class="normal"><a href="#__codelineno-0-254">254</a></span>
-<span class="normal"><a href="#__codelineno-0-255">255</a></span>
-<span class="normal"><a href="#__codelineno-0-256">256</a></span>
-<span class="normal"><a href="#__codelineno-0-257">257</a></span>
-<span class="normal"><a href="#__codelineno-0-258">258</a></span>
-<span class="normal"><a href="#__codelineno-0-259">259</a></span>
-<span class="normal"><a href="#__codelineno-0-260">260</a></span>
-<span class="normal"><a href="#__codelineno-0-261">261</a></span>
-<span class="normal"><a href="#__codelineno-0-262">262</a></span>
-<span class="normal"><a href="#__codelineno-0-263">263</a></span>
-<span class="normal"><a href="#__codelineno-0-264">264</a></span>
-<span class="normal"><a href="#__codelineno-0-265">265</a></span>
-<span class="normal"><a href="#__codelineno-0-266">266</a></span>
-<span class="normal"><a href="#__codelineno-0-267">267</a></span>
-<span class="normal"><a href="#__codelineno-0-268">268</a></span>
-<span class="normal"><a href="#__codelineno-0-269">269</a></span>
-<span class="normal"><a href="#__codelineno-0-270">270</a></span>
-<span class="normal"><a href="#__codelineno-0-271">271</a></span>
-<span class="normal"><a href="#__codelineno-0-272">272</a></span>
-<span class="normal"><a href="#__codelineno-0-273">273</a></span>
-<span class="normal"><a href="#__codelineno-0-274">274</a></span>
-<span class="normal"><a href="#__codelineno-0-275">275</a></span>
-<span class="normal"><a href="#__codelineno-0-276">276</a></span>
-<span class="normal"><a href="#__codelineno-0-277">277</a></span>
-<span class="normal"><a href="#__codelineno-0-278">278</a></span>
-<span class="normal"><a href="#__codelineno-0-279">279</a></span>
-<span class="normal"><a href="#__codelineno-0-280">280</a></span>
-<span class="normal"><a href="#__codelineno-0-281">281</a></span>
-<span class="normal"><a href="#__codelineno-0-282">282</a></span>
-<span class="normal"><a href="#__codelineno-0-283">283</a></span>
-<span class="normal"><a href="#__codelineno-0-284">284</a></span>
-<span class="normal"><a href="#__codelineno-0-285">285</a></span>
-<span class="normal"><a href="#__codelineno-0-286">286</a></span>
-<span class="normal"><a href="#__codelineno-0-287">287</a></span>
-<span class="normal"><a href="#__codelineno-0-288">288</a></span>
-<span class="normal"><a href="#__codelineno-0-289">289</a></span>
-<span class="normal"><a href="#__codelineno-0-290">290</a></span>
-<span class="normal"><a href="#__codelineno-0-291">291</a></span>
-<span class="normal"><a href="#__codelineno-0-292">292</a></span>
-<span class="normal"><a href="#__codelineno-0-293">293</a></span>
-<span class="normal"><a href="#__codelineno-0-294">294</a></span>
-<span class="normal"><a href="#__codelineno-0-295">295</a></span>
-<span class="normal"><a href="#__codelineno-0-296">296</a></span>
-<span class="normal"><a href="#__codelineno-0-297">297</a></span>
-<span class="normal"><a href="#__codelineno-0-298">298</a></span>
-<span class="normal"><a href="#__codelineno-0-299">299</a></span>
-<span class="normal"><a href="#__codelineno-0-300">300</a></span>
-<span class="normal"><a href="#__codelineno-0-301">301</a></span>
-<span class="normal"><a href="#__codelineno-0-302">302</a></span>
-<span class="normal"><a href="#__codelineno-0-303">303</a></span>
-<span class="normal"><a href="#__codelineno-0-304">304</a></span>
-<span class="normal"><a href="#__codelineno-0-305">305</a></span>
-<span class="normal"><a href="#__codelineno-0-306">306</a></span>
-<span class="normal"><a href="#__codelineno-0-307">307</a></span>
-<span class="normal"><a href="#__codelineno-0-308">308</a></span>
-<span class="normal"><a href="#__codelineno-0-309">309</a></span>
-<span class="normal"><a href="#__codelineno-0-310">310</a></span>
-<span class="normal"><a href="#__codelineno-0-311">311</a></span>
-<span class="normal"><a href="#__codelineno-0-312">312</a></span>
-<span class="normal"><a href="#__codelineno-0-313">313</a></span>
-<span class="normal"><a href="#__codelineno-0-314">314</a></span>
-<span class="normal"><a href="#__codelineno-0-315">315</a></span>
-<span class="normal"><a href="#__codelineno-0-316">316</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-0-230" name="__codelineno-0-230"></a><span class="k">def</span><span class="w"> </span><span class="nf">can_open</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">path</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-<a id="__codelineno-0-231" name="__codelineno-0-231"></a><span class="w">    </span><span class="sd">"""Report whether this driver recognises the file, without ever raising.</span>
-<a id="__codelineno-0-232" name="__codelineno-0-232"></a>
-<a id="__codelineno-0-233" name="__codelineno-0-233"></a><span class="sd">    A missing path or a directory answers ``False``, and so does a suffix this</span>
-<a id="__codelineno-0-234" name="__codelineno-0-234"></a><span class="sd">    driver does not claim. Everything about the file's *content* is the subclass's</span>
-<a id="__codelineno-0-235" name="__codelineno-0-235"></a><span class="sd">    ``_sniff`` to judge, and the default ``_sniff`` judges nothing -- so on</span>
-<a id="__codelineno-0-236" name="__codelineno-0-236"></a><span class="sd">    ``BaseDriver`` itself an empty file with a claimed suffix answers ``True``. A</span>
-<a id="__codelineno-0-237" name="__codelineno-0-237"></a><span class="sd">    driver that means to decline an empty or foreign file reads a header signature,</span>
-<a id="__codelineno-0-238" name="__codelineno-0-238"></a><span class="sd">    as :meth:`~pyramids_mesh.drivers.river_flood.sms.TwoDmDriver._sniff` does.</span>
-<a id="__codelineno-0-239" name="__codelineno-0-239"></a>
-<a id="__codelineno-0-240" name="__codelineno-0-240"></a><span class="sd">    A ``_sniff`` that fails for any reason is reported as a warning and the file</span>
-<a id="__codelineno-0-241" name="__codelineno-0-241"></a><span class="sd">    declined, so a broken candidate cannot abort driver dispatch. Only ``_sniff``</span>
-<a id="__codelineno-0-242" name="__codelineno-0-242"></a><span class="sd">    sits inside that guard: a ``TypeError`` from being handed something that is not</span>
-<a id="__codelineno-0-243" name="__codelineno-0-243"></a><span class="sd">    a path is the caller's mistake, not a verdict about a file, so it propagates.</span>
-<a id="__codelineno-0-244" name="__codelineno-0-244"></a>
-<a id="__codelineno-0-245" name="__codelineno-0-245"></a><span class="sd">    Args:</span>
-<a id="__codelineno-0-246" name="__codelineno-0-246"></a><span class="sd">        path: The filesystem path to test.</span>
-<a id="__codelineno-0-247" name="__codelineno-0-247"></a>
-<a id="__codelineno-0-248" name="__codelineno-0-248"></a><span class="sd">    Returns:</span>
-<a id="__codelineno-0-249" name="__codelineno-0-249"></a><span class="sd">        bool: ``True`` only when the suffix matches and ``_sniff`` accepts the file.</span>
-<a id="__codelineno-0-250" name="__codelineno-0-250"></a>
-<a id="__codelineno-0-251" name="__codelineno-0-251"></a><span class="sd">    Examples:</span>
-<a id="__codelineno-0-252" name="__codelineno-0-252"></a><span class="sd">        - The path checks and the suffix are all the base class decides. With the</span>
-<a id="__codelineno-0-253" name="__codelineno-0-253"></a><span class="sd">          default ``_sniff``, which accepts whatever reaches it, an empty file</span>
-<a id="__codelineno-0-254" name="__codelineno-0-254"></a><span class="sd">          under a claimed suffix is recognised and a missing one is not:</span>
-<a id="__codelineno-0-255" name="__codelineno-0-255"></a>
-<a id="__codelineno-0-256" name="__codelineno-0-256"></a><span class="sd">            &gt;&gt;&gt; import os</span>
-<a id="__codelineno-0-257" name="__codelineno-0-257"></a><span class="sd">            &gt;&gt;&gt; import tempfile</span>
-<a id="__codelineno-0-258" name="__codelineno-0-258"></a><span class="sd">            &gt;&gt;&gt; from pyramids_mesh._base import BaseDriver</span>
-<a id="__codelineno-0-259" name="__codelineno-0-259"></a><span class="sd">            &gt;&gt;&gt; class TinyDriver(BaseDriver):</span>
-<a id="__codelineno-0-260" name="__codelineno-0-260"></a><span class="sd">            ...     name = "tiny"</span>
-<a id="__codelineno-0-261" name="__codelineno-0-261"></a><span class="sd">            ...     suffixes = (".tiny",)</span>
-<a id="__codelineno-0-262" name="__codelineno-0-262"></a><span class="sd">            &gt;&gt;&gt; driver = TinyDriver()</span>
-<a id="__codelineno-0-263" name="__codelineno-0-263"></a><span class="sd">            &gt;&gt;&gt; with tempfile.TemporaryDirectory() as directory:</span>
-<a id="__codelineno-0-264" name="__codelineno-0-264"></a><span class="sd">            ...     empty = os.path.join(directory, "empty.tiny")</span>
-<a id="__codelineno-0-265" name="__codelineno-0-265"></a><span class="sd">            ...     open(empty, "wb").close()</span>
-<a id="__codelineno-0-266" name="__codelineno-0-266"></a><span class="sd">            ...     verdicts = (</span>
-<a id="__codelineno-0-267" name="__codelineno-0-267"></a><span class="sd">            ...         driver.can_open(empty),</span>
-<a id="__codelineno-0-268" name="__codelineno-0-268"></a><span class="sd">            ...         driver.can_open(os.path.join(directory, "gone.tiny")),</span>
-<a id="__codelineno-0-269" name="__codelineno-0-269"></a><span class="sd">            ...         driver.can_open(directory),</span>
-<a id="__codelineno-0-270" name="__codelineno-0-270"></a><span class="sd">            ...     )</span>
-<a id="__codelineno-0-271" name="__codelineno-0-271"></a><span class="sd">            &gt;&gt;&gt; verdicts</span>
-<a id="__codelineno-0-272" name="__codelineno-0-272"></a><span class="sd">            (True, False, False)</span>
-<a id="__codelineno-0-273" name="__codelineno-0-273"></a>
-<a id="__codelineno-0-274" name="__codelineno-0-274"></a><span class="sd">        - A ``_sniff`` that raises never escapes: the file is declined and the</span>
-<a id="__codelineno-0-275" name="__codelineno-0-275"></a><span class="sd">          driver named, so one broken candidate cannot abort dispatch for the rest:</span>
-<a id="__codelineno-0-276" name="__codelineno-0-276"></a>
-<a id="__codelineno-0-277" name="__codelineno-0-277"></a><span class="sd">            &gt;&gt;&gt; import os</span>
-<a id="__codelineno-0-278" name="__codelineno-0-278"></a><span class="sd">            &gt;&gt;&gt; import tempfile</span>
-<a id="__codelineno-0-279" name="__codelineno-0-279"></a><span class="sd">            &gt;&gt;&gt; import warnings</span>
-<a id="__codelineno-0-280" name="__codelineno-0-280"></a><span class="sd">            &gt;&gt;&gt; from pyramids_mesh._base import BaseDriver</span>
-<a id="__codelineno-0-281" name="__codelineno-0-281"></a><span class="sd">            &gt;&gt;&gt; class BrokenSniffDriver(BaseDriver):</span>
-<a id="__codelineno-0-282" name="__codelineno-0-282"></a><span class="sd">            ...     name = "broken"</span>
-<a id="__codelineno-0-283" name="__codelineno-0-283"></a><span class="sd">            ...     suffixes = (".tiny",)</span>
-<a id="__codelineno-0-284" name="__codelineno-0-284"></a><span class="sd">            ...</span>
-<a id="__codelineno-0-285" name="__codelineno-0-285"></a><span class="sd">            ...     def _sniff(self, path):</span>
-<a id="__codelineno-0-286" name="__codelineno-0-286"></a><span class="sd">            ...         raise RuntimeError("header parser is wrong")</span>
-<a id="__codelineno-0-287" name="__codelineno-0-287"></a><span class="sd">            &gt;&gt;&gt; with tempfile.TemporaryDirectory() as directory:</span>
-<a id="__codelineno-0-288" name="__codelineno-0-288"></a><span class="sd">            ...     path = os.path.join(directory, "f.tiny")</span>
-<a id="__codelineno-0-289" name="__codelineno-0-289"></a><span class="sd">            ...     with open(path, "wb") as handle:</span>
-<a id="__codelineno-0-290" name="__codelineno-0-290"></a><span class="sd">            ...         _ = handle.write(b"anything at all")</span>
-<a id="__codelineno-0-291" name="__codelineno-0-291"></a><span class="sd">            ...     with warnings.catch_warnings(record=True) as caught:</span>
-<a id="__codelineno-0-292" name="__codelineno-0-292"></a><span class="sd">            ...         warnings.simplefilter("always")</span>
-<a id="__codelineno-0-293" name="__codelineno-0-293"></a><span class="sd">            ...         verdict = BrokenSniffDriver().can_open(path)</span>
-<a id="__codelineno-0-294" name="__codelineno-0-294"></a><span class="sd">            &gt;&gt;&gt; verdict</span>
-<a id="__codelineno-0-295" name="__codelineno-0-295"></a><span class="sd">            False</span>
-<a id="__codelineno-0-296" name="__codelineno-0-296"></a><span class="sd">            &gt;&gt;&gt; str(caught[0].message).split(" and ")[-1]</span>
-<a id="__codelineno-0-297" name="__codelineno-0-297"></a><span class="sd">            'is treated as declining it: RuntimeError: header parser is wrong'</span>
-<a id="__codelineno-0-298" name="__codelineno-0-298"></a><span class="sd">    """</span>
-<a id="__codelineno-0-299" name="__codelineno-0-299"></a>    <span class="c1"># Outside the guard on purpose: a bad argument type is the caller's error, not a</span>
-<a id="__codelineno-0-300" name="__codelineno-0-300"></a>    <span class="c1"># verdict about a file, so it propagates rather than becoming a warning.</span>
-<a id="__codelineno-0-301" name="__codelineno-0-301"></a>    <span class="k">if</span> <span class="ow">not</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">isfile</span><span class="p">(</span><span class="n">path</span><span class="p">):</span>
-<a id="__codelineno-0-302" name="__codelineno-0-302"></a>        <span class="k">return</span> <span class="kc">False</span>
-<a id="__codelineno-0-303" name="__codelineno-0-303"></a>    <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">_has_suffix</span><span class="p">(</span><span class="n">path</span><span class="p">):</span>
-<a id="__codelineno-0-304" name="__codelineno-0-304"></a>        <span class="k">return</span> <span class="kc">False</span>
-<a id="__codelineno-0-305" name="__codelineno-0-305"></a>    <span class="k">try</span><span class="p">:</span>
-<a id="__codelineno-0-306" name="__codelineno-0-306"></a>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sniff</span><span class="p">(</span><span class="n">path</span><span class="p">)</span>
-<a id="__codelineno-0-307" name="__codelineno-0-307"></a>    <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">error</span><span class="p">:</span>  <span class="c1"># noqa: BLE001 - the contract is never to raise</span>
-<a id="__codelineno-0-308" name="__codelineno-0-308"></a>        <span class="c1"># Narrower than this (OSError alone) left the guarantee false for a _sniff</span>
-<a id="__codelineno-0-309" name="__codelineno-0-309"></a>        <span class="c1"># that hit a decoding or parsing error. Declining is the right answer, but</span>
-<a id="__codelineno-0-310" name="__codelineno-0-310"></a>        <span class="c1"># a driver whose sniff raises is a bug, so it is named rather than hidden.</span>
-<a id="__codelineno-0-311" name="__codelineno-0-311"></a>        <span class="n">warnings</span><span class="o">.</span><span class="n">warn</span><span class="p">(</span>
-<a id="__codelineno-0-312" name="__codelineno-0-312"></a>            <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">name</span><span class="w"> </span><span class="ow">or</span><span class="w"> </span><span class="nb">type</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2"> failed to sniff </span><span class="si">{</span><span class="n">path</span><span class="si">!r}</span><span class="s2"> and is "</span>
-<a id="__codelineno-0-313" name="__codelineno-0-313"></a>            <span class="sa">f</span><span class="s2">"treated as declining it: </span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">error</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">error</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
-<a id="__codelineno-0-314" name="__codelineno-0-314"></a>            <span class="n">stacklevel</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
-<a id="__codelineno-0-315" name="__codelineno-0-315"></a>        <span class="p">)</span>
-<a id="__codelineno-0-316" name="__codelineno-0-316"></a>        <span class="k">return</span> <span class="kc">False</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-421">421</a></span>
+<span class="normal"><a href="#__codelineno-0-422">422</a></span>
+<span class="normal"><a href="#__codelineno-0-423">423</a></span>
+<span class="normal"><a href="#__codelineno-0-424">424</a></span>
+<span class="normal"><a href="#__codelineno-0-425">425</a></span>
+<span class="normal"><a href="#__codelineno-0-426">426</a></span>
+<span class="normal"><a href="#__codelineno-0-427">427</a></span>
+<span class="normal"><a href="#__codelineno-0-428">428</a></span>
+<span class="normal"><a href="#__codelineno-0-429">429</a></span>
+<span class="normal"><a href="#__codelineno-0-430">430</a></span>
+<span class="normal"><a href="#__codelineno-0-431">431</a></span>
+<span class="normal"><a href="#__codelineno-0-432">432</a></span>
+<span class="normal"><a href="#__codelineno-0-433">433</a></span>
+<span class="normal"><a href="#__codelineno-0-434">434</a></span>
+<span class="normal"><a href="#__codelineno-0-435">435</a></span>
+<span class="normal"><a href="#__codelineno-0-436">436</a></span>
+<span class="normal"><a href="#__codelineno-0-437">437</a></span>
+<span class="normal"><a href="#__codelineno-0-438">438</a></span>
+<span class="normal"><a href="#__codelineno-0-439">439</a></span>
+<span class="normal"><a href="#__codelineno-0-440">440</a></span>
+<span class="normal"><a href="#__codelineno-0-441">441</a></span>
+<span class="normal"><a href="#__codelineno-0-442">442</a></span>
+<span class="normal"><a href="#__codelineno-0-443">443</a></span>
+<span class="normal"><a href="#__codelineno-0-444">444</a></span>
+<span class="normal"><a href="#__codelineno-0-445">445</a></span>
+<span class="normal"><a href="#__codelineno-0-446">446</a></span>
+<span class="normal"><a href="#__codelineno-0-447">447</a></span>
+<span class="normal"><a href="#__codelineno-0-448">448</a></span>
+<span class="normal"><a href="#__codelineno-0-449">449</a></span>
+<span class="normal"><a href="#__codelineno-0-450">450</a></span>
+<span class="normal"><a href="#__codelineno-0-451">451</a></span>
+<span class="normal"><a href="#__codelineno-0-452">452</a></span>
+<span class="normal"><a href="#__codelineno-0-453">453</a></span>
+<span class="normal"><a href="#__codelineno-0-454">454</a></span>
+<span class="normal"><a href="#__codelineno-0-455">455</a></span>
+<span class="normal"><a href="#__codelineno-0-456">456</a></span>
+<span class="normal"><a href="#__codelineno-0-457">457</a></span>
+<span class="normal"><a href="#__codelineno-0-458">458</a></span>
+<span class="normal"><a href="#__codelineno-0-459">459</a></span>
+<span class="normal"><a href="#__codelineno-0-460">460</a></span>
+<span class="normal"><a href="#__codelineno-0-461">461</a></span>
+<span class="normal"><a href="#__codelineno-0-462">462</a></span>
+<span class="normal"><a href="#__codelineno-0-463">463</a></span>
+<span class="normal"><a href="#__codelineno-0-464">464</a></span>
+<span class="normal"><a href="#__codelineno-0-465">465</a></span>
+<span class="normal"><a href="#__codelineno-0-466">466</a></span>
+<span class="normal"><a href="#__codelineno-0-467">467</a></span>
+<span class="normal"><a href="#__codelineno-0-468">468</a></span>
+<span class="normal"><a href="#__codelineno-0-469">469</a></span>
+<span class="normal"><a href="#__codelineno-0-470">470</a></span>
+<span class="normal"><a href="#__codelineno-0-471">471</a></span>
+<span class="normal"><a href="#__codelineno-0-472">472</a></span>
+<span class="normal"><a href="#__codelineno-0-473">473</a></span>
+<span class="normal"><a href="#__codelineno-0-474">474</a></span>
+<span class="normal"><a href="#__codelineno-0-475">475</a></span>
+<span class="normal"><a href="#__codelineno-0-476">476</a></span>
+<span class="normal"><a href="#__codelineno-0-477">477</a></span>
+<span class="normal"><a href="#__codelineno-0-478">478</a></span>
+<span class="normal"><a href="#__codelineno-0-479">479</a></span>
+<span class="normal"><a href="#__codelineno-0-480">480</a></span>
+<span class="normal"><a href="#__codelineno-0-481">481</a></span>
+<span class="normal"><a href="#__codelineno-0-482">482</a></span>
+<span class="normal"><a href="#__codelineno-0-483">483</a></span>
+<span class="normal"><a href="#__codelineno-0-484">484</a></span>
+<span class="normal"><a href="#__codelineno-0-485">485</a></span>
+<span class="normal"><a href="#__codelineno-0-486">486</a></span>
+<span class="normal"><a href="#__codelineno-0-487">487</a></span>
+<span class="normal"><a href="#__codelineno-0-488">488</a></span>
+<span class="normal"><a href="#__codelineno-0-489">489</a></span>
+<span class="normal"><a href="#__codelineno-0-490">490</a></span>
+<span class="normal"><a href="#__codelineno-0-491">491</a></span>
+<span class="normal"><a href="#__codelineno-0-492">492</a></span>
+<span class="normal"><a href="#__codelineno-0-493">493</a></span>
+<span class="normal"><a href="#__codelineno-0-494">494</a></span>
+<span class="normal"><a href="#__codelineno-0-495">495</a></span>
+<span class="normal"><a href="#__codelineno-0-496">496</a></span>
+<span class="normal"><a href="#__codelineno-0-497">497</a></span>
+<span class="normal"><a href="#__codelineno-0-498">498</a></span>
+<span class="normal"><a href="#__codelineno-0-499">499</a></span>
+<span class="normal"><a href="#__codelineno-0-500">500</a></span>
+<span class="normal"><a href="#__codelineno-0-501">501</a></span>
+<span class="normal"><a href="#__codelineno-0-502">502</a></span>
+<span class="normal"><a href="#__codelineno-0-503">503</a></span>
+<span class="normal"><a href="#__codelineno-0-504">504</a></span>
+<span class="normal"><a href="#__codelineno-0-505">505</a></span>
+<span class="normal"><a href="#__codelineno-0-506">506</a></span>
+<span class="normal"><a href="#__codelineno-0-507">507</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-0-421" name="__codelineno-0-421"></a><span class="k">def</span><span class="w"> </span><span class="nf">can_open</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">path</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+<a id="__codelineno-0-422" name="__codelineno-0-422"></a><span class="w">    </span><span class="sd">"""Report whether this driver recognises the file, without ever raising.</span>
+<a id="__codelineno-0-423" name="__codelineno-0-423"></a>
+<a id="__codelineno-0-424" name="__codelineno-0-424"></a><span class="sd">    A missing path or a directory answers ``False``, and so does a suffix this</span>
+<a id="__codelineno-0-425" name="__codelineno-0-425"></a><span class="sd">    driver does not claim. Everything about the file's *content* is the subclass's</span>
+<a id="__codelineno-0-426" name="__codelineno-0-426"></a><span class="sd">    ``_sniff`` to judge, and the default ``_sniff`` judges nothing -- so on</span>
+<a id="__codelineno-0-427" name="__codelineno-0-427"></a><span class="sd">    ``BaseDriver`` itself an empty file with a claimed suffix answers ``True``. A</span>
+<a id="__codelineno-0-428" name="__codelineno-0-428"></a><span class="sd">    driver that means to decline an empty or foreign file reads a header signature,</span>
+<a id="__codelineno-0-429" name="__codelineno-0-429"></a><span class="sd">    as :meth:`~pyramids_mesh.drivers.river_flood.sms.TwoDmDriver._sniff` does.</span>
+<a id="__codelineno-0-430" name="__codelineno-0-430"></a>
+<a id="__codelineno-0-431" name="__codelineno-0-431"></a><span class="sd">    A ``_sniff`` that fails for any reason is reported as a warning and the file</span>
+<a id="__codelineno-0-432" name="__codelineno-0-432"></a><span class="sd">    declined, so a broken candidate cannot abort driver dispatch. Only ``_sniff``</span>
+<a id="__codelineno-0-433" name="__codelineno-0-433"></a><span class="sd">    sits inside that guard: a ``TypeError`` from being handed something that is not</span>
+<a id="__codelineno-0-434" name="__codelineno-0-434"></a><span class="sd">    a path is the caller's mistake, not a verdict about a file, so it propagates.</span>
+<a id="__codelineno-0-435" name="__codelineno-0-435"></a>
+<a id="__codelineno-0-436" name="__codelineno-0-436"></a><span class="sd">    Args:</span>
+<a id="__codelineno-0-437" name="__codelineno-0-437"></a><span class="sd">        path: The filesystem path to test.</span>
+<a id="__codelineno-0-438" name="__codelineno-0-438"></a>
+<a id="__codelineno-0-439" name="__codelineno-0-439"></a><span class="sd">    Returns:</span>
+<a id="__codelineno-0-440" name="__codelineno-0-440"></a><span class="sd">        bool: ``True`` only when the suffix matches and ``_sniff`` accepts the file.</span>
+<a id="__codelineno-0-441" name="__codelineno-0-441"></a>
+<a id="__codelineno-0-442" name="__codelineno-0-442"></a><span class="sd">    Examples:</span>
+<a id="__codelineno-0-443" name="__codelineno-0-443"></a><span class="sd">        - The path checks and the suffix are all the base class decides. With the</span>
+<a id="__codelineno-0-444" name="__codelineno-0-444"></a><span class="sd">          default ``_sniff``, which accepts whatever reaches it, an empty file</span>
+<a id="__codelineno-0-445" name="__codelineno-0-445"></a><span class="sd">          under a claimed suffix is recognised and a missing one is not:</span>
+<a id="__codelineno-0-446" name="__codelineno-0-446"></a>
+<a id="__codelineno-0-447" name="__codelineno-0-447"></a><span class="sd">            &gt;&gt;&gt; import os</span>
+<a id="__codelineno-0-448" name="__codelineno-0-448"></a><span class="sd">            &gt;&gt;&gt; import tempfile</span>
+<a id="__codelineno-0-449" name="__codelineno-0-449"></a><span class="sd">            &gt;&gt;&gt; from pyramids_mesh._base import BaseDriver</span>
+<a id="__codelineno-0-450" name="__codelineno-0-450"></a><span class="sd">            &gt;&gt;&gt; class TinyDriver(BaseDriver):</span>
+<a id="__codelineno-0-451" name="__codelineno-0-451"></a><span class="sd">            ...     name = "tiny"</span>
+<a id="__codelineno-0-452" name="__codelineno-0-452"></a><span class="sd">            ...     suffixes = (".tiny",)</span>
+<a id="__codelineno-0-453" name="__codelineno-0-453"></a><span class="sd">            &gt;&gt;&gt; driver = TinyDriver()</span>
+<a id="__codelineno-0-454" name="__codelineno-0-454"></a><span class="sd">            &gt;&gt;&gt; with tempfile.TemporaryDirectory() as directory:</span>
+<a id="__codelineno-0-455" name="__codelineno-0-455"></a><span class="sd">            ...     empty = os.path.join(directory, "empty.tiny")</span>
+<a id="__codelineno-0-456" name="__codelineno-0-456"></a><span class="sd">            ...     open(empty, "wb").close()</span>
+<a id="__codelineno-0-457" name="__codelineno-0-457"></a><span class="sd">            ...     verdicts = (</span>
+<a id="__codelineno-0-458" name="__codelineno-0-458"></a><span class="sd">            ...         driver.can_open(empty),</span>
+<a id="__codelineno-0-459" name="__codelineno-0-459"></a><span class="sd">            ...         driver.can_open(os.path.join(directory, "gone.tiny")),</span>
+<a id="__codelineno-0-460" name="__codelineno-0-460"></a><span class="sd">            ...         driver.can_open(directory),</span>
+<a id="__codelineno-0-461" name="__codelineno-0-461"></a><span class="sd">            ...     )</span>
+<a id="__codelineno-0-462" name="__codelineno-0-462"></a><span class="sd">            &gt;&gt;&gt; verdicts</span>
+<a id="__codelineno-0-463" name="__codelineno-0-463"></a><span class="sd">            (True, False, False)</span>
+<a id="__codelineno-0-464" name="__codelineno-0-464"></a>
+<a id="__codelineno-0-465" name="__codelineno-0-465"></a><span class="sd">        - A ``_sniff`` that raises never escapes: the file is declined and the</span>
+<a id="__codelineno-0-466" name="__codelineno-0-466"></a><span class="sd">          driver named, so one broken candidate cannot abort dispatch for the rest:</span>
+<a id="__codelineno-0-467" name="__codelineno-0-467"></a>
+<a id="__codelineno-0-468" name="__codelineno-0-468"></a><span class="sd">            &gt;&gt;&gt; import os</span>
+<a id="__codelineno-0-469" name="__codelineno-0-469"></a><span class="sd">            &gt;&gt;&gt; import tempfile</span>
+<a id="__codelineno-0-470" name="__codelineno-0-470"></a><span class="sd">            &gt;&gt;&gt; import warnings</span>
+<a id="__codelineno-0-471" name="__codelineno-0-471"></a><span class="sd">            &gt;&gt;&gt; from pyramids_mesh._base import BaseDriver</span>
+<a id="__codelineno-0-472" name="__codelineno-0-472"></a><span class="sd">            &gt;&gt;&gt; class BrokenSniffDriver(BaseDriver):</span>
+<a id="__codelineno-0-473" name="__codelineno-0-473"></a><span class="sd">            ...     name = "broken"</span>
+<a id="__codelineno-0-474" name="__codelineno-0-474"></a><span class="sd">            ...     suffixes = (".tiny",)</span>
+<a id="__codelineno-0-475" name="__codelineno-0-475"></a><span class="sd">            ...</span>
+<a id="__codelineno-0-476" name="__codelineno-0-476"></a><span class="sd">            ...     def _sniff(self, path):</span>
+<a id="__codelineno-0-477" name="__codelineno-0-477"></a><span class="sd">            ...         raise RuntimeError("header parser is wrong")</span>
+<a id="__codelineno-0-478" name="__codelineno-0-478"></a><span class="sd">            &gt;&gt;&gt; with tempfile.TemporaryDirectory() as directory:</span>
+<a id="__codelineno-0-479" name="__codelineno-0-479"></a><span class="sd">            ...     path = os.path.join(directory, "f.tiny")</span>
+<a id="__codelineno-0-480" name="__codelineno-0-480"></a><span class="sd">            ...     with open(path, "wb") as handle:</span>
+<a id="__codelineno-0-481" name="__codelineno-0-481"></a><span class="sd">            ...         _ = handle.write(b"anything at all")</span>
+<a id="__codelineno-0-482" name="__codelineno-0-482"></a><span class="sd">            ...     with warnings.catch_warnings(record=True) as caught:</span>
+<a id="__codelineno-0-483" name="__codelineno-0-483"></a><span class="sd">            ...         warnings.simplefilter("always")</span>
+<a id="__codelineno-0-484" name="__codelineno-0-484"></a><span class="sd">            ...         verdict = BrokenSniffDriver().can_open(path)</span>
+<a id="__codelineno-0-485" name="__codelineno-0-485"></a><span class="sd">            &gt;&gt;&gt; verdict</span>
+<a id="__codelineno-0-486" name="__codelineno-0-486"></a><span class="sd">            False</span>
+<a id="__codelineno-0-487" name="__codelineno-0-487"></a><span class="sd">            &gt;&gt;&gt; str(caught[0].message).split(" and ")[-1]</span>
+<a id="__codelineno-0-488" name="__codelineno-0-488"></a><span class="sd">            'is treated as declining it: RuntimeError: header parser is wrong'</span>
+<a id="__codelineno-0-489" name="__codelineno-0-489"></a><span class="sd">    """</span>
+<a id="__codelineno-0-490" name="__codelineno-0-490"></a>    <span class="c1"># Outside the guard on purpose: a bad argument type is the caller's error, not a</span>
+<a id="__codelineno-0-491" name="__codelineno-0-491"></a>    <span class="c1"># verdict about a file, so it propagates rather than becoming a warning.</span>
+<a id="__codelineno-0-492" name="__codelineno-0-492"></a>    <span class="k">if</span> <span class="ow">not</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">isfile</span><span class="p">(</span><span class="n">path</span><span class="p">):</span>
+<a id="__codelineno-0-493" name="__codelineno-0-493"></a>        <span class="k">return</span> <span class="kc">False</span>
+<a id="__codelineno-0-494" name="__codelineno-0-494"></a>    <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">_has_suffix</span><span class="p">(</span><span class="n">path</span><span class="p">):</span>
+<a id="__codelineno-0-495" name="__codelineno-0-495"></a>        <span class="k">return</span> <span class="kc">False</span>
+<a id="__codelineno-0-496" name="__codelineno-0-496"></a>    <span class="k">try</span><span class="p">:</span>
+<a id="__codelineno-0-497" name="__codelineno-0-497"></a>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sniff</span><span class="p">(</span><span class="n">path</span><span class="p">)</span>
+<a id="__codelineno-0-498" name="__codelineno-0-498"></a>    <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">error</span><span class="p">:</span>  <span class="c1"># noqa: BLE001 - the contract is never to raise</span>
+<a id="__codelineno-0-499" name="__codelineno-0-499"></a>        <span class="c1"># Narrower than this (OSError alone) left the guarantee false for a _sniff</span>
+<a id="__codelineno-0-500" name="__codelineno-0-500"></a>        <span class="c1"># that hit a decoding or parsing error. Declining is the right answer, but</span>
+<a id="__codelineno-0-501" name="__codelineno-0-501"></a>        <span class="c1"># a driver whose sniff raises is a bug, so it is named rather than hidden.</span>
+<a id="__codelineno-0-502" name="__codelineno-0-502"></a>        <span class="n">warnings</span><span class="o">.</span><span class="n">warn</span><span class="p">(</span>
+<a id="__codelineno-0-503" name="__codelineno-0-503"></a>            <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">name</span><span class="w"> </span><span class="ow">or</span><span class="w"> </span><span class="nb">type</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2"> failed to sniff </span><span class="si">{</span><span class="n">path</span><span class="si">!r}</span><span class="s2"> and is "</span>
+<a id="__codelineno-0-504" name="__codelineno-0-504"></a>            <span class="sa">f</span><span class="s2">"treated as declining it: </span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">error</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">error</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
+<a id="__codelineno-0-505" name="__codelineno-0-505"></a>            <span class="n">stacklevel</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
+<a id="__codelineno-0-506" name="__codelineno-0-506"></a>        <span class="p">)</span>
+<a id="__codelineno-0-507" name="__codelineno-0-507"></a>        <span class="k">return</span> <span class="kc">False</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -4861,53 +4891,53 @@ TinyDriver().mesh_names("anything.tiny")
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/pyramids_mesh/_base.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-318">318</a></span>
-<span class="normal"><a href="#__codelineno-0-319">319</a></span>
-<span class="normal"><a href="#__codelineno-0-320">320</a></span>
-<span class="normal"><a href="#__codelineno-0-321">321</a></span>
-<span class="normal"><a href="#__codelineno-0-322">322</a></span>
-<span class="normal"><a href="#__codelineno-0-323">323</a></span>
-<span class="normal"><a href="#__codelineno-0-324">324</a></span>
-<span class="normal"><a href="#__codelineno-0-325">325</a></span>
-<span class="normal"><a href="#__codelineno-0-326">326</a></span>
-<span class="normal"><a href="#__codelineno-0-327">327</a></span>
-<span class="normal"><a href="#__codelineno-0-328">328</a></span>
-<span class="normal"><a href="#__codelineno-0-329">329</a></span>
-<span class="normal"><a href="#__codelineno-0-330">330</a></span>
-<span class="normal"><a href="#__codelineno-0-331">331</a></span>
-<span class="normal"><a href="#__codelineno-0-332">332</a></span>
-<span class="normal"><a href="#__codelineno-0-333">333</a></span>
-<span class="normal"><a href="#__codelineno-0-334">334</a></span>
-<span class="normal"><a href="#__codelineno-0-335">335</a></span>
-<span class="normal"><a href="#__codelineno-0-336">336</a></span>
-<span class="normal"><a href="#__codelineno-0-337">337</a></span>
-<span class="normal"><a href="#__codelineno-0-338">338</a></span>
-<span class="normal"><a href="#__codelineno-0-339">339</a></span>
-<span class="normal"><a href="#__codelineno-0-340">340</a></span>
-<span class="normal"><a href="#__codelineno-0-341">341</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-0-318" name="__codelineno-0-318"></a><span class="k">def</span><span class="w"> </span><span class="nf">mesh_names</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">path</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
-<a id="__codelineno-0-319" name="__codelineno-0-319"></a><span class="w">    </span><span class="sd">"""List the topology names in the file.</span>
-<a id="__codelineno-0-320" name="__codelineno-0-320"></a>
-<a id="__codelineno-0-321" name="__codelineno-0-321"></a><span class="sd">    A single-mesh format returns a one-item list; ``multi_mesh`` drivers override</span>
-<a id="__codelineno-0-322" name="__codelineno-0-322"></a><span class="sd">    this to read the names from the file.</span>
-<a id="__codelineno-0-323" name="__codelineno-0-323"></a>
-<a id="__codelineno-0-324" name="__codelineno-0-324"></a><span class="sd">    Args:</span>
-<a id="__codelineno-0-325" name="__codelineno-0-325"></a><span class="sd">        path: The filesystem path, unused by the single-mesh default.</span>
-<a id="__codelineno-0-326" name="__codelineno-0-326"></a>
-<a id="__codelineno-0-327" name="__codelineno-0-327"></a><span class="sd">    Returns:</span>
-<a id="__codelineno-0-328" name="__codelineno-0-328"></a><span class="sd">        list[str]: The configured mesh name, as a one-item list.</span>
-<a id="__codelineno-0-329" name="__codelineno-0-329"></a>
-<a id="__codelineno-0-330" name="__codelineno-0-330"></a><span class="sd">    Examples:</span>
-<a id="__codelineno-0-331" name="__codelineno-0-331"></a><span class="sd">        - A single-mesh driver names one topology, so the list it returns is the</span>
-<a id="__codelineno-0-332" name="__codelineno-0-332"></a><span class="sd">          set of values ``read``'s ``mesh_name`` will accept:</span>
-<a id="__codelineno-0-333" name="__codelineno-0-333"></a>
-<a id="__codelineno-0-334" name="__codelineno-0-334"></a><span class="sd">            &gt;&gt;&gt; from pyramids_mesh._base import BaseDriver</span>
-<a id="__codelineno-0-335" name="__codelineno-0-335"></a><span class="sd">            &gt;&gt;&gt; class TinyDriver(BaseDriver):</span>
-<a id="__codelineno-0-336" name="__codelineno-0-336"></a><span class="sd">            ...     name = "tiny"</span>
-<a id="__codelineno-0-337" name="__codelineno-0-337"></a><span class="sd">            ...     suffixes = (".tiny",)</span>
-<a id="__codelineno-0-338" name="__codelineno-0-338"></a><span class="sd">            &gt;&gt;&gt; TinyDriver().mesh_names("anything.tiny")</span>
-<a id="__codelineno-0-339" name="__codelineno-0-339"></a><span class="sd">            ['mesh2d']</span>
-<a id="__codelineno-0-340" name="__codelineno-0-340"></a><span class="sd">    """</span>
-<a id="__codelineno-0-341" name="__codelineno-0-341"></a>    <span class="k">return</span> <span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">_default_mesh_name</span><span class="p">]</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-509">509</a></span>
+<span class="normal"><a href="#__codelineno-0-510">510</a></span>
+<span class="normal"><a href="#__codelineno-0-511">511</a></span>
+<span class="normal"><a href="#__codelineno-0-512">512</a></span>
+<span class="normal"><a href="#__codelineno-0-513">513</a></span>
+<span class="normal"><a href="#__codelineno-0-514">514</a></span>
+<span class="normal"><a href="#__codelineno-0-515">515</a></span>
+<span class="normal"><a href="#__codelineno-0-516">516</a></span>
+<span class="normal"><a href="#__codelineno-0-517">517</a></span>
+<span class="normal"><a href="#__codelineno-0-518">518</a></span>
+<span class="normal"><a href="#__codelineno-0-519">519</a></span>
+<span class="normal"><a href="#__codelineno-0-520">520</a></span>
+<span class="normal"><a href="#__codelineno-0-521">521</a></span>
+<span class="normal"><a href="#__codelineno-0-522">522</a></span>
+<span class="normal"><a href="#__codelineno-0-523">523</a></span>
+<span class="normal"><a href="#__codelineno-0-524">524</a></span>
+<span class="normal"><a href="#__codelineno-0-525">525</a></span>
+<span class="normal"><a href="#__codelineno-0-526">526</a></span>
+<span class="normal"><a href="#__codelineno-0-527">527</a></span>
+<span class="normal"><a href="#__codelineno-0-528">528</a></span>
+<span class="normal"><a href="#__codelineno-0-529">529</a></span>
+<span class="normal"><a href="#__codelineno-0-530">530</a></span>
+<span class="normal"><a href="#__codelineno-0-531">531</a></span>
+<span class="normal"><a href="#__codelineno-0-532">532</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-0-509" name="__codelineno-0-509"></a><span class="k">def</span><span class="w"> </span><span class="nf">mesh_names</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">path</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
+<a id="__codelineno-0-510" name="__codelineno-0-510"></a><span class="w">    </span><span class="sd">"""List the topology names in the file.</span>
+<a id="__codelineno-0-511" name="__codelineno-0-511"></a>
+<a id="__codelineno-0-512" name="__codelineno-0-512"></a><span class="sd">    A single-mesh format returns a one-item list; ``multi_mesh`` drivers override</span>
+<a id="__codelineno-0-513" name="__codelineno-0-513"></a><span class="sd">    this to read the names from the file.</span>
+<a id="__codelineno-0-514" name="__codelineno-0-514"></a>
+<a id="__codelineno-0-515" name="__codelineno-0-515"></a><span class="sd">    Args:</span>
+<a id="__codelineno-0-516" name="__codelineno-0-516"></a><span class="sd">        path: The filesystem path, unused by the single-mesh default.</span>
+<a id="__codelineno-0-517" name="__codelineno-0-517"></a>
+<a id="__codelineno-0-518" name="__codelineno-0-518"></a><span class="sd">    Returns:</span>
+<a id="__codelineno-0-519" name="__codelineno-0-519"></a><span class="sd">        list[str]: The configured mesh name, as a one-item list.</span>
+<a id="__codelineno-0-520" name="__codelineno-0-520"></a>
+<a id="__codelineno-0-521" name="__codelineno-0-521"></a><span class="sd">    Examples:</span>
+<a id="__codelineno-0-522" name="__codelineno-0-522"></a><span class="sd">        - A single-mesh driver names one topology, so the list it returns is the</span>
+<a id="__codelineno-0-523" name="__codelineno-0-523"></a><span class="sd">          set of values ``read``'s ``mesh_name`` will accept:</span>
+<a id="__codelineno-0-524" name="__codelineno-0-524"></a>
+<a id="__codelineno-0-525" name="__codelineno-0-525"></a><span class="sd">            &gt;&gt;&gt; from pyramids_mesh._base import BaseDriver</span>
+<a id="__codelineno-0-526" name="__codelineno-0-526"></a><span class="sd">            &gt;&gt;&gt; class TinyDriver(BaseDriver):</span>
+<a id="__codelineno-0-527" name="__codelineno-0-527"></a><span class="sd">            ...     name = "tiny"</span>
+<a id="__codelineno-0-528" name="__codelineno-0-528"></a><span class="sd">            ...     suffixes = (".tiny",)</span>
+<a id="__codelineno-0-529" name="__codelineno-0-529"></a><span class="sd">            &gt;&gt;&gt; TinyDriver().mesh_names("anything.tiny")</span>
+<a id="__codelineno-0-530" name="__codelineno-0-530"></a><span class="sd">            ['mesh2d']</span>
+<a id="__codelineno-0-531" name="__codelineno-0-531"></a><span class="sd">    """</span>
+<a id="__codelineno-0-532" name="__codelineno-0-532"></a>    <span class="k">return</span> <span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">_default_mesh_name</span><span class="p">]</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -5084,7 +5114,7 @@ empty mesh would be a plausible-looking wrong answer.</p>
 <a id="__codelineno-0-679" name="__codelineno-0-679"></a>    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
 <a id="__codelineno-0-680" name="__codelineno-0-680"></a>        <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2"> carries values but no mesh, so it has no read(); attach it to "</span>
 <a id="__codelineno-0-681" name="__codelineno-0-681"></a>        <span class="sa">f</span><span class="s2">"a mesh you already have with "</span>
-<a id="__codelineno-0-682" name="__codelineno-0-682"></a>        <span class="sa">f</span><span class="s2">"MeshDataset.read_file(mesh_path).attach_data(</span><span class="si">{</span><span class="n">path</span><span class="si">!r}</span><span class="s2">)"</span>
+<a id="__codelineno-0-682" name="__codelineno-0-682"></a>        <span class="sa">f</span><span class="s2">"MeshDataset.read_file(mesh_path).variables.attach_data(</span><span class="si">{</span><span class="n">path</span><span class="si">!r}</span><span class="s2">)"</span>
 <a id="__codelineno-0-683" name="__codelineno-0-683"></a>    <span class="p">)</span>
 </code></pre></div></td></tr></table></div>
             </details>
@@ -5537,7 +5567,7 @@ variables mix node and face locations (a DAT file is single-location).</p>
 <a id="__codelineno-0-752" name="__codelineno-0-752"></a><span class="sd">        FileFormatNotSupportedError: If the dataset carries no data variables, or its</span>
 <a id="__codelineno-0-753" name="__codelineno-0-753"></a><span class="sd">            variables mix node and face locations (a DAT file is single-location).</span>
 <a id="__codelineno-0-754" name="__codelineno-0-754"></a><span class="sd">    """</span>
-<a id="__codelineno-0-755" name="__codelineno-0-755"></a>    <span class="n">names</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">dataset</span><span class="o">.</span><span class="n">data_variable_names</span><span class="p">)</span>
+<a id="__codelineno-0-755" name="__codelineno-0-755"></a>    <span class="n">names</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">dataset</span><span class="o">.</span><span class="n">variable_names</span><span class="p">)</span>
 <a id="__codelineno-0-756" name="__codelineno-0-756"></a>    <span class="n">actives</span> <span class="o">=</span> <span class="p">{</span>
 <a id="__codelineno-0-757" name="__codelineno-0-757"></a>        <span class="n">name</span><span class="p">[:</span> <span class="o">-</span><span class="nb">len</span><span class="p">(</span><span class="s2">"_active"</span><span class="p">)]:</span> <span class="n">dataset</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
 <a id="__codelineno-0-758" name="__codelineno-0-758"></a>        <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">names</span>
