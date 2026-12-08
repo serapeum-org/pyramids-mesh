@@ -105,10 +105,8 @@ jobs:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       with:
         fetch-depth: 0
-        # mkdocs/v2.0.0 dropped the deploy-token input: mike_push.sh now pushes gh-pages with the
-        # checkout's persisted credentials. Persist ACTIONS_DEPLOY_TOKEN (not the default
-        # GITHUB_TOKEN, which may be blocked from gh-pages and whose pushes do not rebuild Pages).
-        token: ${{ secrets.ACTIONS_DEPLOY_TOKEN }}
+        # mkdocs/v2.0.0's mike_push.sh pushes gh-pages with the checkout's persisted credentials.
+        # The workflow grants contents: write, so the default GITHUB_TOKEN is used -- no custom secret.
     - uses: serapeum-org/github-actions/actions/mkdocs-deploy@71653ea9fc52dff9166b270614a41d7e42b3453a # mkdocs/v2.0.0
       with:
         trigger: 'main'
@@ -119,7 +117,7 @@ jobs:
   deploy-release:
     # Security: when triggered via `workflow_run`, require that the upstream
     # workflow ran from the base repository (not a fork) so we can never run
-    # untrusted code in a context that holds `ACTIONS_DEPLOY_TOKEN`.
+    # untrusted code in a context that holds the write-scoped GITHUB_TOKEN.
     if: >-
       github.event_name == 'release' ||
       (github.event_name == 'workflow_run'
@@ -187,12 +185,8 @@ jobs:
         # the gated, fork-guarded release run, so it is trusted input; the fork guard in `if:` above keeps
         # untrusted code out.
         ref: ${{ steps.ref.outputs.ref }}
-        # Persist ACTIONS_DEPLOY_TOKEN (not the default GITHUB_TOKEN) so BOTH the deploy
-        # (mkdocs/v2.0.0 dropped deploy-token -- mike_push.sh pushes with these persisted
-        # credentials) and the prune step's `mike delete --push` authenticate to gh-pages with the
-        # SAME credential. The default token may be blocked from pushing to gh-pages (and its
-        # pushes do not trigger a Pages rebuild), so falling back to it would fail the job.
-        token: ${{ secrets.ACTIONS_DEPLOY_TOKEN }}
+        # The deploy and the prune step's `mike delete --push` authenticate to gh-pages with the
+        # checkout's persisted default GITHUB_TOKEN (this job grants contents: write) -- no custom secret.
 
     - name: Extract version from pyproject.toml
       id: version
@@ -210,8 +204,7 @@ jobs:
         version: v0.73.0
 
     # mkdocs/v2.0.0 dropped the deploy-token input; mike_push.sh pushes gh-pages with the
-    # credentials the checkout above persisted (ACTIONS_DEPLOY_TOKEN), the same token the prune
-    # step below reuses.
+    # default GITHUB_TOKEN the checkout above persisted, the same token the prune step reuses.
     - uses: serapeum-org/github-actions/actions/mkdocs-deploy@71653ea9fc52dff9166b270614a41d7e42b3453a # mkdocs/v2.0.0
       with:
         trigger: 'release'
@@ -226,7 +219,7 @@ jobs:
     # keeping every release is what took earthlens's gh-pages to 9.7 GB and broke Pages; five
     # releases plus main sits well below that. `main` is always kept -- deploy-main
     # republishes it on every push -- and the just-released KEEP_VERSION is pinned as a floor.
-    # Auth comes from the checkout above, which persists ACTIONS_DEPLOY_TOKEN -- the same
+    # Auth comes from the checkout above, which persists the default GITHUB_TOKEN -- the same
     # credential the deploy's push uses -- so the `mike delete --push` here is not weaker
     # than the deploy it follows. `mike` is run through `pixi run -e docs` so it resolves
     # from the env set up above.
