@@ -482,31 +482,83 @@ class Delft3D4MapDriver(BaseDriver):
         times = cls._times(nefis, groups, n_time)
         if times is None:
             times = np.arange(n_time, dtype=np.float64)
+        grid = list(grid_shape)
         for name in nefis.group_elements(_MAP_SERIES):
             element = nefis.elements.get(name)
             if element is None or "REAL" not in element["type"].upper():
                 continue  # a non-REAL map-series field (e.g. an integer mask) is not a result
-            if list(element["dims"]) != list(grid_shape):
-                # Skip 3-D (layered) NEFIS fields: attaching them is a separate follow-up.
-                # The FM-map vertical-layer read (D7) is covered upstream (pyramids-core
-                # #1743/#1750, characterised in test_delft3d_fm_boundary.py); this NEFIS path
-                # would additionally need a 3-D trim fixture and a layered-variable attach.
-                continue
-            slabs = [
-                np.asarray(
-                    nefis.read(_MAP_SERIES, name, t + 1), dtype=np.float64
-                ).ravel()[kept]
-                for t in range(n_time)
-            ]
-            values = np.stack(slabs)  # (n_time, n_kept_node)
-            variables[name] = ParsedVariable(
-                location="node",
-                shape=values.shape,
-                values=values,
-                units=element["unit"] or None,
-                time_values=times,
-            )
+            dims = list(element["dims"])
+            if dims == grid:
+                # a 2-D result on the grid -> (time, node)
+                variables[name] = cls._series_variable(
+                    nefis, name, kept, n_time, times, element
+                )
+            elif dims[: len(grid)] == grid and len(dims) == len(grid) + 1:
+                # a 3-D layered result: the grid dims plus one trailing layer dim (D8) ->
+                # (time, layer, node)
+                variables[name] = cls._series_variable(
+                    nefis, name, kept, n_time, times, element, n_layer=dims[-1]
+                )
+            # else: a map-series field whose dims are neither the 2-D grid nor the grid plus a
+            # single trailing layer dim cannot be placed on this mesh, so it is skipped. This
+            # includes a 4-D per-constituent field such as `R1(NMAX, MMAX, KMAX, LSTSCI)` (one
+            # layered field per transported substance) -- carrying those as separate layered
+            # variables is a follow-up, out of scope for D8's single-layer-axis case.
         return variables
+
+    @classmethod
+    def _series_variable(
+        cls,
+        nefis: NefisFile,
+        name: str,
+        kept: np.ndarray,
+        n_time: int,
+        times: np.ndarray,
+        element: dict,
+        *,
+        n_layer: int | None = None,
+    ) -> ParsedVariable:
+        """Read a REAL ``map-series`` field onto the kept nodes as a node variable.
+
+        With ``n_layer`` ``None`` the field is 2-D and reads as ``(time, node)``. Otherwise it is
+        a 3-D ``(NMAX, MMAX, KMAX)`` layered field: each layer's grid is selected down to the kept
+        active nodes and stacked, giving ``(time, layer, node)`` with a declared layer axis
+        (``layer_values``). The trim file carries no explicit vertical coordinate, so the layer
+        indices stand in -- enough to make ``n_layer`` and ``selection.isel_layer`` read the array
+        as layered; the ragged per-column ``VolumeTopology`` case stays out of scope.
+
+        Args:
+            nefis: The open NEFIS file.
+            name: The map-series element name.
+            kept: Flat indices of the kept (active) grid points.
+            n_time: The number of time records.
+            times: The time coordinate for the records.
+            element: The NEFIS element definition (for its unit).
+            n_layer: The layer count for a 3-D field, or ``None`` for a 2-D field.
+
+        Returns:
+            ParsedVariable: The node variable, ``(time, node)`` or ``(time, layer, node)``.
+        """
+        slabs = []
+        for t in range(n_time):
+            field = np.asarray(nefis.read(_MAP_SERIES, name, t + 1), dtype=np.float64)
+            if n_layer is None:
+                slabs.append(field.ravel()[kept])
+            else:
+                slabs.append(
+                    np.stack([field[..., k].ravel()[kept] for k in range(n_layer)])
+                )
+        values = np.stack(slabs)
+        return ParsedVariable(
+            location="node",
+            shape=values.shape,
+            values=values,
+            units=element["unit"] or None,
+            time_values=times,
+            layer_values=(
+                None if n_layer is None else np.arange(n_layer, dtype=np.float64)
+            ),
+        )
 
     @staticmethod
     def _mask_variable(

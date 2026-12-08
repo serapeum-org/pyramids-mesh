@@ -65,8 +65,12 @@ dependencies = [
     # the NetCDF base to `NetCDFBase` with the container now `NetCDF` (#1761/#1755) -- a class surface
     # this package does not touch, so the bump is API-compatible here -- and adds the `Mesh3d` general
     # 3-D unstructured cell topology (cell->node connectivity + `cell_types`) the FEFLOW
-    # VARNODE+XYZCOOR reader builds (pyramids-core#1742 / #221). Floor 0.86.0.
-    "pyramids-core >=0.86.0",
+    # VARNODE+XYZCOOR reader builds (pyramids-core#1742 / #221). 0.87.0 then adds
+    # `MeshDataset.combine_partitions` (pyramids-core#1762), which stitches D-Flow FM MPI-partitioned
+    # `*_map.nc` into one global mesh (ghost drop + seam fuse); the package's own driver code needs
+    # only 0.86.0, but the floor tracks it so the partition-merge characterisation (I1) is exercised
+    # on the version that ships it. Floor 0.87.0.
+    "pyramids-core >=0.87.0",
     "numpy >=2.0.0",
 ]
 # scipy, shapely and geopandas are deliberately NOT declared yet. The UGRID
@@ -156,7 +160,7 @@ notebook = [
     # pulls no plotting stack (ADR-0005), so the notebook runtime adds it here rather than
     # the package declaring a plotting dependency. This replaces the standalone
     # `xyzservices` pin — `cleopatra[tiles]` already carries it.
-    "pyramids-core[viz]>=0.86.0",
+    "pyramids-core[viz]>=0.87.0",
 ]
 # Local-only group for exercising the example notebooks against digitalearth's optional
 # plotting backends (interactive / 3d / web) through `ds.plot(..., backend=...)`. This is a

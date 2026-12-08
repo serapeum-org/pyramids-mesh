@@ -159,11 +159,19 @@ def write(
     s1 = [
         np.full((NMAX, MMAX), -1.0 - 0.5 * t, dtype=np.float32) for t in range(N_TIME)
     ]
-    # Two extra map-series fields the driver must SKIP: KFU is a non-REAL (integer) field, and
-    # R1 is a 3-D layered REAL field (dims include KMAX) -- the vertical-layer read gap D7.
+    # KFU is a non-REAL (integer) map-series field the driver must SKIP. R1 is a 3-D layered
+    # REAL field (dims include KMAX) the driver attaches as a layered variable (D8); its values
+    # are distinct per (grid-point, layer, timestep) -- 1000*t + 100*k + flat_grid_index -- so a
+    # reader test can pin the (time, layer, node) axis order and the active-node selection.
     kfu = np.ones((NMAX, MMAX), dtype=np.int32)
+    _flat = np.arange(NMAX * MMAX, dtype=np.float32).reshape(NMAX, MMAX)
     r1 = [
-        np.full((NMAX, MMAX, KMAX), 20.0 + t, dtype=np.float32) for t in range(N_TIME)
+        (
+            1000.0 * t
+            + 100.0 * np.arange(KMAX, dtype=np.float32)[None, None, :]
+            + _flat[:, :, None]
+        ).astype(np.float32)
+        for t in range(N_TIME)
     ]
     itmapc = [np.array([3600 * (t + 1)], dtype=np.int32) for t in range(N_TIME)]
 
