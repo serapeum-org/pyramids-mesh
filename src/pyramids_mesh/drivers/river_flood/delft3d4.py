@@ -500,7 +500,10 @@ class Delft3D4MapDriver(BaseDriver):
                     nefis, name, kept, n_time, times, element, n_layer=dims[-1]
                 )
             # else: a map-series field whose dims are neither the 2-D grid nor the grid plus a
-            # single trailing layer dim cannot be placed on this mesh, so it is skipped.
+            # single trailing layer dim cannot be placed on this mesh, so it is skipped. This
+            # includes a 4-D per-constituent field such as `R1(NMAX, MMAX, KMAX, LSTSCI)` (one
+            # layered field per transported substance) -- carrying those as separate layered
+            # variables is a follow-up, out of scope for D8's single-layer-axis case.
         return variables
 
     @classmethod
