@@ -232,6 +232,7 @@ nav:
       - Gmsh (.msh): examples/gmsh.ipynb
       - Medit (.mesh): examples/medit.ipynb
       - Netgen (.vol): examples/netgen.ipynb
+      - SWAN Easymesh: examples/easymesh.ipynb
       - Triangle / TetGen: examples/triangle.ipynb
     - geometry:
       - Esri TIN (directory): examples/esri_tin.ipynb
