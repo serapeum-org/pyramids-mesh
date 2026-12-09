@@ -139,6 +139,8 @@ nav:
       - DAT (SMS results): reference/river_flood/dat.md
       - XMDF (HDF5 results): reference/river_flood/xmdf.md
       - Delft3D FM / D-HYDRO 1D: reference/river_flood/delft3d-1d.md
+      - Delft3D-4 grid (.grd): reference/river_flood/delft3d-4.md
+      - Delft3D-4 map results (trim): reference/river_flood/delft3d-4-map.md
       - GiD / Iber (.msh): reference/river_flood/gid.md
     - earth_system:
       - MPAS (NetCDF): reference/earth_system/mpas.md
@@ -178,6 +180,85 @@ nav:
       - PLY (Stanford): reference/geometry/ply.md
       - XMS TIN: reference/geometry/xms-tin.md
       - Esri TIN (directory): reference/geometry/arcgis-tin.md
+  - Examples:
+    - Getting started: examples/00_getting_started.ipynb
+    - coastal_ocean:
+      - ADCIRC: examples/adcirc.ipynb
+      - DFSU (DHI MIKE): examples/dfsu.ipynb
+      - FVCOM (native grid): examples/fvcom.ipynb
+      - Mike21 (DHI mesh): examples/mike21.ipynb
+      - SCHISM (.gr3): examples/schism.ipynb
+      - Selafin (TELEMAC): examples/selafin.ipynb
+      - SWW (ANUGA): examples/sww.ipynb
+      - TUFLOW FV (results): examples/tuflowfv.ipynb
+    - river_flood:
+      - 2DM (SMS/TUFLOW): examples/2dm.ipynb
+      - 3Di (urban/rural flood): examples/3di.ipynb
+      - DAT (SMS results): examples/dat.ipynb
+      - Delft3D FM / D-HYDRO 1D: examples/deltares1d.ipynb
+      - Delft3D-4 grid (.grd): examples/delft3d4.ipynb
+      - Delft3D-4 map results (trim): examples/delft3d4_map.ipynb
+      - FLO-2D (flood): examples/flo2d.ipynb
+      - GiD / Iber (.msh): examples/gid.ipynb
+      - HEC-RAS 2D: examples/hecras.ipynb
+      - RiverFlow2D (.fed): examples/riverflow2d.ipynb
+      - SRH-2D: examples/srh2d.ipynb
+      - XMDF (HDF5 results): examples/xmdf.ipynb
+    - earth_system:
+      - ESMF mesh: examples/esmf.ipynb
+      - GEOS cubed-sphere: examples/geos.ipynb
+      - ICON (NetCDF): examples/icon.ipynb
+      - MPAS (NetCDF): examples/mpas.ipynb
+      - SCRIP grid: examples/scrip.ipynb
+    - subsurface:
+      - FEFLOW (.fem): examples/feflow.ipynb
+      - MODFLOW 6 DISU: examples/modflow6_disu.ipynb
+      - MODFLOW 6 DISV: examples/modflow6_disv.ipynb
+    - finite_element:
+      - Abaqus (.inp): examples/abaqus.ipynb
+      - AVS-UCD: examples/avsucd.ipynb
+      - Exodus II (.exo): examples/exodus.ipynb
+      - FLAC3D (.f3grid): examples/flac3d.ipynb
+      - Kratos MDPA: examples/kratos.ipynb
+      - MED (.med): examples/med.ipynb
+      - Nastran bulk data: examples/nastran.ipynb
+    - cfd:
+      - CGNS (.cgns): examples/cgns.ipynb
+      - OpenFOAM polyMesh: examples/openfoam.ipynb
+      - SU2 (.su2): examples/su2.ipynb
+      - Tecplot FE: examples/tecplot.ipynb
+      - XDMF (XML+HDF5): examples/xdmf.ipynb
+    - mesh_generators:
+      - Gmsh (.msh): examples/gmsh.ipynb
+      - Medit (.mesh): examples/medit.ipynb
+      - Netgen (.vol): examples/netgen.ipynb
+      - Triangle / TetGen: examples/triangle.ipynb
+    - geometry:
+      - Esri TIN (directory): examples/esri_tin.ipynb
+      - OFF (Object File Format): examples/off.ipynb
+      - PLY (Stanford): examples/ply.ipynb
+      - STL: examples/stl.ipynb
+      - VTK / VTU: examples/vtk.ipynb
+      - Wavefront OBJ: examples/obj.ipynb
+      - XMS TIN: examples/xmstin.ipynb
+    - Real-data:
+      - 3Di (urban/rural flood): examples/real-data/3di.ipynb
+      - Abaqus (.inp): examples/real-data/abaqus.ipynb
+      - CGNS (.cgns): examples/real-data/cgns.ipynb
+      - Delft3D FM / D-HYDRO 1D: examples/real-data/deltares1d.ipynb
+      - DFSU (DHI MIKE): examples/real-data/dfsu.ipynb
+      - FEFLOW (.fem): examples/real-data/feflow.ipynb
+      - GEOS cubed-sphere: examples/real-data/geos.ipynb
+      - Gmsh (.msh): examples/real-data/gmsh.ipynb
+      - Kratos MDPA: examples/real-data/kratos.ipynb
+      - Mike21 (DHI mesh): examples/real-data/mike21.ipynb
+      - MODFLOW 6 DISU: examples/real-data/modflow6_disu.ipynb
+      - MODFLOW 6 DISV: examples/real-data/modflow6_disv.ipynb
+      - MPAS (NetCDF): examples/real-data/mpas.ipynb
+      - PLY (Stanford): examples/real-data/ply.ipynb
+      - SCRIP grid: examples/real-data/scrip.ipynb
+      - Selafin (TELEMAC): examples/real-data/selafin.ipynb
+      - SU2 (.su2): examples/real-data/su2.ipynb
   - About:
     - Change-log: change-log.md
     - Code of Conduct: CODE_OF_CONDUCT.md
