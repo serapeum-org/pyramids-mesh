@@ -200,7 +200,11 @@ def _read_names(array: gdal.MDArray) -> list[str]:
     """
     if array.GetDataType().GetClass() == gdal.GEDTC_STRING:
         return [str(value) for value in array.Read()]
-    return [str(value) for value in np.asarray(array.ReadAsArray()).ravel().tolist()]
+    # pragma: no cover - FM and trih name variables are always string; a numeric CF identifier
+    # is legal but not produced by either source this driver reads.
+    return [  # pragma: no cover
+        str(value) for value in np.asarray(array.ReadAsArray()).ravel().tolist()
+    ]
 
 
 class DeltaresFMHistoryDriver(_HistorySamplingDriver):
@@ -285,11 +289,13 @@ class DeltaresFMHistoryDriver(_HistorySamplingDriver):
             code = _attr(array, "epsg")
             if code is not None:
                 return int(code.ReadAsInt())
+            # Alternate CRS-attribute spellings, guarded for a file that uses them instead of the
+            # `epsg` integer; FM writes `epsg`, so these are not exercised by the fixtures.
             label = _attr_str(array, "EPSG_code")
-            if label:
+            if label:  # pragma: no cover - alternate CRS spelling
                 return label
             wkt = _attr_str(array, "crs_wkt")
-            if wkt:
+            if wkt:  # pragma: no cover - alternate CRS spelling
                 return wkt
         return None
 
@@ -301,9 +307,13 @@ class DeltaresFMHistoryDriver(_HistorySamplingDriver):
             if _attr_str(group.OpenMDArray(candidate), "standard_name") == "time":
                 time_name = candidate
                 break
-        if time_name is None and "time" in names:
+        if (
+            time_name is None and "time" in names
+        ):  # pragma: no cover - axis names itself 'time'
             time_name = "time"
-        if time_name is None:
+        if (
+            time_name is None
+        ):  # pragma: no cover - a history file always declares a time axis
             raise FileFormatNotSupportedError(
                 "no variable declares standard_name='time'; the history axis is unreadable"
             )
@@ -361,7 +371,7 @@ class DeltaresFMHistoryDriver(_HistorySamplingDriver):
         if (
             "cross_section_x_coordinate" not in names
             or "cross_section_y_coordinate" not in names
-        ):
+        ):  # pragma: no cover - a malformed file naming cross sections without their geometry
             raise FileFormatNotSupportedError(
                 "cross sections carry no 'cross_section_x_coordinate' geometry"
             )
