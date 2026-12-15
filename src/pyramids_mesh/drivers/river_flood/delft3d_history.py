@@ -179,7 +179,7 @@ def _attr(array: gdal.MDArray, name: str) -> gdal.Attribute | None:
 
 
 def _attr_str(array: gdal.MDArray, name: str) -> str | None:
-    """A string-valued MDArray attribute, or ``None`` when absent."""
+    """Return a string-valued MDArray attribute, or ``None`` when absent."""
     attribute = _attr(array, name)
     return None if attribute is None else attribute.ReadAsString()
 
@@ -271,7 +271,7 @@ class DeltaresFMHistoryDriver(_HistorySamplingDriver):
 
     @staticmethod
     def _crs(group: gdal.Group) -> Any:
-        """The dataset CRS from a scalar grid-mapping variable, or ``None`` when none is declared.
+        """Return the dataset CRS from a scalar grid-mapping variable, or ``None`` if none.
 
         A scalar MDArray has no dimensions, so GDAL does **not** list it in ``GetMDArrayNames()``;
         each candidate is therefore opened by name (``OpenMDArray`` raises for a missing one, which
@@ -301,7 +301,7 @@ class DeltaresFMHistoryDriver(_HistorySamplingDriver):
 
     @staticmethod
     def _time_axis(group: gdal.Group, names: set[str]) -> SeriesAxis:
-        """The time axis -- the array whose ``standard_name`` is ``time`` (or named ``time``)."""
+        """Return the time axis -- the array whose ``standard_name`` is ``time`` (or so named)."""
         time_name = None
         for candidate in names:
             if _attr_str(group.OpenMDArray(candidate), "standard_name") == "time":
@@ -323,7 +323,7 @@ class DeltaresFMHistoryDriver(_HistorySamplingDriver):
     def _stations(
         self, group: gdal.Group, names: set[str], crs: Any
     ) -> tuple[FeatureCollection | None, str | None]:
-        """The station group and the name of its dimension, or ``(None, None)``."""
+        """Return the station group and the name of its dimension, or ``(None, None)``."""
         identifier = self._identifier(group, names)
         if identifier is None:
             return None, None
@@ -342,7 +342,7 @@ class DeltaresFMHistoryDriver(_HistorySamplingDriver):
 
     @staticmethod
     def _identifier(group: gdal.Group, names: set[str]) -> str | None:
-        """The array that declares ``cf_role = "timeseries_id"``, or the FM default name."""
+        """Return the array that declares ``cf_role = "timeseries_id"``, or the FM default."""
         for candidate in names:
             if _attr_str(group.OpenMDArray(candidate), "cf_role") == "timeseries_id":
                 return candidate
@@ -350,7 +350,7 @@ class DeltaresFMHistoryDriver(_HistorySamplingDriver):
 
     @staticmethod
     def _coord(names: set[str], primary: str, fallback: str) -> str:
-        """The coordinate array name, preferring the FM spelling then a CF fallback."""
+        """Return the coordinate array name, preferring the FM spelling then a CF fallback."""
         if primary in names:
             return primary
         if fallback in names:
@@ -362,7 +362,7 @@ class DeltaresFMHistoryDriver(_HistorySamplingDriver):
     def _sections(
         self, group: gdal.Group, names: set[str], crs: Any
     ) -> tuple[FeatureCollection | None, str | None]:
-        """The cross-section group and the name of its dimension, or ``(None, None)``."""
+        """Return the cross-section group and the name of its dimension, or ``(None, None)``."""
         if "cross_section_name" not in names:
             return None, None
         name_array = group.OpenMDArray("cross_section_name")
@@ -386,7 +386,7 @@ class DeltaresFMHistoryDriver(_HistorySamplingDriver):
 
     @staticmethod
     def _line(xs: np.ndarray, ys: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        """A single cross-section's finite vertices, dropping fill / NaN padding."""
+        """Return a single cross-section's finite vertices, dropping fill / NaN padding."""
         finite = np.isfinite(xs) & np.isfinite(ys)
         return xs[finite], ys[finite]
 
@@ -514,7 +514,7 @@ class Delft3D4HistoryDriver(_HistorySamplingDriver):
     def _stations(
         self, nefis: NefisFile, n_time: int
     ) -> tuple[FeatureCollection | None, dict[str, SamplingVariable]]:
-        """The station group and its series (water level ``ZWL``), or ``(None, {})``."""
+        """Return the station group and its series (water level ``ZWL``), or ``(None, {})``."""
         nostat = int(np.asarray(nefis.read(_HIS_CONST, "NOSTAT", 1)).ravel()[0])
         if nostat == 0:
             return None, {}
@@ -535,7 +535,7 @@ class Delft3D4HistoryDriver(_HistorySamplingDriver):
     def _sections(
         self, nefis: NefisFile, n_time: int
     ) -> tuple[FeatureCollection | None, dict[str, SamplingVariable]]:
-        """The cross-section group and its discharge series, or ``(None, {})``."""
+        """Return the cross-section group and its discharge series, or ``(None, {})``."""
         ntruv = int(np.asarray(nefis.read(_HIS_CONST, "NTRUV", 1)).ravel()[0])
         if ntruv == 0:
             return None, {}
