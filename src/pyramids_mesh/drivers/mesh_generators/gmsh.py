@@ -935,7 +935,9 @@ def _normalise_ring(
         list[tuple[float, float]]: The open ring, at least three vertices.
 
     Raises:
-        ValueError: If fewer than three distinct vertices remain -- there is no surface.
+        ValueError: If fewer than three vertices remain after de-closing -- there is no
+            surface. (Coincident interior vertices are not detected; the count, not
+            distinctness, is what is checked.)
     """
     items = list(ring)
     if len(items) == 4 and not any(_is_vertex(item) for item in items):
@@ -946,7 +948,7 @@ def _normalise_ring(
         points = points[:-1]
     if len(points) < 3:
         raise ValueError(
-            f"a Gmsh .geo ring needs at least 3 distinct vertices, got {len(points)}"
+            f"a Gmsh .geo ring needs at least 3 vertices, got {len(points)}"
         )
     return points
 
@@ -988,7 +990,8 @@ def write_geo(
         Path: The path actually written (with the ``.geo`` suffix ensured).
 
     Raises:
-        ValueError: If a ring has fewer than three distinct vertices, or ``point_sizes`` is
+        ValueError: If a ring has fewer than three vertices (after de-closing), or
+            ``point_sizes`` is
             given with a length other than the outer ring's vertex count.
 
     Examples:
