@@ -280,19 +280,117 @@ def _data_var(t: _Hashed, name: str, blocks: dict[int, bytes]) -> None:
         struct.pack_into("<Q", t.buf, tables[prefix] + 8 * parts[0], t.append(block))
 
 
-def write_history(def_path: Path, dat_path: Path) -> None:
-    """Write a minimal NEFIS pair with no ``map-const`` grid (a ``trih``-like history file).
+# Tiny trih history: NOSTAT_H monitoring stations, NTRUV_H cross-sections, N_TIME_H records.
+NOSTAT_H, NTRUV_H, N_TIME_H = 2, 1, 3
+# Reference date / clock. Seconds at record i = ITHISC[i] * TUNIT * DT -> 0, 360, 720 s.
+ITDATE_H = [20200101, 0]  # (YYYYMMDD, HHMMSS)
+TUNIT_H, DT_H = 1.0, 60.0
+ITHISC_H = [0, 6, 12]
+# Station world coordinates XYSTAT -- Fortran (2, NOSTAT): row 0 = x, row 1 = y, per station.
+XYSTAT_H = np.array([[10.0, 100.0], [20.0, 200.0]], dtype=np.float32)
+NAMST_H = ["Station01", "Station02"]
+# Cross-section endpoints XYTRA -- Fortran (4, NTRUV): (x1, y1, x2, y2) per transect.
+XYTRA_H = np.array([[0.0], [0.0], [300.0], [150.0]], dtype=np.float32)
+MNTRA_H = np.array([[1], [1], [4], [3]], dtype=np.int32)
+NAMTRA_H = ["Transect1"]
+# Station water level ZWL (NOSTAT,) and cross-section discharge CTR/FLTR (NTRUV,), distinct per
+# (location, record) so a reader test can pin the (time, location) axis order and the mapping.
+ZWL_H = [np.array([1.0 + t, 2.0 + t], dtype=np.float32) for t in range(N_TIME_H)]
+CTR_H = [np.array([10.0 * (t + 1)], dtype=np.float32) for t in range(N_TIME_H)]
+FLTR_H = [np.array([1000.0 * (t + 1)], dtype=np.float32) for t in range(N_TIME_H)]
 
-    It is a valid NEFIS 5 file, so :meth:`Delft3D4MapDriver._sniff` claims it, but it has no
-    curvilinear grid; the driver must decline it cleanly rather than crash.
+
+def _names(values: list[str], width: int = 20) -> np.ndarray:
+    """A fixed-width byte-string array, as NEFIS stores a CHARACTER element."""
+    return np.array([v.encode("ascii").ljust(width) for v in values], dtype=f"S{width}")
+
+
+def write_history(def_path: Path, dat_path: Path) -> None:
+    """Write a faithful Delft3D-4 NEFIS ``trih`` history pair (``.def`` + ``.dat``).
+
+    Mirrors the real ``trih`` layout (verified against the NEFIS 5 definition the OpenEarth-derived
+    ``nefis2nc`` reads): a fixed ``his-const`` group of station / cross-section metadata, a
+    variable ``his-info-series`` group of per-record time indices, and a variable ``his-series``
+    group of the per-record station and cross-section series. It carries no ``map-const`` grid, so
+    :meth:`Delft3D4MapDriver._sniff` still claims it but :meth:`Delft3D4MapDriver._parse` declines
+    it, while the ``delft3d-4-his`` sampling driver reads it. Real ``trih`` files are megabytes;
+    this keeps CI self-contained, the same way the ``trim`` fixture does.
     """
+    name_bytes = 20
+    const_elements = [
+        ("ITDATE", "INTEGER ", 4, [2], "[   -   ]"),
+        ("TUNIT", "REAL    ", 4, [1], "[   S   ]"),
+        ("DT", "REAL    ", 4, [1], "[   -   ]"),
+        ("NOSTAT", "INTEGER ", 4, [1], "[   -   ]"),
+        ("NTRUV", "INTEGER ", 4, [1], "[   -   ]"),
+        ("XYSTAT", "REAL    ", 4, [2, NOSTAT_H], "[   M   ]"),
+        ("NAMST", "CHARACTE", name_bytes, [NOSTAT_H], "[   -   ]"),
+        ("MNTRA", "INTEGER ", 4, [4, NTRUV_H], "[   -   ]"),
+        ("XYTRA", "REAL    ", 4, [4, NTRUV_H], "[   M   ]"),
+        ("NAMTRA", "CHARACTE", name_bytes, [NTRUV_H], "[   -   ]"),
+    ]
+    series_elements = [
+        ("ZWL", "REAL    ", 4, [NOSTAT_H], "[   M   ]"),
+        ("CTR", "REAL    ", 4, [NTRUV_H], "[ M3/S  ]"),
+        ("FLTR", "REAL    ", 4, [NTRUV_H], "[  M3   ]"),
+    ]
+    const_bytes = sum(int(np.prod(dims)) * vb for _, _, vb, dims, _ in const_elements)
+    series_bytes = sum(int(np.prod(dims)) * vb for _, _, vb, dims, _ in series_elements)
+
+    # ---- .def ----
     d = _Hashed("Deltares, NEFIS Definition File; 5.00.00", 3)
-    d.add(0, "ZWL", _element("ZWL", "REAL    ", 4, [2], "[   M   ]"))
-    d.add(1, "his-cell", _cell("his-cell", ["ZWL"], 8))
-    d.add(2, "his-series", _group("his-series", "his-cell", [0], [1]))
+    for name, typ, vb, dims, unit in const_elements + series_elements:
+        d.add(0, name, _element(name, typ, vb, dims, unit))
+    d.add(0, "ITHISC", _element("ITHISC", "INTEGER ", 4, [1], "[   -   ]"))
+    d.add(
+        1,
+        "his-const-cell",
+        _cell("his-const-cell", [e[0] for e in const_elements], const_bytes),
+    )
+    d.add(
+        1,
+        "his-series-cell",
+        _cell("his-series-cell", [e[0] for e in series_elements], series_bytes),
+    )
+    d.add(1, "his-info-cell", _cell("his-info-cell", ["ITHISC"], 4))
+    d.add(2, "his-const", _group("his-const", "his-const-cell", [1], [1]))
+    d.add(2, "his-series", _group("his-series", "his-series-cell", [0], [1]))
+    d.add(2, "his-info-series", _group("his-info-series", "his-info-cell", [0], [1]))
     d.finish(def_path)
+
+    # ---- .dat ----
     t = _Hashed("Deltares, NEFIS Data File; 5.00.00", 1)
-    _data_var(t, "his-series", {1: _fortran(np.zeros(2, dtype=np.float32), "<f4")})
+    const = (
+        _fortran(np.array(ITDATE_H, dtype=np.int32), "<i4")
+        + _fortran(np.array([TUNIT_H], dtype=np.float32), "<f4")
+        + _fortran(np.array([DT_H], dtype=np.float32), "<f4")
+        + _fortran(np.array([NOSTAT_H], dtype=np.int32), "<i4")
+        + _fortran(np.array([NTRUV_H], dtype=np.int32), "<i4")
+        + _fortran(XYSTAT_H, "<f4")
+        + _names(NAMST_H).tobytes(order="F")
+        + _fortran(MNTRA_H, "<i4")
+        + _fortran(XYTRA_H, "<f4")
+        + _names(NAMTRA_H).tobytes(order="F")
+    )
+    _data_fixed(t, "his-const", const)
+    _data_var(
+        t,
+        "his-series",
+        {
+            i + 1: _fortran(ZWL_H[i], "<f4")
+            + _fortran(CTR_H[i], "<f4")
+            + _fortran(FLTR_H[i], "<f4")
+            for i in range(N_TIME_H)
+        },
+    )
+    _data_var(
+        t,
+        "his-info-series",
+        {
+            i + 1: _fortran(np.array([ITHISC_H[i]], dtype=np.int32), "<i4")
+            for i in range(N_TIME_H)
+        },
+    )
     t.finish(dat_path)
 
 

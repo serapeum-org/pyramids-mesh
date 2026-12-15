@@ -69,8 +69,11 @@ dependencies = [
     # `MeshDataset.combine_partitions` (pyramids-core#1762), which stitches D-Flow FM MPI-partitioned
     # `*_map.nc` into one global mesh (ghost drop + seam fuse); the package's own driver code needs
     # only 0.86.0, but the floor tracks it so the partition-merge characterisation (I1) is exercised
-    # on the version that ships it. Floor 0.87.0.
-    "pyramids-core >=0.87.0",
+    # on the version that ships it. 0.89.0 then ships the `pyramids.feature.SamplingDataset` model
+    # (stations + cross-sections carrying a series) and the `pyramids.sampling_drivers` entry-point
+    # group + `SamplingDataset.read_file(driver=)` dispatch (pyramids-core#1758) that the
+    # `delft3d-fm-his` and `delft3d-4-his` history drivers register under and return. Floor 0.89.0.
+    "pyramids-core >=0.89.0",
     "numpy >=2.0.0",
 ]
 # scipy, shapely and geopandas are deliberately NOT declared yet. The UGRID
@@ -160,7 +163,7 @@ notebook = [
     # pulls no plotting stack (ADR-0005), so the notebook runtime adds it here rather than
     # the package declaring a plotting dependency. This replaces the standalone
     # `xyzservices` pin — `cleopatra[tiles]` already carries it.
-    "pyramids-core[viz]>=0.87.0",
+    "pyramids-core[viz]>=0.89.0",
 ]
 # Local-only group for exercising the example notebooks against digitalearth's optional
 # plotting backends (interactive / 3d / web) through `ds.plot(..., backend=...)`. This is a
@@ -234,6 +237,14 @@ off = "pyramids_mesh.drivers.geometry.off:OffDriver"
 gid = "pyramids_mesh.drivers.river_flood.gid:GidDriver"
 riverflow2d = "pyramids_mesh.drivers.river_flood.riverflow2d:RiverFlow2dDriver"
 riverflow2d-results = "pyramids_mesh.drivers.river_flood.riverflow2d_results:RiverFlow2dResultsDriver"
+
+# Station / cross-section history readers register under pyramids-core's fourth driver registry
+# (pyramids.sampling_drivers, 0.89.0 / pyramids-core#1758) and return a `SamplingDataset`, not a
+# mesh. A history file is not a UGRID mesh, so it belongs here rather than the mesh group. Reached
+# by name: `SamplingDataset.read_file(path, driver="delft3d-fm-his" | "delft3d-4-his")`.
+[project.entry-points."pyramids.sampling_drivers"]
+delft3d-fm-his = "pyramids_mesh.drivers.river_flood.delft3d_history:DeltaresFMHistoryDriver"
+delft3d-4-his = "pyramids_mesh.drivers.river_flood.delft3d_history:Delft3D4HistoryDriver"
 
 
 [project.urls]
