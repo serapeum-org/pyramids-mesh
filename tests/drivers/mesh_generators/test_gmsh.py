@@ -493,7 +493,7 @@ def test_write_geo_de_closes_a_closed_ring(tmp_path):
 
 
 def test_write_geo_rejects_degenerate_ring(tmp_path):
-    """A ring of fewer than three distinct vertices is not a surface and is refused."""
+    """A ring of fewer than three vertices is not a surface and is refused."""
     with pytest.raises(ValueError, match="at least 3"):
         write_geo(tmp_path / "bad.geo", [(0.0, 0.0), (1.0, 0.0)], 0.5)
 
