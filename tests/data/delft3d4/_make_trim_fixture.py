@@ -305,7 +305,13 @@ def _names(values: list[str], width: int = 20) -> np.ndarray:
     return np.array([v.encode("ascii").ljust(width) for v in values], dtype=f"S{width}")
 
 
-def write_history(def_path: Path, dat_path: Path) -> None:
+def write_history(
+    def_path: Path,
+    dat_path: Path,
+    *,
+    with_stations: bool = True,
+    with_sections: bool = True,
+) -> None:
     """Write a faithful Delft3D-4 NEFIS ``trih`` history pair (``.def`` + ``.dat``).
 
     Mirrors the real ``trih`` layout (verified against the NEFIS 5 definition the OpenEarth-derived
@@ -315,25 +321,56 @@ def write_history(def_path: Path, dat_path: Path) -> None:
     :meth:`Delft3D4MapDriver._sniff` still claims it but :meth:`Delft3D4MapDriver._parse` declines
     it, while the ``delft3d-4-his`` sampling driver reads it. Real ``trih`` files are megabytes;
     this keeps CI self-contained, the same way the ``trim`` fixture does.
+
+    ``with_stations=False`` writes ``NOSTAT = 0`` and drops the station elements (a cross-sections
+    only run); ``with_sections=False`` writes ``NTRUV = 0`` and drops the cross-section elements (a
+    stations-only run). These exercise the driver's "no stations" / "no cross-sections" branches.
     """
     name_bytes = 20
+    nostat = NOSTAT_H if with_stations else 0
+    ntruv = NTRUV_H if with_sections else 0
     const_elements = [
         ("ITDATE", "INTEGER ", 4, [2], "[   -   ]"),
         ("TUNIT", "REAL    ", 4, [1], "[   S   ]"),
         ("DT", "REAL    ", 4, [1], "[   -   ]"),
         ("NOSTAT", "INTEGER ", 4, [1], "[   -   ]"),
         ("NTRUV", "INTEGER ", 4, [1], "[   -   ]"),
-        ("XYSTAT", "REAL    ", 4, [2, NOSTAT_H], "[   M   ]"),
-        ("NAMST", "CHARACTE", name_bytes, [NOSTAT_H], "[   -   ]"),
-        ("MNTRA", "INTEGER ", 4, [4, NTRUV_H], "[   -   ]"),
-        ("XYTRA", "REAL    ", 4, [4, NTRUV_H], "[   M   ]"),
-        ("NAMTRA", "CHARACTE", name_bytes, [NTRUV_H], "[   -   ]"),
     ]
-    series_elements = [
-        ("ZWL", "REAL    ", 4, [NOSTAT_H], "[   M   ]"),
-        ("CTR", "REAL    ", 4, [NTRUV_H], "[ M3/S  ]"),
-        ("FLTR", "REAL    ", 4, [NTRUV_H], "[  M3   ]"),
+    const_payload = [
+        _fortran(np.array(ITDATE_H, dtype=np.int32), "<i4"),
+        _fortran(np.array([TUNIT_H], dtype=np.float32), "<f4"),
+        _fortran(np.array([DT_H], dtype=np.float32), "<f4"),
+        _fortran(np.array([nostat], dtype=np.int32), "<i4"),
+        _fortran(np.array([ntruv], dtype=np.int32), "<i4"),
     ]
+    series_elements: list[tuple] = []
+    series_payload: list[list[bytes]] = [[] for _ in range(N_TIME_H)]
+    if with_stations:
+        const_elements += [
+            ("XYSTAT", "REAL    ", 4, [2, NOSTAT_H], "[   M   ]"),
+            ("NAMST", "CHARACTE", name_bytes, [NOSTAT_H], "[   -   ]"),
+        ]
+        const_payload += [_fortran(XYSTAT_H, "<f4"), _names(NAMST_H).tobytes(order="F")]
+        series_elements.append(("ZWL", "REAL    ", 4, [NOSTAT_H], "[   M   ]"))
+        for i in range(N_TIME_H):
+            series_payload[i].append(_fortran(ZWL_H[i], "<f4"))
+    if with_sections:
+        const_elements += [
+            ("MNTRA", "INTEGER ", 4, [4, NTRUV_H], "[   -   ]"),
+            ("XYTRA", "REAL    ", 4, [4, NTRUV_H], "[   M   ]"),
+            ("NAMTRA", "CHARACTE", name_bytes, [NTRUV_H], "[   -   ]"),
+        ]
+        const_payload += [
+            _fortran(MNTRA_H, "<i4"),
+            _fortran(XYTRA_H, "<f4"),
+            _names(NAMTRA_H).tobytes(order="F"),
+        ]
+        series_elements += [
+            ("CTR", "REAL    ", 4, [NTRUV_H], "[ M3/S  ]"),
+            ("FLTR", "REAL    ", 4, [NTRUV_H], "[  M3   ]"),
+        ]
+        for i in range(N_TIME_H):
+            series_payload[i] += [_fortran(CTR_H[i], "<f4"), _fortran(FLTR_H[i], "<f4")]
     const_bytes = sum(int(np.prod(dims)) * vb for _, _, vb, dims, _ in const_elements)
     series_bytes = sum(int(np.prod(dims)) * vb for _, _, vb, dims, _ in series_elements)
 
@@ -360,28 +397,11 @@ def write_history(def_path: Path, dat_path: Path) -> None:
 
     # ---- .dat ----
     t = _Hashed("Deltares, NEFIS Data File; 5.00.00", 1)
-    const = (
-        _fortran(np.array(ITDATE_H, dtype=np.int32), "<i4")
-        + _fortran(np.array([TUNIT_H], dtype=np.float32), "<f4")
-        + _fortran(np.array([DT_H], dtype=np.float32), "<f4")
-        + _fortran(np.array([NOSTAT_H], dtype=np.int32), "<i4")
-        + _fortran(np.array([NTRUV_H], dtype=np.int32), "<i4")
-        + _fortran(XYSTAT_H, "<f4")
-        + _names(NAMST_H).tobytes(order="F")
-        + _fortran(MNTRA_H, "<i4")
-        + _fortran(XYTRA_H, "<f4")
-        + _names(NAMTRA_H).tobytes(order="F")
-    )
-    _data_fixed(t, "his-const", const)
+    _data_fixed(t, "his-const", b"".join(const_payload))
     _data_var(
         t,
         "his-series",
-        {
-            i + 1: _fortran(ZWL_H[i], "<f4")
-            + _fortran(CTR_H[i], "<f4")
-            + _fortran(FLTR_H[i], "<f4")
-            for i in range(N_TIME_H)
-        },
+        {i + 1: b"".join(series_payload[i]) for i in range(N_TIME_H)},
     )
     _data_var(
         t,

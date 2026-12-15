@@ -71,16 +71,29 @@ def _float_array(
     return array
 
 
-def write(path: Path) -> None:
-    """Write the synthetic FM ``*_his.nc`` history file to ``path``."""
+def write(
+    path: Path,
+    *,
+    geographic: bool = False,
+    with_crs: bool = True,
+    with_cf_role: bool = True,
+    with_sections: bool = True,
+) -> None:
+    """Write the synthetic FM ``*_his.nc`` history file to ``path``.
+
+    The default writes the full projected file the committed fixture uses. The flags produce
+    reader-branch variants without a separate committed file: ``geographic=True`` names the station
+    coordinates ``lon``/``lat`` (the CF fallback spelling) instead of ``station_x/y_coordinate``;
+    ``with_crs=False`` omits the grid-mapping variable (so the CRS reads back as ``None``);
+    ``with_cf_role=False`` drops the ``cf_role`` attribute (so the station identifier falls back to
+    the ``station_name`` spelling); ``with_sections=False`` writes a stations-only file.
+    """
     handle = gdal.GetDriverByName("netCDF").CreateMultiDimensional(str(path))
     group = handle.GetRootGroup()
     _string_attr(group, "Conventions", "CF-1.8")
 
     time_dim = group.CreateDimension("time", None, None, N_TIME)
     station_dim = group.CreateDimension("stations", None, None, N_STATION)
-    section_dim = group.CreateDimension("cross_section", None, None, N_SECTION)
-    pts_dim = group.CreateDimension("cross_section_pts", None, None, N_SECTION_PTS)
 
     time = _float_array(group, "time", [time_dim], TIME_VALUES)
     _string_attr(time, "standard_name", "time")
@@ -89,47 +102,66 @@ def write(path: Path) -> None:
     names = group.CreateMDArray(
         "station_name", [station_dim], gdal.ExtendedDataType.CreateString()
     )
-    _string_attr(names, "cf_role", "timeseries_id")
+    if with_cf_role:
+        _string_attr(names, "cf_role", "timeseries_id")
     _string_attr(names, "long_name", "observation station name")
     names.Write(list(STATION_NAMES))
 
-    sx = _float_array(group, "station_x_coordinate", [station_dim], STATION_X)
-    _string_attr(sx, "standard_name", "projection_x_coordinate")
-    sx.SetUnit("m")
-    sy = _float_array(group, "station_y_coordinate", [station_dim], STATION_Y)
-    _string_attr(sy, "standard_name", "projection_y_coordinate")
-    sy.SetUnit("m")
+    x_name, y_name = (
+        ("lon", "lat")
+        if geographic
+        else (
+            "station_x_coordinate",
+            "station_y_coordinate",
+        )
+    )
+    x_std, y_std = (
+        ("longitude", "latitude")
+        if geographic
+        else ("projection_x_coordinate", "projection_y_coordinate")
+    )
+    sx = _float_array(group, x_name, [station_dim], STATION_X)
+    _string_attr(sx, "standard_name", x_std)
+    sx.SetUnit("degrees_east" if geographic else "m")
+    sy = _float_array(group, y_name, [station_dim], STATION_Y)
+    _string_attr(sy, "standard_name", y_std)
+    sy.SetUnit("degrees_north" if geographic else "m")
 
     waterlevel = _float_array(group, "waterlevel", [time_dim, station_dim], WATERLEVEL)
     _string_attr(waterlevel, "standard_name", "sea_surface_height")
-    _string_attr(
-        waterlevel,
-        "coordinates",
-        "station_x_coordinate station_y_coordinate station_name",
-    )
     waterlevel.SetUnit("m")
 
-    section_names = group.CreateMDArray(
-        "cross_section_name", [section_dim], gdal.ExtendedDataType.CreateString()
-    )
-    _string_attr(section_names, "long_name", "observation cross section name")
-    section_names.Write(list(SECTION_NAMES))
+    if with_sections:
+        section_dim = group.CreateDimension("cross_section", None, None, N_SECTION)
+        pts_dim = group.CreateDimension("cross_section_pts", None, None, N_SECTION_PTS)
+        section_names = group.CreateMDArray(
+            "cross_section_name", [section_dim], gdal.ExtendedDataType.CreateString()
+        )
+        _string_attr(section_names, "long_name", "observation cross section name")
+        section_names.Write(list(SECTION_NAMES))
+        _float_array(
+            group, "cross_section_x_coordinate", [section_dim, pts_dim], SECTION_X
+        )
+        _float_array(
+            group, "cross_section_y_coordinate", [section_dim, pts_dim], SECTION_Y
+        )
+        discharge = _float_array(
+            group, "cross_section_discharge", [time_dim, section_dim], DISCHARGE
+        )
+        _string_attr(
+            discharge, "standard_name", "water_volume_transport_in_river_channel"
+        )
+        discharge.SetUnit("m3 s-1")
 
-    _float_array(group, "cross_section_x_coordinate", [section_dim, pts_dim], SECTION_X)
-    _float_array(group, "cross_section_y_coordinate", [section_dim, pts_dim], SECTION_Y)
-
-    discharge = _float_array(
-        group, "cross_section_discharge", [time_dim, section_dim], DISCHARGE
-    )
-    _string_attr(discharge, "standard_name", "water_volume_transport_in_river_channel")
-    discharge.SetUnit("m3 s-1")
-
-    crs = group.CreateMDArray(
-        "projected_coordinate_system", [], gdal.ExtendedDataType.Create(gdal.GDT_Int32)
-    )
-    _int_attr(crs, "epsg", EPSG)
-    _string_attr(crs, "EPSG_code", f"EPSG:{EPSG}")
-    _string_attr(crs, "grid_mapping_name", "Unknown projected")
+    if with_crs:
+        crs = group.CreateMDArray(
+            "projected_coordinate_system",
+            [],
+            gdal.ExtendedDataType.Create(gdal.GDT_Int32),
+        )
+        _int_attr(crs, "epsg", EPSG)
+        _string_attr(crs, "EPSG_code", f"EPSG:{EPSG}")
+        _string_attr(crs, "grid_mapping_name", "Unknown projected")
 
     handle.FlushCache()
 

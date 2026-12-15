@@ -149,3 +149,81 @@ def test_trih_driver_declines_a_trim_map() -> None:
     """A ``trim`` map has no ``his-const`` group, so the history reader declines it cleanly."""
     with pytest.raises(FileFormatNotSupportedError):
         Delft3D4HistoryDriver().read(str(_TRIM))
+
+
+def test_trih_missing_def_sibling_is_declined(tmp_path) -> None:
+    """A ``.dat`` with no sibling ``.def`` is declined before any NEFIS decode."""
+    lonely = tmp_path / "trih-lonely.dat"
+    lonely.write_bytes(b"not a real nefis file")
+    with pytest.raises(FileFormatNotSupportedError):
+        Delft3D4HistoryDriver().read(str(lonely))
+
+
+# --------------------------------------------------------- driver-branch variants (coverage)
+
+
+def _load(data_dir: Path, generator: str):
+    """Import a (non-package) fixture generator module for its parametrised writers."""
+    spec = importlib.util.spec_from_file_location(
+        generator, data_dir / f"{generator}.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_can_open_matches_by_suffix() -> None:
+    """Each driver's coarse ``can_open`` claims only its own suffix."""
+    assert DeltaresFMHistoryDriver.can_open("run_his.nc") is True
+    assert DeltaresFMHistoryDriver.can_open("trih-run.dat") is False
+    assert Delft3D4HistoryDriver.can_open("trih-run.dat") is True
+    assert Delft3D4HistoryDriver.can_open("run_his.nc") is False
+
+
+def test_fm_his_geographic_stations_only_without_crs(tmp_path) -> None:
+    """A lon/lat, cf_role-less, CRS-less, stations-only FM file still reads the stations.
+
+    Exercises the reader's fallbacks: the station identifier found by name rather than ``cf_role``,
+    the ``lon``/``lat`` coordinate spelling, the absent grid mapping (CRS reads back ``None``), and
+    the no-cross-section path.
+    """
+    gen = _load(_FM_DATA, "_make_fm_his_fixture")
+    path = tmp_path / "geo_his.nc"
+    gen.write(
+        path,
+        geographic=True,
+        with_crs=False,
+        with_cf_role=False,
+        with_sections=False,
+    )
+    dataset = DeltaresFMHistoryDriver().read(str(path))
+    assert dataset.n_station == 2
+    assert dataset.n_section == 0
+    assert dataset.cross_sections is None
+    assert dataset.epsg is None
+    assert dataset.station_names == ["ObsA", "ObsB"]
+    np.testing.assert_allclose(dataset["waterlevel"].data[0], [1.0, 2.0])
+
+
+def test_trih_stations_only(tmp_path) -> None:
+    """A trih with ``NTRUV = 0`` reads stations only -- no cross-section group or discharge."""
+    gen = _load(_D4_DATA, "_make_trim_fixture")
+    dat = tmp_path / "trih-stations.dat"
+    gen.write_history(dat.with_suffix(".def"), dat, with_sections=False)
+    dataset = Delft3D4HistoryDriver().read(str(dat))
+    assert dataset.n_station == 2
+    assert dataset.n_section == 0
+    assert "ZWL" in dataset
+    assert "CTR" not in dataset
+
+
+def test_trih_cross_sections_only(tmp_path) -> None:
+    """A trih with ``NOSTAT = 0`` reads cross-sections only -- no station group or water level."""
+    gen = _load(_D4_DATA, "_make_trim_fixture")
+    dat = tmp_path / "trih-sections.dat"
+    gen.write_history(dat.with_suffix(".def"), dat, with_stations=False)
+    dataset = Delft3D4HistoryDriver().read(str(dat))
+    assert dataset.n_station == 0
+    assert dataset.n_section == 1
+    assert "CTR" in dataset
+    assert "ZWL" not in dataset
