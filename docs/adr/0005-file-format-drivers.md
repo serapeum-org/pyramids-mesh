@@ -34,6 +34,7 @@ objects. It owns file-format drivers; every mesh operation belongs upstream in `
 
 - **Generation, quality and refinement are dropped**, not deferred. They were not an intended scope.
   If mesh generation is wanted later it gets its own package and its own argument.
+  *(Amended 2026-12-15 — see "Amendment" below: mesh-generation **input** is now in scope and lives here.)*
 - Drivers are discovered by `pyramids-core` through the `pyramids.mesh_drivers` **entry-point group**.
   This package depends on `pyramids-core`; `pyramids-core` never imports this package. That registry
   shipped in `pyramids-core 0.68.0`, which is this package's floor, so registered drivers are
@@ -88,6 +89,28 @@ full. Only its three-concerns decision was wrong.
 - DFS2 is a structured grid rather than a mesh, so it is the one in-scope format whose natural
   target is a raster `Dataset`. Whether it belongs here at all is deliberately left open.
 - The `viz` extra is removed, and generation/quality/refinement leave the documentation.
+
+## Amendment (2026-12-15): mesh-generation input is in scope
+
+The original decision dropped generation outright. That is narrowed here: emitting **mesh-generation
+input** — a geometry/domain script a mesher consumes — is now in scope and lives in this package. The
+first piece is a Gmsh `.geo` writer (`drivers/mesh_generators/gmsh.write_geo`): given a 2-D domain (a
+ring or bounding box) and a target mesh size it writes a `.geo` that `gmsh -2` meshes into a `.msh`,
+which the existing `GmshDriver` already reads — so the round trip closes inside this package.
+
+What this does and does **not** change:
+
+- **In scope now:** writing geometry/domain scripts that are *input* to an external mesher (points,
+  lines, loops, plane surfaces, per-point and background mesh-size fields). This is generic meshing
+  input — useful to any pipeline, not just hydrology — and carries no new runtime dependency (it is
+  string emission from plain coordinates).
+- **Still out of scope:** running a mesher, and mesh **quality** and **refinement**. This package does
+  not generate a mesh itself; it emits the input and reads the result.
+- **Boundary unchanged:** every operation on a mesh *already in hand* still belongs upstream in
+  `pyramids-core`. Deriving a domain from a raster (a DEM's extent and cell size) stays in the
+  consumer, e.g. `digital-rivers`, which calls `write_geo` rather than hand-writing the `.geo`.
+
+Driven by issue #244.
 
 ## References
 
