@@ -1066,9 +1066,13 @@ def write_geo(
     lines.append(f"Plane Surface(1) = {{{surface}}};")
 
     if background_field is not None:
-        lines.append("Field[1] = MathEval;")
-        lines.append(f'Field[1].F = "{background_field}";')
-        lines.append("Background Field = 1;")
+        lines.extend(
+            [
+                "Field[1] = MathEval;",
+                f'Field[1].F = "{background_field}";',
+                "Background Field = 1;",
+            ]
+        )
 
     out_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return out_path
