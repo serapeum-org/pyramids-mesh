@@ -475,6 +475,23 @@ def test_write_geo_appends_geo_suffix(tmp_path):
     assert out.exists()
 
 
+def test_write_geo_de_closes_a_closed_ring(tmp_path):
+    """A ring whose last vertex repeats the first is de-closed, not written twice.
+
+    The Line Loop closes the ring implicitly, so a passed-in closing vertex must not
+    become a fifth coincident point and a degenerate zero-length line.
+    """
+    closed = [
+        *_UNIT_SQUARE,
+        (0.0, 0.0),
+    ]  # square with the first corner repeated at the end
+    out = write_geo(tmp_path / "closed.geo", closed, 0.5)
+
+    lines = _geo_lines(out)
+    assert sum(ln.startswith("Point(") for ln in lines) == 4  # not 5
+    assert "Line Loop(1) = {1, 2, 3, 4};" in lines
+
+
 def test_write_geo_rejects_degenerate_ring(tmp_path):
     """A ring of fewer than three distinct vertices is not a surface and is refused."""
     with pytest.raises(ValueError, match="at least 3"):
