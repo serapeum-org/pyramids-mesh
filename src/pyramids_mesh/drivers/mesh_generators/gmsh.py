@@ -1,4 +1,4 @@
-"""Gmsh ``.msh`` reader and ``.geo`` geometry-script writer (task C3; writer #244).
+"""Gmsh ``.msh`` reader, ``.geo`` writer and mesh generator (C3; writer #244; generator #252).
 
 Reads the Gmsh mesh format into ``pyramids.netcdf.ugrid`` objects. Both the legacy
 **v2.2** record layout and the current **v4.1** entity-block layout are supported, in
@@ -20,6 +20,13 @@ the meshing *input* describing a 2-D domain (a ring or bounding box) and a targe
 which ``gmsh -2`` turns into a ``.msh`` the reader above then opens, closing the round trip
 inside this package. That is mesh-generation input, not a mesh; see the 2026-12-15 amendment
 to ADR-0005 for why it lives here.
+
+And the whole loop in one call: :func:`generate_mesh` takes a 2-D domain and a target size
+and returns a meshed ``MeshDataset`` by driving Gmsh end to end -- ``write_geo`` emits the
+``.geo``, Gmsh's Python API meshes it, and :class:`GmshDriver` reads the ``.msh`` back. The
+meshing is Gmsh's; this only orchestrates it. Gmsh is the optional ``generate`` extra,
+imported lazily, so a bare install still reads and writes the formats; see the 2026-12-16
+amendment to ADR-0005.
 
 See ``planning/design.md``; this driver follows the 2DM reference shape (task D1).
 """
@@ -1115,7 +1122,7 @@ def generate_mesh(
     background_field: str | None = None,
     dim: int = 2,
     epsg: int | None = None,
-) -> "MeshDataset":
+) -> MeshDataset:
     """Generate a mesh from a 2-D domain and a target size by driving Gmsh.
 
     Closes the loop the package already half-owns: :func:`write_geo` emits the ``.geo``
