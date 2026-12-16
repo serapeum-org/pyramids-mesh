@@ -102,9 +102,10 @@ dhi = ["mikeio >=3.0.0"]
 # Mesh generation: turn a boundary + target element size into an actual mesh. The meshing
 # itself is Gmsh's job (Delaunay/frontal, size fields); this package only orchestrates it —
 # `write_geo` emits the `.geo`, Gmsh meshes it, `GmshDriver` reads the `.msh` back. The PyPI
-# `gmsh` wheel is self-contained (it bundles the SDK and loads it via ctypes) and ships as a
-# `py2.py3-none` universal wheel, so it installs on every matrix Python including 3.14. See
-# ADR-0005 (orchestrated generation is in scope; implementing a mesher is not).
+# `gmsh` wheel is self-contained (it bundles the SDK and loads it via ctypes). Its Python tag
+# is `py2.py3`, so one wheel installs on every matrix Python (3.11-3.14); the SDK it bundles
+# is native, so the wheels are per-platform (a win/manylinux/macos build each). See ADR-0005
+# (orchestrated generation is in scope; implementing a mesher is not).
 generate = ["gmsh >=4.11"]
 
 all = ["pyramids-mesh[dhi,generate]"]

@@ -34,9 +34,11 @@ jobs:
           - os: ubuntu-latest
             environment: dhi
           # The generate environment carries gmsh (the mesh-generation engine behind
-          # generate_mesh). Like dhi it is OS-independent -- the PyPI gmsh wheel is a
-          # py2.py3-none universal wheel -- so one ubuntu job exercises the generate path and
-          # covers its code, rather than repeating across every OS.
+          # generate_mesh). Like dhi, the generate path is OS-independent -- generate_mesh is
+          # pure orchestration over Gmsh (write the .geo, call the API, read the .msh back) --
+          # so one ubuntu job exercises it and covers its code, rather than repeating across
+          # every OS. (The PyPI gmsh wheel is Python-version-universal -- a py2.py3 tag, so it
+          # installs on 3.11-3.14 -- but shipped as per-platform builds, one per OS.)
           - os: ubuntu-latest
             environment: generate
 
