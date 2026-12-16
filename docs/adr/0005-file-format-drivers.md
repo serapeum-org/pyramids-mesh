@@ -115,11 +115,13 @@ Driven by issue #244.
 ## Amendment (2026-12-16): orchestrated mesh generation is in scope
 
 The 2026-12-15 amendment admitted generation *input*; this admits the next step —
-**orchestrated generation**. `drivers/mesh_generators/gmsh.generate_mesh` takes a 2-D domain
-and a target size and returns a meshed `MeshDataset` by driving an external engine end to end:
-it emits the `.geo` with `write_geo`, calls **Gmsh** (its Python API) to mesh it, and reads the
-`.msh` back through `GmshDriver`. The three steps the package already half-owned now close in a
-single call.
+**orchestrated generation**, modelled as classes in the same Template-Method shape as the driver
+layer, **not** as procedural functions. A `GeometryDomain` value object (`_generator.py`) carries
+the meshing input (boundary, holes, sizing) and emits the `.geo`; a `MeshGenerator` ABC owns the
+fixed algorithm (write the `.geo`, run the engine, read the `.msh` back, stamp the CRS) and defers
+the engine step to a hook; `GmshGenerator(MeshGenerator)` fills that hook with **Gmsh**'s Python
+API and reads the result through `GmshDriver`. The three steps the package already half-owned now
+close in `GmshGenerator().generate(domain)`.
 
 What this does and does **not** change:
 
@@ -128,15 +130,19 @@ What this does and does **not** change:
 - **Still out of scope:** implementing a mesher. The triangulation, the size field and every
   meshing algorithm remain the engine's; this package writes no meshing code. Mesh **quality**
   and **refinement** also stay out.
+- **OOP, not free functions:** generation is a class hierarchy (`GeometryDomain` value object +
+  `MeshGenerator` Template-Method base + per-engine subclass), mirroring `BaseDriver`. A future
+  engine (Triangle, Netgen) is a new `MeshGenerator` subclass, not more functions. The earlier
+  free `write_geo`/`generate_mesh` were a mistake; `write_geo` survives only as a deprecated shim.
 - **Dependency discipline unchanged:** the engine is an optional extra (`generate`, the PyPI
   `gmsh` wheel), imported lazily and isolated in its own pixi environment/solve-group exactly
   like `dhi`/mikeio — a bare install still only reads and writes the formats.
-- **Not a driver capability:** `generate_mesh` is a standalone constructor, not a
-  `read_file`/`to_file` dispatch capability, so it declares no capability token (pyramids-core's
-  mesh hook validates tokens against a fixed set and would skip a driver declaring an unknown
-  one). The `GmshDriver.capabilities` stays `{read_mesh}`.
+- **Generation is not a driver capability:** `GmshGenerator` is a separate class from the
+  file-format driver, so no capability token is declared (pyramids-core's mesh hook validates
+  tokens against a fixed set and would skip a driver declaring an unknown one). The
+  `GmshDriver.capabilities` stays `{read_mesh}`.
 - **Boundary unchanged:** deriving the domain itself (e.g. from a DEM's extent) still belongs
-  in the consumer, which calls `generate_mesh` rather than reimplementing it.
+  in the consumer, which builds a `GeometryDomain` rather than reimplementing generation.
 
 Driven by issue #252.
 
