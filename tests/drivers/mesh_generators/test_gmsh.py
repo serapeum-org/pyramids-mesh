@@ -17,11 +17,12 @@ import pytest
 from pyramids.base._errors import FileFormatNotSupportedError
 from pyramids.netcdf.ugrid import MeshDataset, _drivers
 
+from pyramids_mesh._generator import GeometryDomain
 from pyramids_mesh.drivers.mesh_generators.gmsh import (
     GmshDriver,
+    GmshGenerator,
     _as_float,
     _as_int,
-    generate_mesh,
     write_geo,
 )
 
@@ -394,11 +395,11 @@ def test_element_referencing_an_undefined_node_tag_is_refused(tmp_path):
         GmshDriver().read(_write(tmp_path, text))
 
 
-# -- .geo geometry-script writer (#244) ----------------------------------------------
+# -- GeometryDomain .geo emission (#244) ----------------------------------------------
 #
-# write_geo emits meshing *input* -- a Gmsh .geo describing a domain + target size, which
-# gmsh then meshes -- the symmetric counterpart to the .msh reader above. There is no .geo
-# reader, so the oracle is the emitted text itself.
+# GeometryDomain serialises meshing *input* -- a Gmsh .geo describing a domain + target size,
+# which gmsh then meshes -- the symmetric counterpart to the .msh reader above. There is no
+# .geo reader, so the oracle is the emitted text itself.
 
 _UNIT_SQUARE = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
 
@@ -408,9 +409,9 @@ def _geo_lines(path):
     return [ln for ln in Path(path).read_text(encoding="utf-8").splitlines() if ln]
 
 
-def test_write_geo_unit_square(tmp_path):
+def test_geometry_domain_unit_square(tmp_path):
     """A unit square at cl=0.5 emits four sized corner points, one loop, one surface."""
-    out = write_geo(tmp_path / "square.geo", _UNIT_SQUARE, 0.5)
+    out = GeometryDomain(_UNIT_SQUARE, 0.5).write_geo(tmp_path / "square.geo")
 
     lines = _geo_lines(out)
     assert "cl = 0.5;" in lines
@@ -423,9 +424,9 @@ def test_write_geo_unit_square(tmp_path):
     assert "Plane Surface(1) = {1};" in lines
 
 
-def test_write_geo_from_bounding_box(tmp_path):
+def test_geometry_domain_from_bounding_box(tmp_path):
     """A bounding box (xmin, ymin, xmax, ymax) expands to the same four-corner square."""
-    out = write_geo(tmp_path / "bbox.geo", (0.0, 0.0, 1.0, 1.0), 0.5)
+    out = GeometryDomain((0.0, 0.0, 1.0, 1.0), 0.5).write_geo(tmp_path / "bbox.geo")
 
     lines = _geo_lines(out)
     assert sum(ln.startswith("Point(") for ln in lines) == 4
@@ -434,10 +435,12 @@ def test_write_geo_from_bounding_box(tmp_path):
     assert "Plane Surface(1) = {1};" in lines
 
 
-def test_write_geo_with_interior_hole(tmp_path):
+def test_geometry_domain_with_interior_hole(tmp_path):
     """A hole ring adds a second Line Loop subtracted from the plane surface."""
     hole = [(0.4, 0.4), (0.6, 0.4), (0.5, 0.6)]
-    out = write_geo(tmp_path / "holed.geo", _UNIT_SQUARE, 0.5, holes=[hole])
+    out = GeometryDomain(_UNIT_SQUARE, 0.5, holes=[hole]).write_geo(
+        tmp_path / "holed.geo"
+    )
 
     lines = _geo_lines(out)
     assert sum(ln.startswith("Point(") for ln in lines) == 7  # 4 outer + 3 hole
@@ -446,21 +449,21 @@ def test_write_geo_with_interior_hole(tmp_path):
     assert "Plane Surface(1) = {1, 2};" in lines  # outer minus hole
 
 
-def test_write_geo_per_point_size(tmp_path):
+def test_geometry_domain_per_point_size(tmp_path):
     """A per-point size overrides the global cl on that point only."""
-    out = write_geo(
-        tmp_path / "sized.geo", _UNIT_SQUARE, 0.5, point_sizes=[0.5, 0.5, 0.1, None]
-    )
+    out = GeometryDomain(
+        _UNIT_SQUARE, 0.5, point_sizes=[0.5, 0.5, 0.1, None]
+    ).write_geo(tmp_path / "sized.geo")
 
     lines = _geo_lines(out)
     assert "Point(3) = {1.0, 1.0, 0, 0.1};" in lines  # literal override
     assert "Point(4) = {0.0, 1.0, 0, cl};" in lines  # None falls back to cl
 
 
-def test_write_geo_background_size_field(tmp_path):
+def test_geometry_domain_background_size_field(tmp_path):
     """A background field emits a MathEval Field set as the Background Field."""
-    out = write_geo(
-        tmp_path / "field.geo", _UNIT_SQUARE, 0.5, background_field="0.05 + 0.2*x"
+    out = GeometryDomain(_UNIT_SQUARE, 0.5, background_field="0.05 + 0.2*x").write_geo(
+        tmp_path / "field.geo"
     )
 
     lines = _geo_lines(out)
@@ -469,15 +472,15 @@ def test_write_geo_background_size_field(tmp_path):
     assert "Background Field = 1;" in lines
 
 
-def test_write_geo_appends_geo_suffix(tmp_path):
+def test_geometry_domain_appends_geo_suffix(tmp_path):
     """A path without a .geo suffix gets one, so the written file is a .geo."""
-    out = write_geo(tmp_path / "domain", _UNIT_SQUARE, 0.5)
+    out = GeometryDomain(_UNIT_SQUARE, 0.5).write_geo(tmp_path / "domain")
 
     assert out.suffix == ".geo"
     assert out.exists()
 
 
-def test_write_geo_de_closes_a_closed_ring(tmp_path):
+def test_geometry_domain_de_closes_a_closed_ring(tmp_path):
     """A ring whose last vertex repeats the first is de-closed, not written twice.
 
     The Line Loop closes the ring implicitly, so a passed-in closing vertex must not
@@ -487,31 +490,41 @@ def test_write_geo_de_closes_a_closed_ring(tmp_path):
         *_UNIT_SQUARE,
         (0.0, 0.0),
     ]  # square with the first corner repeated at the end
-    out = write_geo(tmp_path / "closed.geo", closed, 0.5)
+    out = GeometryDomain(closed, 0.5).write_geo(tmp_path / "closed.geo")
 
     lines = _geo_lines(out)
     assert sum(ln.startswith("Point(") for ln in lines) == 4  # not 5
     assert "Line Loop(1) = {1, 2, 3, 4};" in lines
 
 
-def test_write_geo_rejects_degenerate_ring(tmp_path):
+def test_geometry_domain_rejects_degenerate_ring(tmp_path):
     """A ring of fewer than three vertices is not a surface and is refused."""
     with pytest.raises(ValueError, match="at least 3"):
-        write_geo(tmp_path / "bad.geo", [(0.0, 0.0), (1.0, 0.0)], 0.5)
+        GeometryDomain([(0.0, 0.0), (1.0, 0.0)], 0.5).write_geo(tmp_path / "bad.geo")
 
 
-def test_write_geo_rejects_mismatched_point_sizes(tmp_path):
+def test_geometry_domain_rejects_mismatched_point_sizes(tmp_path):
     """point_sizes must align one-to-one with the boundary vertices."""
     with pytest.raises(ValueError, match="point_sizes"):
-        write_geo(tmp_path / "bad.geo", _UNIT_SQUARE, 0.5, point_sizes=[0.1, 0.2])
+        GeometryDomain(_UNIT_SQUARE, 0.5, point_sizes=[0.1, 0.2]).write_geo(
+            tmp_path / "bad.geo"
+        )
 
 
-def test_generate_mesh_without_gmsh_raises(monkeypatch):
-    """Without the generate extra (gmsh), generate_mesh fails with a clear, named error.
+def test_write_geo_shim_is_deprecated(tmp_path):
+    """The module-level write_geo shim warns and delegates to GeometryDomain."""
+    with pytest.warns(DeprecationWarning, match="GeometryDomain"):
+        out = write_geo(tmp_path / "square.geo", _UNIT_SQUARE, 0.5)
+    assert out.exists()
+    assert "Plane Surface(1) = {1};" in _geo_lines(out)
+
+
+def test_gmsh_generator_without_gmsh_raises(monkeypatch):
+    """Without the generate extra (gmsh), GmshGenerator fails with a clear, named error.
 
     Forcing ``gmsh`` to be unimportable (``sys.modules['gmsh'] = None``) makes the test
     deterministic whether or not the engine happens to be installed.
     """
     monkeypatch.setitem(sys.modules, "gmsh", None)
     with pytest.raises(ImportError, match=r"generate"):
-        generate_mesh([(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)], 0.5)
+        GmshGenerator().generate(GeometryDomain(_UNIT_SQUARE, 0.5))
