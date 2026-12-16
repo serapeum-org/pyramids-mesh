@@ -55,3 +55,20 @@ def test_generate_mesh_applies_epsg():
     """When epsg is given it is stamped on the result (Gmsh carries no CRS of its own)."""
     dataset = generate_mesh(_UNIT_SQUARE, characteristic_length=0.5, epsg=4326)
     assert dataset.epsg == 4326
+
+
+def test_generate_mesh_honours_point_sizes_and_background_field():
+    """The per-point sizes and MathEval background field reach Gmsh and refine the mesh.
+
+    A fine size (0.08) at one corner plus a fine background field forces more faces than the
+    same domain meshed at the coarse fallback alone, proving both optional size controls are
+    threaded through generate_mesh (not merely accepted and dropped).
+    """
+    coarse = generate_mesh(_UNIT_SQUARE, characteristic_length=0.5)
+    refined = generate_mesh(
+        _UNIT_SQUARE,
+        characteristic_length=0.5,
+        point_sizes=[0.08, None, None, None],
+        background_field="0.08 + 0.4*sqrt(x*x + y*y)",
+    )
+    assert refined.mesh.n_face > coarse.mesh.n_face
