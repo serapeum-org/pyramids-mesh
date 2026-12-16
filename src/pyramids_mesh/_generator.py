@@ -199,8 +199,8 @@ class MeshGenerator(ABC):
     """Template-Method base for generating a mesh from a :class:`GeometryDomain`.
 
     :meth:`generate` owns the fixed four-step algorithm (write the geometry, run the engine, read
-    the result, stamp the CRS); a concrete subclass supplies only the engine-specific
-    :meth:`_run` (and may override :meth:`_read`). The meshing algorithm itself belongs to the
+    the result, stamp the CRS); a concrete subclass supplies the engine-specific
+    :meth:`_run` and :meth:`_read` (both abstract). The meshing algorithm itself belongs to the
     engine -- this class never implements one.
     """
 
