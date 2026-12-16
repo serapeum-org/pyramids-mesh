@@ -50,6 +50,7 @@ from pyramids_mesh.drivers.river_flood.delft3d import (
 _DATA = Path(__file__).parent.parent.parent / "data" / "deltares1d"
 _KORTE = _DATA / "korte-woerden-1d_FlowFM_net.nc"
 _UGRID_1D2D = _DATA / "UGrid_1D2D_net.nc"
+_UGRID_1D2D_1BASED = _DATA / "UGrid_1D2D_1based_net.nc"
 _HASKONING = _DATA / "Haskoning_example_map.nc"
 _DSD = _DATA / "branchoffset_1d_minimal_no-hidden-xy__dsd-demo.nc"
 _MAGDALENA = _DATA / "branchoffset_1d_hidden-xy__magdalena.nc"
@@ -253,6 +254,28 @@ def test_combined_1d2d_reads_as_a_mesh1d2d():
         "1D2Dlink_2_3",
         "1D2Dlink_1_6",
     ]
+
+
+def test_coupled_1d2d_rebases_one_based_contacts_to_zero_based():
+    """The 1D-2D contact indices are re-based to 0 by the ``links`` ``start_index``.
+
+    A real D-Flow FM 1D2D file writes its ``mesh_topology_contact`` table 1-based
+    (``start_index = 1``); pyramids-core's ``Mesh1d2d`` expects 0-based node / face indices.
+    ``UGrid_1D2D_1based_net.nc`` is the 0-based ``UGrid_1D2D`` fixture with its ``links``
+    shifted to 1-based (see ``_make_1based_1d2d_fixture.py``), so a correct reader must
+    subtract the ``start_index`` and land on exactly the same contacts as the 0-based fixture
+    (``[3, 2, 1]`` / ``[0, 3, 6]``). Before the fix the driver passed the raw 1-based values,
+    and ``Mesh1d2d`` rejected the top 1D-node index (``4`` for a 4-node mesh1d, outside
+    ``[0, 3]``) with a ``ValueError``.
+    """
+    model = Mesh1d2d.read_file(str(_UGRID_1D2D_1BASED), driver="delft3d-1d")
+    assert isinstance(model, Mesh1d2d)
+    # identical to the 0-based fixture's contacts -- the start_index was applied
+    assert model.contact_1d_node.tolist() == [3, 2, 1]
+    assert model.contact_2d_face.tolist() == [0, 3, 6]
+    # and every re-based 1D-node index is in range for the 4-node mesh1d
+    assert int(model.contact_1d_node.max()) == model.mesh1d.n_node - 1
+    assert int(model.contact_1d_node.min()) >= 0
 
 
 def test_contact_mesh_order_parses_and_orders_the_contact_spec():
