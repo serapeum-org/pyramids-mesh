@@ -63,6 +63,16 @@ jobs:
           # bump both together when the lock format moves again.
           version: v0.73.0
 
+      # The PyPI gmsh wheel dynamically links OpenGL/GLU and a few X libraries; a headless
+      # Ubuntu runner has none of them, so `import gmsh` raises `OSError: libGLU.so.1: cannot
+      # open shared object file` at collection (an OSError importorskip does not catch). Only
+      # the gmsh-bearing generate leg needs these, and it is ubuntu-only.
+      - name: Install the OpenGL/X runtime the gmsh wheel links (generate env only)
+        if: matrix.environment == 'generate'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libglu1-mesa libxrender1 libxcursor1 libxft2 libxinerama1
+
       - name: Run main tests
         run: |
           pixi run -e ${{ matrix.environment }} main
