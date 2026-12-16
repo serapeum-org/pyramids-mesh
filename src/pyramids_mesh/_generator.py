@@ -40,15 +40,15 @@ class GeometryDomain:
     serialise itself to a Gmsh ``.geo`` geometry script; it is not a mesh.
 
     Attributes:
-        boundary: The outer ring -- an ordered sequence of `(x, y)` vertices, or a
-            `(xmin, ymin, xmax, ymax)` bounding box expanded to a counter-clockwise rectangle. A
+        boundary: The outer ring -- an ordered sequence of ``(x, y)`` vertices, or a
+            ``(xmin, ymin, xmax, ymax)`` bounding box expanded to a counter-clockwise rectangle. A
             closed ring (last vertex equal to the first) is de-closed.
         characteristic_length: The uniform target mesh size, attached to every point without a
             per-point override.
-        holes: Interior rings subtracted from the surface, each shaped like `boundary`.
+        holes: Interior rings subtracted from the surface, each shaped like ``boundary``.
         point_sizes: Optional per-vertex sizes for the outer ring, aligned one-to-one with its
-            vertices; a `None` entry falls back to `characteristic_length`.
-        background_field: Optional size expression in `x`, `y`, `z` (a Gmsh `MathEval`) emitted as
+            vertices; a ``None`` entry falls back to ``characteristic_length``.
+        background_field: Optional size expression in ``x``, ``y``, ``z`` (a Gmsh ``MathEval``) emitted as
             the background field so the target size varies across the footprint.
     """
 
@@ -60,7 +60,7 @@ class GeometryDomain:
 
     @staticmethod
     def _is_vertex(value: object) -> bool:
-        """Report whether `value` is an `(x, y)` vertex rather than a bare scalar."""
+        """Report whether ``value`` is an ``(x, y)`` vertex rather than a bare scalar."""
         if isinstance(value, (str, bytes)):
             return False
         try:
@@ -70,15 +70,15 @@ class GeometryDomain:
 
     @staticmethod
     def _geo_num(value: float) -> str:
-        """Format a coordinate or size as a round-trippable `float64` decimal literal."""
+        """Format a coordinate or size as a round-trippable ``float64`` decimal literal."""
         return repr(float(value))
 
     @classmethod
     def _normalise_ring(cls, ring: Ring | BoundingBox) -> list[tuple[float, float]]:
-        """Return `ring` as an open list of `(x, y)` floats (at least three vertices).
+        """Return ``ring`` as an open list of ``(x, y)`` floats (at least three vertices).
 
-        Accepts a vertex sequence or a `(xmin, ymin, xmax, ymax)` bounding box; de-closes a ring
-        whose last vertex repeats the first, since a Gmsh `Line Loop` closes it implicitly.
+        Accepts a vertex sequence or a ``(xmin, ymin, xmax, ymax)`` bounding box; de-closes a ring
+        whose last vertex repeats the first, since a Gmsh ``Line Loop`` closes it implicitly.
 
         Raises:
             ValueError: If fewer than three vertices remain after de-closing. Distinctness is not
@@ -100,14 +100,14 @@ class GeometryDomain:
     def to_geo(self) -> str:
         """Render the domain as a Gmsh ``.geo`` geometry script.
 
-        Emits a sized `Point` per vertex, the `Line`s between them, a `Line Loop` per ring, one
-        `Plane Surface` (holes subtracted) and, when set, a `MathEval` background size field.
+        Emits a sized ``Point`` per vertex, the ``Line``s between them, a ``Line Loop`` per ring, one
+        ``Plane Surface`` (holes subtracted) and, when set, a ``MathEval`` background size field.
 
         Returns:
             str: The ``.geo`` script text (newline-terminated).
 
         Raises:
-            ValueError: If a ring has fewer than three vertices, or `point_sizes` is given with a
+            ValueError: If a ring has fewer than three vertices, or ``point_sizes`` is given with a
                 length other than the outer ring's vertex count.
 
         Examples:
@@ -180,7 +180,7 @@ class GeometryDomain:
         return "\n".join(lines) + "\n"
 
     def write_geo(self, path: str | Path) -> Path:
-        """Write :meth:`to_geo` to `path`, ensuring a ``.geo`` suffix.
+        """Write :meth:`to_geo` to ``path``, ensuring a ``.geo`` suffix.
 
         Args:
             path: Output path; a missing ``.geo`` suffix is appended.
@@ -211,16 +211,16 @@ class MeshGenerator(ABC):
         dim: int = 2,
         epsg: int | None = None,
     ) -> MeshDataset:
-        """Generate a mesh from `domain` by driving the engine end to end.
+        """Generate a mesh from ``domain`` by driving the engine end to end.
 
         Args:
             domain: The meshing input (boundary, holes, sizing).
-            dim: Topological dimension to mesh; `2` (default) meshes the surface.
+            dim: Topological dimension to mesh; ``2`` (default) meshes the surface.
             epsg: CRS to stamp on the result. The engine carries none, so the mesh is otherwise
                 returned without one.
 
         Returns:
-            MeshDataset: The meshed surface, with `epsg` applied when given.
+            MeshDataset: The meshed surface, with ``epsg`` applied when given.
         """
         with tempfile.TemporaryDirectory() as directory:
             geo_path = domain.write_geo(Path(directory) / "domain.geo")
@@ -233,10 +233,10 @@ class MeshGenerator(ABC):
 
     @abstractmethod
     def _run(self, geo_path: Path, msh_path: Path, dim: int) -> None:
-        """Mesh `geo_path` with the engine and write the result to `msh_path`."""
+        """Mesh ``geo_path`` with the engine and write the result to ``msh_path``."""
         raise NotImplementedError
 
     @abstractmethod
     def _read(self, msh_path: Path) -> MeshDataset:
-        """Read the engine's output mesh into a `MeshDataset`."""
+        """Read the engine's output mesh into a ``MeshDataset``."""
         raise NotImplementedError
