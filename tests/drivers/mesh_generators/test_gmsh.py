@@ -17,7 +17,7 @@ import pytest
 from pyramids.base._errors import FileFormatNotSupportedError
 from pyramids.netcdf.ugrid import MeshDataset, _drivers
 
-from pyramids_mesh._generator import GeometryDomain
+from pyramids_mesh._generator import GeometryDomain, MeshGenerator
 from pyramids_mesh.drivers.mesh_generators.gmsh import (
     GmshDriver,
     GmshGenerator,
@@ -509,6 +509,20 @@ def test_geometry_domain_rejects_mismatched_point_sizes(tmp_path):
         GeometryDomain(_UNIT_SQUARE, 0.5, point_sizes=[0.1, 0.2]).write_geo(
             tmp_path / "bad.geo"
         )
+
+
+def test_geometry_domain_to_geo_returns_the_script_text():
+    """to_geo() returns the .geo as a string directly, without writing a file."""
+    text = GeometryDomain(_UNIT_SQUARE, 0.5).to_geo()
+    assert text.startswith("cl = 0.5;")
+    assert "Plane Surface(1) = {1};" in text
+    assert text.endswith("\n")
+
+
+def test_mesh_generator_is_abstract():
+    """MeshGenerator cannot be instantiated; a subclass must supply _run and _read."""
+    with pytest.raises(TypeError, match="abstract"):
+        MeshGenerator()
 
 
 def test_write_geo_shim_is_deprecated(tmp_path):
