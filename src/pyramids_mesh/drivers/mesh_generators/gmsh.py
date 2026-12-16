@@ -29,12 +29,17 @@ from __future__ import annotations
 import pyramids  # noqa: F401  # isort:skip
 
 import struct
+import tempfile
 from collections.abc import Iterable, Iterator, Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 from pyramids.base._errors import FileFormatNotSupportedError
 from pyramids.netcdf.ugrid import MESH_DRIVER_API_VERSION
+
+if TYPE_CHECKING:
+    from pyramids.netcdf.ugrid import MeshDataset
 
 from pyramids_mesh._base import BaseDriver, ParsedMesh
 from pyramids_mesh._text import iter_records, native_id_map
@@ -1076,3 +1081,102 @@ def write_geo(
 
     out_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return out_path
+
+
+def _import_gmsh():
+    """Import the Gmsh Python API, or raise a clear error naming the ``generate`` extra.
+
+    The engine is an optional dependency, so it is imported lazily inside
+    :func:`generate_mesh` rather than at module load -- a bare install reads and writes the
+    formats without Gmsh present.
+
+    Returns:
+        module: The imported ``gmsh`` module.
+
+    Raises:
+        ImportError: If ``gmsh`` is not installed, with the extra to install named.
+    """
+    try:
+        import gmsh
+    except ImportError as exc:
+        raise ImportError(
+            "generate_mesh needs the Gmsh Python API, which is not installed. Install the "
+            "mesh-generation extra, e.g. `pip install 'pyramids-mesh[generate]'`."
+        ) from exc
+    return gmsh
+
+
+def generate_mesh(
+    boundary: Sequence[tuple[float, float]] | tuple[float, float, float, float],
+    characteristic_length: float,
+    *,
+    holes: Iterable[Sequence[tuple[float, float]]] = (),
+    point_sizes: Sequence[float | None] | None = None,
+    background_field: str | None = None,
+    dim: int = 2,
+    epsg: int | None = None,
+) -> "MeshDataset":
+    """Generate a mesh from a 2-D domain and a target size by driving Gmsh.
+
+    Closes the loop the package already half-owns: :func:`write_geo` emits the ``.geo``
+    geometry script, Gmsh meshes it in-process through its Python API, and
+    :class:`GmshDriver` reads the resulting ``.msh`` back into a ``MeshDataset``. The
+    meshing itself -- the triangulation, the size field -- is entirely Gmsh's; this
+    function only orchestrates the three steps and hides the temporary files. Gmsh is an
+    optional dependency (the ``generate`` extra); without it this raises a clear
+    ``ImportError``.
+
+    Args:
+        boundary: The outer ring, either an ordered sequence of ``(x, y)`` vertices or a
+            ``(xmin, ymin, xmax, ymax)`` bounding box -- forwarded to :func:`write_geo`.
+        characteristic_length: Target element size applied to every boundary vertex.
+        holes: Interior rings to cut out of the domain; each becomes a void in the mesh.
+        point_sizes: Per-vertex sizes overriding `characteristic_length`, aligned to
+            `boundary`; `None` entries fall back to it.
+        background_field: An optional Gmsh ``MathEval`` expression (in `x`, `y`, `z`)
+            driving a background size field.
+        dim: Topological dimension to mesh. `2` (the default) meshes the surface.
+        epsg: Coordinate reference system to stamp on the result. Gmsh carries no CRS, so
+            the mesh is otherwise returned with none.
+
+    Returns:
+        MeshDataset: The meshed surface, with `epsg` applied when given.
+
+    Raises:
+        ImportError: If the Gmsh Python API (the ``generate`` extra) is not installed.
+        ValueError: If `boundary`/`point_sizes` are invalid (raised by :func:`write_geo`).
+
+    Examples:
+        Mesh a unit square and count the faces Gmsh created (needs the ``generate`` extra):
+
+        >>> from pyramids_mesh.drivers.mesh_generators.gmsh import generate_mesh
+        >>> ds = generate_mesh(                      # doctest: +SKIP
+        ...     [(0, 0), (1, 0), (1, 1), (0, 1)], characteristic_length=0.5
+        ... )
+        >>> ds.mesh.n_face > 0                        # doctest: +SKIP
+        True
+    """
+    gmsh = _import_gmsh()
+    with tempfile.TemporaryDirectory() as directory:
+        geo_path = Path(directory) / "domain.geo"
+        msh_path = Path(directory) / "domain.msh"
+        write_geo(
+            geo_path,
+            boundary,
+            characteristic_length,
+            holes=holes,
+            point_sizes=point_sizes,
+            background_field=background_field,
+        )
+        gmsh.initialize()
+        try:
+            gmsh.option.setNumber("General.Terminal", 0)
+            gmsh.open(str(geo_path))
+            gmsh.model.mesh.generate(dim)
+            gmsh.write(str(msh_path))
+        finally:
+            gmsh.finalize()
+        dataset = GmshDriver().read(str(msh_path))
+    if epsg is not None:
+        dataset.spatial.set_crs(epsg=epsg)
+    return dataset

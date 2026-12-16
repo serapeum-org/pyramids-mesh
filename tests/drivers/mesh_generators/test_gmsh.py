@@ -9,6 +9,7 @@ dispatch finds the driver by suffix, and junk is declined.
 
 import pyramids  # noqa: F401  # isort:skip
 
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -20,6 +21,7 @@ from pyramids_mesh.drivers.mesh_generators.gmsh import (
     GmshDriver,
     _as_float,
     _as_int,
+    generate_mesh,
     write_geo,
 )
 
@@ -502,3 +504,14 @@ def test_write_geo_rejects_mismatched_point_sizes(tmp_path):
     """point_sizes must align one-to-one with the boundary vertices."""
     with pytest.raises(ValueError, match="point_sizes"):
         write_geo(tmp_path / "bad.geo", _UNIT_SQUARE, 0.5, point_sizes=[0.1, 0.2])
+
+
+def test_generate_mesh_without_gmsh_raises(monkeypatch):
+    """Without the generate extra (gmsh), generate_mesh fails with a clear, named error.
+
+    Forcing ``gmsh`` to be unimportable (``sys.modules['gmsh'] = None``) makes the test
+    deterministic whether or not the engine happens to be installed.
+    """
+    monkeypatch.setitem(sys.modules, "gmsh", None)
+    with pytest.raises(ImportError, match=r"generate"):
+        generate_mesh([(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)], 0.5)

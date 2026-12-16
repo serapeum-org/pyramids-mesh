@@ -99,7 +99,15 @@ dependencies = [
 # and tqdm.
 dhi = ["mikeio >=3.0.0"]
 
-all = ["pyramids-mesh[dhi]"]
+# Mesh generation: turn a boundary + target element size into an actual mesh. The meshing
+# itself is Gmsh's job (Delaunay/frontal, size fields); this package only orchestrates it —
+# `write_geo` emits the `.geo`, Gmsh meshes it, `GmshDriver` reads the `.msh` back. The PyPI
+# `gmsh` wheel is self-contained (it bundles the SDK and loads it via ctypes) and ships as a
+# `py2.py3-none` universal wheel, so it installs on every matrix Python including 3.14. See
+# ADR-0005 (orchestrated generation is in scope; implementing a mesher is not).
+generate = ["gmsh >=4.11"]
+
+all = ["pyramids-mesh[dhi,generate]"]
 
 [dependency-groups]
 dev = [
@@ -454,6 +462,12 @@ py314 = { features = ["py314", "dev", "notebook"], solve-group = "py314" }
 # It also carries the `notebook` feature: `dfsu.ipynb` can only read a DFSU file with
 # mikeio installed, so this is the one environment that can execute that example.
 dhi = { features = ["py314", "dev", "notebook", "dhi"], solve-group = "dhi" }
+# The `generate` feature is the PEP 621 `[project.optional-dependencies].generate` extra (the
+# PyPI `gmsh` wheel), which pixi exposes as a feature of the same name. gmsh is a heavy,
+# self-contained meshing engine, so — exactly like `dhi` — it gets its own py314 environment on
+# its own solve-group, keeping the gmsh resolution out of every other environment's lock. CI
+# adds `generate` to the test matrix so the mesh-generation path is actually exercised.
+generate = { features = ["py314", "dev", "notebook", "generate"], solve-group = "generate" }
 # Exercises the example notebooks against digitalearth's optional interactive / 3d / web
 # backends (see the `digitalearth` dependency-group above). Local-only; its own solve-group
 # keeps the heavy VTK / HoloViz / MapLibre resolution out of every other environment's lock.
