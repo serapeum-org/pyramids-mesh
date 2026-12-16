@@ -414,7 +414,9 @@ test-all = { cmd = "pytest -vvv --cov=src/pyramids_mesh -sv --cov-report=xml --c
 # set including dfsu; the mikeio-less matrix envs (py311-py314, dev) run everything else.
 # docs/examples/real-data/ is ignored in BOTH tasks: those notebooks read the large,
 # local-only sample files under examples/data/real-data/ (gitignored), which CI never has.
-notebooks = { cmd = "pytest --nbval --nbval-lax --verbose docs/examples --ignore=docs/examples/dfsu.ipynb --ignore=docs/examples/real-data", description = "check notebooks (excludes dfsu and the local-only real-data demos; see the dhi override)" }
+# gmsh-generation.ipynb needs the gmsh engine (the `generate` extra), so only the `generate`
+# feature override (below) runs it; every mikeio-less / gmsh-less env ignores it here.
+notebooks = { cmd = "pytest --nbval --nbval-lax --verbose docs/examples --ignore=docs/examples/dfsu.ipynb --ignore=docs/examples/gmsh-generation.ipynb --ignore=docs/examples/real-data", description = "check notebooks (excludes dfsu, gmsh-generation and the local-only real-data demos; see the dhi/generate overrides)" }
 build-dist = { cmd = "python -m build", description = "Build sdist and wheel for PyPI" }
 publish-pypi = { cmd = "twine upload --non-interactive --repository pypi dist/*", depends-on = ["build-dist"], description = "Build and upload package to PyPI" }
 cz-changelog = { cmd = "cz changelog", description = "Generate the changelog with commitizen" }
@@ -424,8 +426,17 @@ cz-bump = { cmd = "cz bump", description = "Bump the version with commitizen" }
 # The `dhi` environment is the only one carrying mikeio, so it is the only one that can
 # execute `dfsu.ipynb`. Override `notebooks` here to run the full example set (including
 # dfsu); the default `notebooks` task (above) ignores dfsu for the mikeio-less matrix
-# environments. CI runs `pixi run -e dhi notebooks`, which resolves to this override.
-notebooks = { cmd = "pytest --nbval --nbval-lax --verbose docs/examples --ignore=docs/examples/real-data", description = "check notebooks (full set incl. DFSU; excludes local-only real-data demos; needs mikeio)" }
+# environments. CI runs `pixi run -e dhi notebooks`, which resolves to this override. The dhi
+# env has no gmsh, so it still ignores gmsh-generation.ipynb (only the generate env runs that).
+notebooks = { cmd = "pytest --nbval --nbval-lax --verbose docs/examples --ignore=docs/examples/gmsh-generation.ipynb --ignore=docs/examples/real-data", description = "check notebooks (full set incl. DFSU; excludes gmsh-generation and local-only real-data demos; needs mikeio)" }
+
+[tool.pixi.feature.generate.tasks]
+# The `generate` environment is the only one carrying gmsh (the engine behind GmshGenerator), so
+# it is the only one that can execute `gmsh-generation.ipynb`. Override `notebooks` here to run
+# that notebook; the default task (above) ignores it for the gmsh-less envs. The generate env has
+# no mikeio, so it still ignores dfsu (and the local-only real-data demos). CI runs
+# `pixi run -e generate notebooks`, which resolves to this override.
+notebooks = { cmd = "pytest --nbval --nbval-lax --verbose docs/examples --ignore=docs/examples/dfsu.ipynb --ignore=docs/examples/real-data", description = "check notebooks (incl. gmsh-generation; excludes dfsu and local-only real-data demos; needs gmsh)" }
 
 [tool.pixi.feature.digitalearth.tasks]
 # Launch JupyterLab to open the example notebooks in a browser, where the interactive
