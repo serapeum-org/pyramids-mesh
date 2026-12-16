@@ -116,7 +116,7 @@ Driven by issue #244.
 
 The 2026-12-15 amendment admitted generation *input*; this admits the next step —
 **orchestrated generation**, modelled as classes in the same Template-Method shape as the driver
-layer, **not** as procedural functions. A `GeometryDomain` value object (`_generator.py`) carries
+layer, **not** as procedural functions. A `GeometryDomain` value object (`generator.py`) carries
 the meshing input (boundary, holes, sizing) and emits the `.geo`; a `MeshGenerator` ABC owns the
 fixed algorithm (write the `.geo`, run the engine, read the `.msh` back, stamp the CRS) and defers
 the engine step to a hook; `GmshGenerator(MeshGenerator)` fills that hook with **Gmsh**'s Python

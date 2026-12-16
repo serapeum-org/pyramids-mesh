@@ -16,10 +16,10 @@ mislabel one-dimensional entities as mesh faces. Node tags may be gapped or out 
 so connectivity is resolved through a tag->index map, never by assuming ``tag == index + 1``.
 
 Generation is modelled as classes, not functions. A
-:class:`~pyramids_mesh._generator.GeometryDomain` value object describes the meshing *input* (a
+:class:`~pyramids_mesh.generator.GeometryDomain` value object describes the meshing *input* (a
 2-D ring or bounding box, its holes and the target sizing) and emits the Gmsh ``.geo`` via its
 ``write_geo`` / ``to_geo``; :class:`GmshGenerator` -- the concrete
-:class:`~pyramids_mesh._generator.MeshGenerator` for the Gmsh engine -- takes that domain and
+:class:`~pyramids_mesh.generator.MeshGenerator` for the Gmsh engine -- takes that domain and
 returns a meshed ``MeshDataset`` end to end (write the ``.geo``, mesh it with Gmsh's Python API,
 read the ``.msh`` back through :class:`GmshDriver`). The meshing is Gmsh's; these classes only
 orchestrate it. Gmsh is the optional ``generate`` extra, imported lazily, so a bare install still
@@ -47,8 +47,8 @@ if TYPE_CHECKING:
     from pyramids.netcdf.ugrid import MeshDataset
 
 from pyramids_mesh._base import BaseDriver, ParsedMesh
-from pyramids_mesh._generator import GeometryDomain, MeshGenerator
 from pyramids_mesh._text import iter_records, native_id_map
+from pyramids_mesh.generator import GeometryDomain, MeshGenerator
 
 _HEADER = "$MeshFormat"
 _NODES = "$Nodes"
@@ -907,7 +907,7 @@ def write_geo(
     """Write a ``.geo`` via the deprecated shim; prefer :meth:`GeometryDomain.write_geo`.
 
     Kept only for the released 0.13.0 call site; construct a
-    :class:`~pyramids_mesh._generator.GeometryDomain` and call its ``write_geo`` instead.
+    :class:`~pyramids_mesh.generator.GeometryDomain` and call its ``write_geo`` instead.
 
     Args:
         path: Output path; a missing ``.geo`` suffix is appended.
@@ -922,7 +922,7 @@ def write_geo(
     """
     warnings.warn(
         "write_geo() is deprecated; use "
-        "pyramids_mesh._generator.GeometryDomain(...).write_geo(path) instead.",
+        "pyramids_mesh.generator.GeometryDomain(...).write_geo(path) instead.",
         DeprecationWarning,
         stacklevel=2,
     )
@@ -936,16 +936,16 @@ def write_geo(
 
 
 class GmshGenerator(MeshGenerator):
-    """Generate a mesh from a :class:`~pyramids_mesh._generator.GeometryDomain` by driving Gmsh.
+    """Generate a mesh from a :class:`~pyramids_mesh.generator.GeometryDomain` by driving Gmsh.
 
-    The concrete :class:`~pyramids_mesh._generator.MeshGenerator` for the Gmsh engine. The base
+    The concrete :class:`~pyramids_mesh.generator.MeshGenerator` for the Gmsh engine. The base
     class owns the algorithm (write the ``.geo``, run the engine, read the ``.msh`` back, stamp
     the CRS); this fills the engine step with Gmsh's Python API and reads the result through
     :class:`GmshDriver`. The meshing itself is Gmsh's. Gmsh is the optional ``generate`` extra,
     imported lazily -- a bare install still reads and writes the formats without it.
 
     Examples:
-        >>> from pyramids_mesh._generator import GeometryDomain
+        >>> from pyramids_mesh.generator import GeometryDomain
         >>> from pyramids_mesh.drivers.mesh_generators.gmsh import GmshGenerator
         >>> square = GeometryDomain(                 # doctest: +SKIP
         ...     [(0, 0), (1, 0), (1, 1), (0, 1)], characteristic_length=0.5

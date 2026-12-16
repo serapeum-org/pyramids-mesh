@@ -15,8 +15,8 @@ pytest.importorskip("gmsh", reason="the generate extra (gmsh) is not installed")
 
 from pyramids.netcdf.ugrid import MeshDataset  # noqa: E402
 
-from pyramids_mesh._generator import GeometryDomain  # noqa: E402
 from pyramids_mesh.drivers.mesh_generators.gmsh import GmshGenerator  # noqa: E402
+from pyramids_mesh.generator import GeometryDomain  # noqa: E402
 
 _UNIT_SQUARE = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
 

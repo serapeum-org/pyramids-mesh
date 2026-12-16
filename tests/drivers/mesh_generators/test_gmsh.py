@@ -17,7 +17,6 @@ import pytest
 from pyramids.base._errors import FileFormatNotSupportedError
 from pyramids.netcdf.ugrid import MeshDataset, _drivers
 
-from pyramids_mesh._generator import GeometryDomain, MeshGenerator
 from pyramids_mesh.drivers.mesh_generators.gmsh import (
     GmshDriver,
     GmshGenerator,
@@ -25,6 +24,7 @@ from pyramids_mesh.drivers.mesh_generators.gmsh import (
     _as_int,
     write_geo,
 )
+from pyramids_mesh.generator import GeometryDomain, MeshGenerator
 
 _DATA = Path(__file__).parent.parent.parent / "data" / "gmsh"
 _V22 = str(_DATA / "insulated-2.2.msh")
