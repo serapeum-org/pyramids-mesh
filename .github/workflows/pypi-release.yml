@@ -130,6 +130,6 @@ jobs:
           package-manager: 'pixi'
           # Explicit (the action defaults package-manager-version to 'latest'): build the
           # published wheel with the same pixi that writes pixi.lock, matching the rest of CI.
-          package-manager-version: v0.73.0
+          package-manager-version: v0.84.2
           install-groups: 'dev'
           verify-lock: 'false'
