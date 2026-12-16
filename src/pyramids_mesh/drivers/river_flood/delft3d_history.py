@@ -246,20 +246,25 @@ class DeltaresFMHistoryDriver(_HistorySamplingDriver):
         handle = gdal.OpenEx(str(path), gdal.OF_MULTIDIM_RASTER)
         if handle is None:
             raise FileFormatNotSupportedError(f"{path!r} is not a readable NetCDF file")
-        group = handle.GetRootGroup()
-        names = set(group.GetMDArrayNames())
-        crs = self._crs(group)
-        axis = self._time_axis(group, names)
-        n_time = len(axis)
-
-        stations, station_dim = self._stations(group, names, crs)
-        sections, section_dim = self._sections(group, names, crs)
-        if stations is None and sections is None:
-            raise FileFormatNotSupportedError(
-                f"{path!r} has no CF 'timeseries_id' stations and no cross-sections; "
-                f"it is not a D-Flow FM history file this driver can read."
-            )
-        variables = self._variables(group, names, n_time, station_dim, section_dim)
+        # Release the dataset (and its file lock, which matters on Windows) once the arrays are
+        # read, on both the success and the error path -- symmetric with the NEFIS driver's
+        # try/finally. The values are copied into NumPy arrays eagerly, so the dataset is not
+        # needed once the dataset object is built.
+        try:
+            group = handle.GetRootGroup()
+            names = set(group.GetMDArrayNames())
+            crs = self._crs(group)
+            axis = self._time_axis(group, names)
+            stations, station_dim = self._stations(group, names, crs)
+            sections, section_dim = self._sections(group, names, crs)
+            if stations is None and sections is None:
+                raise FileFormatNotSupportedError(
+                    f"{path!r} has no CF 'timeseries_id' stations and no cross-sections; "
+                    f"it is not a D-Flow FM history file this driver can read."
+                )
+            variables = self._variables(group, names, station_dim, section_dim)
+        finally:
+            handle = None
         return SamplingDataset(
             stations=stations,
             cross_sections=sections,
@@ -394,11 +399,14 @@ class DeltaresFMHistoryDriver(_HistorySamplingDriver):
         self,
         group: gdal.Group,
         names: set[str],
-        n_time: int,
         station_dim: str | None,
         section_dim: str | None,
     ) -> dict[str, SamplingVariable]:
-        """Every ``(time, location)`` data array, keyed by name, by which group it indexes."""
+        """Collect every ``(time, location)`` data array, keyed by name, by the group it indexes.
+
+        The leading extent is not checked against the axis length here; the ``SamplingDataset``
+        constructor enforces that (and the location extent) and raises on a mismatch.
+        """
         located = {station_dim: _STATION, section_dim: _CROSS_SECTION}
         variables: dict[str, SamplingVariable] = {}
         for candidate in sorted(names):
