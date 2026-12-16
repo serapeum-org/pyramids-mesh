@@ -254,7 +254,7 @@ class DeltaresFMHistoryDriver(_HistorySamplingDriver):
             group = handle.GetRootGroup()
             names = set(group.GetMDArrayNames())
             crs = self._crs(group)
-            axis = self._time_axis(group, names)
+            axis, time_units = self._time_axis(group, names)
             stations, station_dim = self._stations(group, names, crs)
             sections, section_dim = self._sections(group, names, crs)
             if stations is None and sections is None:
@@ -271,6 +271,7 @@ class DeltaresFMHistoryDriver(_HistorySamplingDriver):
             variables=variables,
             axis=axis,
             crs_wkt=None,
+            global_attributes={"time_units": time_units} if time_units else None,
             file_name=str(path),
         )
 
@@ -305,8 +306,14 @@ class DeltaresFMHistoryDriver(_HistorySamplingDriver):
         return None
 
     @staticmethod
-    def _time_axis(group: gdal.Group, names: set[str]) -> SeriesAxis:
-        """Return the time axis -- the array whose ``standard_name`` is ``time`` (or so named)."""
+    def _time_axis(group: gdal.Group, names: set[str]) -> tuple[SeriesAxis, str | None]:
+        """Return the numeric time axis and its CF ``units`` string (the reference date).
+
+        The axis values are the raw CF numbers (e.g. seconds since a reference date), as
+        pyramids-core's own ``read_cf_timeseries`` keeps them -- ``SeriesAxis`` has no units slot.
+        The ``units`` string carrying the reference epoch is returned alongside so the caller can
+        preserve it as provenance in the dataset's ``global_attributes``.
+        """
         time_name = None
         for candidate in names:
             if _attr_str(group.OpenMDArray(candidate), "standard_name") == "time":
@@ -322,8 +329,9 @@ class DeltaresFMHistoryDriver(_HistorySamplingDriver):
             raise FileFormatNotSupportedError(
                 "no variable declares standard_name='time'; the history axis is unreadable"
             )
-        values = np.asarray(group.OpenMDArray(time_name).ReadAsArray(), dtype="float64")
-        return SeriesAxis(values=values, name="time")
+        array = group.OpenMDArray(time_name)
+        values = np.asarray(array.ReadAsArray(), dtype="float64")
+        return SeriesAxis(values=values, name="time"), (array.GetUnit() or None)
 
     def _stations(
         self, group: gdal.Group, names: set[str], crs: Any
@@ -485,6 +493,7 @@ class Delft3D4HistoryDriver(_HistorySamplingDriver):
                     f"(is it a trim map rather than a trih history?)"
                 )
             axis = self._time_axis(nefis)
+            time_units = self._reference_units(nefis)
             stations, station_series = self._stations(nefis, len(axis))
             sections, section_series = self._sections(nefis, len(axis))
         finally:
@@ -500,6 +509,7 @@ class Delft3D4HistoryDriver(_HistorySamplingDriver):
             cross_sections=sections,
             variables={**station_series, **section_series},
             axis=axis,
+            global_attributes={"time_units": time_units} if time_units else None,
             crs_wkt=None,
             file_name=str(path),
         )
@@ -518,6 +528,25 @@ class Delft3D4HistoryDriver(_HistorySamplingDriver):
             dtype="float64",
         )
         return SeriesAxis(values=steps * tunit * dt, name="time")
+
+    @staticmethod
+    def _reference_units(nefis: NefisFile) -> str | None:
+        """Return the simulation reference epoch as a CF ``units`` string.
+
+        The axis values are seconds from the simulation start (``ITHISC * TUNIT * DT``); ``ITDATE``
+        anchors that start -- element 0 the date ``YYYYMMDD`` and element 1, when present, the clock
+        ``HHMMSS``. It is preserved as ``"seconds since <date> <time>"`` provenance, parallel to the
+        CF units string the FM reader keeps, because ``SeriesAxis`` has no units slot of its own.
+        """
+        itdate = np.asarray(nefis.read(_HIS_CONST, "ITDATE", 1)).ravel()
+        date = int(itdate[0])
+        clock = int(itdate[1]) if itdate.size > 1 else 0
+        year, month, day = date // 10000, (date // 100) % 100, date % 100
+        hour, minute, second = clock // 10000, (clock // 100) % 100, clock % 100
+        return (
+            f"seconds since {year:04d}-{month:02d}-{day:02d} "
+            f"{hour:02d}:{minute:02d}:{second:02d}"
+        )
 
     def _stations(
         self, nefis: NefisFile, n_time: int

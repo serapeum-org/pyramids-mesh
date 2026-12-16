@@ -94,6 +94,11 @@ def test_fm_his_reads_stations_waterlevel_and_cross_section_discharge() -> None:
     np.testing.assert_allclose(discharge.data, [[100.0], [200.0], [300.0]])
 
     assert dataset.epsg == 28992
+    # The CF time-units string (the reference epoch SeriesAxis cannot carry) is kept as provenance.
+    assert (
+        dataset.global_attributes["time_units"]
+        == "seconds since 2020-01-01 00:00:00 +00:00"
+    )
     # The cross-section is a 3-vertex polyline.
     assert len(dataset.cross_sections.geometry.iloc[0].coords) == 3
 
@@ -122,8 +127,11 @@ def test_trih_reads_stations_and_cross_sections() -> None:
     assert dataset.n_section == 1
     assert dataset.station_names == ["Station01", "Station02"]
     assert dataset.section_names == ["Transect1"]
-    # Time = ITHISC (0, 6, 12) * TUNIT (1) * DT (60) seconds.
+    # Time = ITHISC (0, 6, 12) * TUNIT (1) * DT (60) seconds, anchored by ITDATE (20200101).
     np.testing.assert_allclose(dataset.axis, [0.0, 360.0, 720.0])
+    assert (
+        dataset.global_attributes["time_units"] == "seconds since 2020-01-01 00:00:00"
+    )
 
     zwl = dataset["ZWL"]
     assert zwl.location == "station"
