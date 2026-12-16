@@ -112,6 +112,34 @@ What this does and does **not** change:
 
 Driven by issue #244.
 
+## Amendment (2026-12-16): orchestrated mesh generation is in scope
+
+The 2026-12-15 amendment admitted generation *input*; this admits the next step —
+**orchestrated generation**. `drivers/mesh_generators/gmsh.generate_mesh` takes a 2-D domain
+and a target size and returns a meshed `MeshDataset` by driving an external engine end to end:
+it emits the `.geo` with `write_geo`, calls **Gmsh** (its Python API) to mesh it, and reads the
+`.msh` back through `GmshDriver`. The three steps the package already half-owned now close in a
+single call.
+
+What this does and does **not** change:
+
+- **In scope now:** orchestrating an external mesher — writing its input, invoking it, and
+  reading its output back into a `pyramids-core` object.
+- **Still out of scope:** implementing a mesher. The triangulation, the size field and every
+  meshing algorithm remain the engine's; this package writes no meshing code. Mesh **quality**
+  and **refinement** also stay out.
+- **Dependency discipline unchanged:** the engine is an optional extra (`generate`, the PyPI
+  `gmsh` wheel), imported lazily and isolated in its own pixi environment/solve-group exactly
+  like `dhi`/mikeio — a bare install still only reads and writes the formats.
+- **Not a driver capability:** `generate_mesh` is a standalone constructor, not a
+  `read_file`/`to_file` dispatch capability, so it declares no capability token (pyramids-core's
+  mesh hook validates tokens against a fixed set and would skip a driver declaring an unknown
+  one). The `GmshDriver.capabilities` stays `{read_mesh}`.
+- **Boundary unchanged:** deriving the domain itself (e.g. from a DEM's extent) still belongs
+  in the consumer, which calls `generate_mesh` rather than reimplementing it.
+
+Driven by issue #252.
+
 ## References
 
 - `planning/design.md` — the full architecture: driver protocol, registry and dispatch, the model
