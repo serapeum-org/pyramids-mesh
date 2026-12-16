@@ -19,13 +19,17 @@ Two distinct mistakes are possible, and both have actually been made here, so ea
 accessors -- counting members whose source emits a ``DeprecationWarning``; 116 of those carry the
 exact "removed in 0.90.0" wording, the other three (``get_data``, ``sel_time``,
 ``sel_time_range``) word it differently, so a recount by message text lands on 116 rather than 119.
-This module covers the **write and variable** surface only -- every member of the ``io``
-and ``variables`` accessors, 10 in total -- because that is the surface these reference pages
-actually use. It is deliberately not a guard over all 119: the rest are concentrated in the example
-notebooks (``plot_outline``, ``crop``, ``isel`` and friends), which is separate work on a separate
-set of files. ``test_the_moved_member_map_matches_the_live_accessor`` keeps the 10 honest by
-comparing the map against the live accessor classes, so a member added upstream fails loudly here
-instead of silently falling outside the guard.
+This module covers the **write and variable** surface only -- the ``io`` and ``variables``
+accessors -- because that is the surface these reference pages actually use. It is deliberately not
+a guard over all 119: the rest are concentrated in the example notebooks (``plot_outline``,
+``crop``, ``isel`` and friends), which is separate work on a separate set of files. The page scans
+hunt the **deprecated-when-flat** members only (``_MOVED``: ``io``'s 6 and ``variables``'s 4 moved
+members, 10 in total). ``variables`` additionally carries the non-deprecated mapping protocol
+(``get``/``keys``/``items``/``values``, added in 0.88.0), which a reference page may legitimately
+call flat as ``mesh.get(...)``; those live in ``_LIVE_ALSO`` and are deliberately **not** scanned.
+``test_the_moved_member_map_matches_the_live_accessor`` keeps both maps honest by comparing their
+union against the live accessor classes, so a member added upstream fails loudly here -- and gets
+sorted into the scanned set or the exempt one -- instead of silently falling outside the guard.
 """
 
 import pyramids  # noqa: F401  # isort:skip
@@ -41,13 +45,23 @@ from pyramids.netcdf.ugrid import MeshDataset
 _REFERENCE = Path(__file__).parents[1] / "docs" / "reference"
 _PAGES = sorted(_REFERENCE.rglob("*.md"))
 
-# Every member of the two accessors, i.e. the whole write/variable surface 0.83.0 moved. Written
-# out rather than derived: deriving it at import time risks resolving to an empty set and leaving a
-# guard that passes because it checks nothing. The map is pinned here and verified against the live
-# accessors by test_the_moved_member_map_matches_the_live_accessor.
+# The deprecated-when-flat members 0.83.0 moved onto each accessor -- the surface the page scans
+# hunt for a flat ``dataset.<member>(`` call. Written out rather than derived: deriving it at import
+# time risks resolving to an empty set and leaving a guard that passes because it checks nothing.
+# The map is pinned here and verified against the live accessors (together with `_LIVE_ALSO`) by
+# test_the_moved_member_map_matches_the_live_accessor.
 _MOVED = {
     "io": ("burn", "rasterize_like", "to_bytes", "to_dataset", "to_file", "to_zarr"),
     "variables": ("attach_data", "drop_variables", "rename_variable", "with_variable"),
+}
+# Members an accessor also exposes that were NOT moved off a flat MeshDataset method and are NOT
+# deprecated, so a flat call to them is legitimate and the page scans must NOT flag it. pyramids-core
+# 0.88.0 gave the `variables` accessor the mapping protocol (`get`/`keys`/`items`/`values`); those
+# same names are plain methods on `MeshDataset` too, and the reference pages use `mesh.get(...)`
+# deliberately. They stay out of `_METHODS` (the scan set) but the drift guard still accounts for
+# them so its live-accessor comparison stays exact when upstream adds more.
+_LIVE_ALSO = {
+    "variables": ("get", "items", "keys", "values"),
 }
 _ACCESSORS = tuple(_MOVED)
 _METHODS = tuple(name for names in _MOVED.values() for name in names)
@@ -115,19 +129,25 @@ def _facade(accessor: str) -> type:
 
 @pytest.mark.parametrize("accessor", _ACCESSORS)
 def test_the_moved_member_map_matches_the_live_accessor(accessor: str):
-    """``_MOVED`` lists exactly the members the live accessor exposes -- no more, no fewer.
+    """``_MOVED`` + ``_LIVE_ALSO`` together list exactly the live accessor members.
 
     Args:
         accessor: The engine-accessor attribute name (``io`` or ``variables``).
 
     Test scenario:
-        The map is hand-written, so it can drift from pyramids-core. If 0.84.0 adds a member to
-        ``io``, the page scans would silently stop covering it; this fails instead and names it.
+        The maps are hand-written, so they can drift from pyramids-core. If a release adds a member
+        to an accessor, the page scans would silently stop covering it; this fails instead and names
+        it, forcing a decision on whether the new member is a deprecated-flat move (goes in
+        ``_MOVED``, which the page scans hunt) or a legitimate non-deprecated member such as the
+        mapping protocol ``get``/``keys``/``items``/``values`` (goes in ``_LIVE_ALSO``, which they
+        do not). pyramids-core 0.88.0's mapping protocol on ``variables`` is the latter.
     """
     live = tuple(sorted(n for n in dir(_facade(accessor)) if not n.startswith("_")))
-    assert tuple(sorted(_MOVED[accessor])) == live, (
-        f"_MOVED[{accessor!r}] is {tuple(sorted(_MOVED[accessor]))} but the live accessor exposes "
-        f"{live}; update the map so the page scans cover the whole surface"
+    accounted = tuple(sorted(_MOVED[accessor] + _LIVE_ALSO.get(accessor, ())))
+    assert accounted == live, (
+        f"_MOVED[{accessor!r}] + _LIVE_ALSO account for {accounted} but the live accessor exposes "
+        f"{live}; add each new member to _MOVED (deprecated flat, scanned) or _LIVE_ALSO "
+        f"(legitimate flat, not scanned)"
     )
 
 
