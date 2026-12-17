@@ -189,6 +189,10 @@
          <lastmod>2026-12-17</lastmod>
     </url>
     <url>
+         <loc>https://serapeum-org.github.io/pyramids-mesh/main/examples/mesh_generators/gmsh-generation/</loc>
+         <lastmod>2026-12-17</lastmod>
+    </url>
+    <url>
          <loc>https://serapeum-org.github.io/pyramids-mesh/main/examples/mesh_generators/gmsh/</loc>
          <lastmod>2026-12-17</lastmod>
     </url>
@@ -470,6 +474,10 @@
     </url>
     <url>
          <loc>https://serapeum-org.github.io/pyramids-mesh/main/reference/mesh_generators/easymesh/</loc>
+         <lastmod>2026-12-17</lastmod>
+    </url>
+    <url>
+         <loc>https://serapeum-org.github.io/pyramids-mesh/main/reference/mesh_generators/gmsh-generation/</loc>
          <lastmod>2026-12-17</lastmod>
     </url>
     <url>

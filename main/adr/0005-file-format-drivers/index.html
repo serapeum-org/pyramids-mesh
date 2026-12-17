@@ -2260,6 +2260,8 @@
       
         
       
+        
+      
     
     
     
@@ -2322,6 +2324,34 @@
     
   
     Gmsh (.msh)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/mesh_generators/gmsh-generation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Gmsh — mesh generation
   
 
     
@@ -4443,6 +4473,8 @@
       
         
       
+        
+      
     
     
     
@@ -4505,6 +4537,34 @@
     
   
     Reading Gmsh meshes with
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/mesh_generators/gmsh-generation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Generating meshes with
   
 
     
@@ -6020,6 +6080,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#amendment-2026-12-16-orchestrated-mesh-generation-is-in-scope" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Amendment (2026-12-16): orchestrated mesh generation is in scope
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#references" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -6129,6 +6200,17 @@
     <span class="md-ellipsis">
       
         Amendment (2026-12-15): mesh-generation input is in scope
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#amendment-2026-12-16-orchestrated-mesh-generation-is-in-scope" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Amendment (2026-12-16): orchestrated mesh generation is in scope
       
     </span>
   </a>
@@ -6283,6 +6365,37 @@ which the existing <code>GmshDriver</code> already reads — so the round trip c
   consumer, e.g. <code>digital-rivers</code>, which calls <code>write_geo</code> rather than hand-writing the <code>.geo</code>.</li>
 </ul>
 <p>Driven by issue #244.</p>
+<h2 id="amendment-2026-12-16-orchestrated-mesh-generation-is-in-scope"><a class="toclink" href="#amendment-2026-12-16-orchestrated-mesh-generation-is-in-scope">Amendment (2026-12-16): orchestrated mesh generation is in scope</a><a class="headerlink" href="#amendment-2026-12-16-orchestrated-mesh-generation-is-in-scope" title="Permanent link">#</a></h2>
+<p>The 2026-12-15 amendment admitted generation <em>input</em>; this admits the next step —
+<strong>orchestrated generation</strong>, modelled as classes in the same Template-Method shape as the driver
+layer, <strong>not</strong> as procedural functions. A <code>GeometryDomain</code> value object (<code>generator.py</code>) carries
+the meshing input (boundary, holes, sizing) and emits the <code>.geo</code>; a <code>MeshGenerator</code> ABC owns the
+fixed algorithm (write the <code>.geo</code>, run the engine, read the <code>.msh</code> back, stamp the CRS) and defers
+the engine step to a hook; <code>GmshGenerator(MeshGenerator)</code> fills that hook with <strong>Gmsh</strong>'s Python
+API and reads the result through <code>GmshDriver</code>. The three steps the package already half-owned now
+close in <code>GmshGenerator().generate(domain)</code>.</p>
+<p>What this does and does <strong>not</strong> change:</p>
+<ul>
+<li><strong>In scope now:</strong> orchestrating an external mesher — writing its input, invoking it, and
+  reading its output back into a <code>pyramids-core</code> object.</li>
+<li><strong>Still out of scope:</strong> implementing a mesher. The triangulation, the size field and every
+  meshing algorithm remain the engine's; this package writes no meshing code. Mesh <strong>quality</strong>
+  and <strong>refinement</strong> also stay out.</li>
+<li><strong>OOP, not free functions:</strong> generation is a class hierarchy (<code>GeometryDomain</code> value object +
+  <code>MeshGenerator</code> Template-Method base + per-engine subclass), mirroring <code>BaseDriver</code>. A future
+  engine (Triangle, Netgen) is a new <code>MeshGenerator</code> subclass, not more functions. The earlier
+  free <code>write_geo</code>/<code>generate_mesh</code> were a mistake; <code>write_geo</code> survives only as a deprecated shim.</li>
+<li><strong>Dependency discipline unchanged:</strong> the engine is an optional extra (<code>generate</code>, the PyPI
+  <code>gmsh</code> wheel), imported lazily and isolated in its own pixi environment/solve-group exactly
+  like <code>dhi</code>/mikeio — a bare install still only reads and writes the formats.</li>
+<li><strong>Generation is not a driver capability:</strong> <code>GmshGenerator</code> is a separate class from the
+  file-format driver, so no capability token is declared (pyramids-core's mesh hook validates
+  tokens against a fixed set and would skip a driver declaring an unknown one). The
+  <code>GmshDriver.capabilities</code> stays <code>{read_mesh}</code>.</li>
+<li><strong>Boundary unchanged:</strong> deriving the domain itself (e.g. from a DEM's extent) still belongs
+  in the consumer, which builds a <code>GeometryDomain</code> rather than reimplementing generation.</li>
+</ul>
+<p>Driven by issue #252.</p>
 <h2 id="references"><a class="toclink" href="#references">References</a><a class="headerlink" href="#references" title="Permanent link">#</a></h2>
 <ul>
 <li><code>planning/design.md</code> — the full architecture: driver protocol, registry and dispatch, the model
