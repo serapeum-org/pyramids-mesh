@@ -405,7 +405,7 @@ test-all = { cmd = "pytest -vvv --cov=src/pyramids_mesh -sv --cov-report=xml --c
 # set including dfsu; the mikeio-less matrix envs (py311-py314, dev) run everything else.
 # docs/examples/real-data/ is ignored in BOTH tasks: those notebooks read the large,
 # local-only sample files under examples/data/real-data/ (gitignored), which CI never has.
-notebooks = { cmd = "pytest --nbval --nbval-lax --verbose docs/examples --ignore=docs/examples/dfsu.ipynb --ignore=docs/examples/real-data", description = "check notebooks (excludes dfsu and the local-only real-data demos; see the dhi override)" }
+notebooks = { cmd = "pytest --nbval --nbval-lax --verbose docs/examples --ignore=docs/examples/coastal_ocean/dfsu.ipynb --ignore=docs/examples/real-data", description = "check notebooks (excludes dfsu and the local-only real-data demos; see the dhi override)" }
 build-dist = { cmd = "python -m build", description = "Build sdist and wheel for PyPI" }
 publish-pypi = { cmd = "twine upload --non-interactive --repository pypi dist/*", depends-on = ["build-dist"], description = "Build and upload package to PyPI" }
 cz-changelog = { cmd = "cz changelog", description = "Generate the changelog with commitizen" }
