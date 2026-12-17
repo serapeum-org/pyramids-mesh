@@ -499,16 +499,16 @@ def test_geometry_domain_de_closes_a_closed_ring(tmp_path):
 
 def test_geometry_domain_rejects_degenerate_ring(tmp_path):
     """A ring of fewer than three vertices is not a surface and is refused."""
+    domain = GeometryDomain([(0.0, 0.0), (1.0, 0.0)], 0.5)
     with pytest.raises(ValueError, match="at least 3"):
-        GeometryDomain([(0.0, 0.0), (1.0, 0.0)], 0.5).write_geo(tmp_path / "bad.geo")
+        domain.write_geo(tmp_path / "bad.geo")
 
 
 def test_geometry_domain_rejects_mismatched_point_sizes(tmp_path):
     """point_sizes must align one-to-one with the boundary vertices."""
+    domain = GeometryDomain(_UNIT_SQUARE, 0.5, point_sizes=[0.1, 0.2])
     with pytest.raises(ValueError, match="point_sizes"):
-        GeometryDomain(_UNIT_SQUARE, 0.5, point_sizes=[0.1, 0.2]).write_geo(
-            tmp_path / "bad.geo"
-        )
+        domain.write_geo(tmp_path / "bad.geo")
 
 
 def test_geometry_domain_to_geo_returns_the_script_text():
