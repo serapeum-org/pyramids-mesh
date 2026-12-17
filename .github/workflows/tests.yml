@@ -33,6 +33,14 @@ jobs:
         include:
           - os: ubuntu-latest
             environment: dhi
+          # The generate environment carries gmsh (the mesh-generation engine behind
+          # GmshGenerator). Like dhi, the generate path is OS-independent -- GmshGenerator is
+          # pure orchestration over Gmsh (write the .geo, call the API, read the .msh back) --
+          # so one ubuntu job exercises it and covers its code, rather than repeating across
+          # every OS. (The PyPI gmsh wheel is Python-version-universal -- a py2.py3 tag, so it
+          # installs on 3.11-3.14 -- but shipped as per-platform builds, one per OS.)
+          - os: ubuntu-latest
+            environment: generate
 
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -54,6 +62,16 @@ jobs:
           # same pixi that writes the lock so CI and local stay in lockstep —
           # bump both together when the lock format moves again.
           version: v0.84.2
+
+      # The PyPI gmsh wheel dynamically links OpenGL/GLU and a few X libraries; a headless
+      # Ubuntu runner has none of them, so `import gmsh` raises `OSError: libGLU.so.1: cannot
+      # open shared object file` at collection (an OSError importorskip does not catch). Only
+      # the gmsh-bearing generate leg needs these, and it is ubuntu-only.
+      - name: Install the OpenGL/X runtime the gmsh wheel links (generate env only)
+        if: matrix.environment == 'generate'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libglu1-mesa libxrender1 libxcursor1 libxft2 libxinerama1
 
       - name: Run main tests
         run: |

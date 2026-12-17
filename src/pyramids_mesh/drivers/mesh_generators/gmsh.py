@@ -1,4 +1,4 @@
-"""Gmsh ``.msh`` reader and ``.geo`` geometry-script writer (task C3; writer #244).
+"""Gmsh ``.msh`` reader, ``.geo`` writer and mesh generator (C3; writer #244; generator #252).
 
 Reads the Gmsh mesh format into ``pyramids.netcdf.ugrid`` objects. Both the legacy
 **v2.2** record layout and the current **v4.1** entity-block layout are supported, in
@@ -15,11 +15,16 @@ Gmsh writes alongside the surface, and are dropped: feeding them to the face tab
 mislabel one-dimensional entities as mesh faces. Node tags may be gapped or out of order,
 so connectivity is resolved through a tag->index map, never by assuming ``tag == index + 1``.
 
-Writes the other direction too: :func:`write_geo` emits a Gmsh ``.geo`` geometry script --
-the meshing *input* describing a 2-D domain (a ring or bounding box) and a target size --
-which ``gmsh -2`` turns into a ``.msh`` the reader above then opens, closing the round trip
-inside this package. That is mesh-generation input, not a mesh; see the 2026-12-15 amendment
-to ADR-0005 for why it lives here.
+Generation is modelled as classes, not functions. A
+:class:`~pyramids_mesh.generator.GeometryDomain` value object describes the meshing *input* (a
+2-D ring or bounding box, its holes and the target sizing) and emits the Gmsh ``.geo`` via its
+``write_geo`` / ``to_geo``; :class:`GmshGenerator` -- the concrete
+:class:`~pyramids_mesh.generator.MeshGenerator` for the Gmsh engine -- takes that domain and
+returns a meshed ``MeshDataset`` end to end (write the ``.geo``, mesh it with Gmsh's Python API,
+read the ``.msh`` back through :class:`GmshDriver`). The meshing is Gmsh's; these classes only
+orchestrate it. Gmsh is the optional ``generate`` extra, imported lazily, so a bare install still
+reads and writes the formats. See the 2026-12-15 and 2026-12-16 amendments to ADR-0005. The
+module-level :func:`write_geo` is a deprecated shim kept for the released 0.13.0 call site.
 
 See ``planning/design.md``; this driver follows the 2DM reference shape (task D1).
 """
@@ -29,15 +34,21 @@ from __future__ import annotations
 import pyramids  # noqa: F401  # isort:skip
 
 import struct
-from collections.abc import Iterable, Iterator, Sequence
+import warnings
+from collections.abc import Iterator
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 from pyramids.base._errors import FileFormatNotSupportedError
 from pyramids.netcdf.ugrid import MESH_DRIVER_API_VERSION
 
+if TYPE_CHECKING:
+    from pyramids.netcdf.ugrid import MeshDataset
+
 from pyramids_mesh._base import BaseDriver, ParsedMesh
 from pyramids_mesh._text import iter_records, native_id_map
+from pyramids_mesh.generator import GeometryDomain, MeshGenerator
 
 _HEADER = "$MeshFormat"
 _NODES = "$Nodes"
@@ -884,195 +895,96 @@ class _GmshBinaryReader:
 # ---------------------------------------------------------------------------------------
 
 
-def _is_vertex(value: object) -> bool:
-    """Report whether ``value`` is an ``(x, y)`` vertex rather than a bare scalar.
-
-    Used to tell a ring (a sequence of vertices) from a bounding box (four scalars).
-
-    Args:
-        value: A candidate ring element.
-
-    Returns:
-        bool: ``True`` for a length-2 non-string sequence, ``False`` for a scalar.
-    """
-    if isinstance(value, (str, bytes)):
-        return False
-    try:
-        return len(value) == 2  # type: ignore[arg-type]
-    except TypeError:
-        return False
-
-
-def _geo_num(value: float) -> str:
-    """Format a coordinate or size as a round-trippable decimal.
-
-    ``repr`` of a ``float`` keeps full ``float64`` precision, so a projected easting in the
-    millions is not silently truncated the way a fixed ``%.6f`` would truncate it.
-
-    Args:
-        value: The number to format.
-
-    Returns:
-        str: The number as a Gmsh-literal decimal, e.g. ``"0.5"`` or ``"1.0"``.
-    """
-    return repr(float(value))
-
-
-def _normalise_ring(
-    ring: Sequence[tuple[float, float]] | tuple[float, float, float, float],
-) -> list[tuple[float, float]]:
-    """Return a ring as an open list of ``(x, y)`` floats.
-
-    Accepts either an ordered sequence of ``(x, y)`` vertices or a bounding box
-    ``(xmin, ymin, xmax, ymax)`` -- four scalars -- which is expanded to a
-    counter-clockwise rectangle. A ring whose last vertex repeats the first is de-closed,
-    since a Gmsh ``Line Loop`` closes the ring implicitly.
-
-    Args:
-        ring: The outer boundary or a hole, as vertices or a bounding box.
-
-    Returns:
-        list[tuple[float, float]]: The open ring, at least three vertices.
-
-    Raises:
-        ValueError: If fewer than three vertices remain after de-closing -- there is no
-            surface. (Coincident interior vertices are not detected; the count, not
-            distinctness, is what is checked.)
-    """
-    items = list(ring)
-    if len(items) == 4 and not any(_is_vertex(item) for item in items):
-        x_lo, y_lo, x_hi, y_hi = (float(item) for item in items)
-        return [(x_lo, y_lo), (x_hi, y_lo), (x_hi, y_hi), (x_lo, y_hi)]
-    points = [(float(x), float(y)) for x, y in items]
-    if len(points) >= 2 and points[0] == points[-1]:
-        points = points[:-1]
-    if len(points) < 3:
-        raise ValueError(
-            f"a Gmsh .geo ring needs at least 3 vertices, got {len(points)}"
-        )
-    return points
-
-
 def write_geo(
-    path: str | Path,
-    boundary: Sequence[tuple[float, float]] | tuple[float, float, float, float],
-    characteristic_length: float,
+    path,
+    boundary,
+    characteristic_length,
     *,
-    holes: Iterable[Sequence[tuple[float, float]]] = (),
-    point_sizes: Sequence[float | None] | None = None,
-    background_field: str | None = None,
-) -> Path:
-    """Write a Gmsh ``.geo`` geometry script for a 2-D domain and a target mesh size.
+    holes=(),
+    point_sizes=None,
+    background_field=None,
+):
+    """Write a ``.geo`` via the deprecated shim; prefer :meth:`GeometryDomain.write_geo`.
 
-    Emits meshing *input* -- the geometry ``gmsh -2`` meshes -- not a mesh: a sized point
-    per vertex, the lines between them, a ``Line Loop`` per ring and one ``Plane Surface``.
-    The resulting ``.msh`` is read back by :class:`GmshDriver`, so the
-    round trip closes inside this package. It is the generalisation of the rectangular
-    ``.geo`` ``digital-rivers`` hand-writes from a DEM extent.
+    Kept only for the released 0.13.0 call site; construct a
+    :class:`~pyramids_mesh.generator.GeometryDomain` and call its ``write_geo`` instead.
 
     Args:
-        path: Output path. A missing ``.geo`` suffix is appended.
-        boundary: The outer ring, either an ordered sequence of ``(x, y)`` vertices or a
-            bounding box ``(xmin, ymin, xmax, ymax)``. A closed ring (last vertex equal to
-            the first) is de-closed.
-        characteristic_length: The uniform target mesh size, emitted as ``cl`` and attached
-            to every point that has no per-point override.
-        holes: Interior rings subtracted from the plane surface, each a ring like
-            ``boundary``. Defaults to none.
-        point_sizes: Optional per-vertex sizes for the outer ring, aligned one-to-one with
-            its vertices; a ``None`` entry falls back to ``cl``. Lets the target size be
-            pinned at individual points rather than only globally.
-        background_field: Optional size expression in ``x``, ``y``, ``z`` (a Gmsh
-            ``MathEval``), emitted as a ``Field`` and set as the ``Background Field`` so the
-            target size varies across the footprint.
+        path: Output path; a missing ``.geo`` suffix is appended.
+        boundary: Outer ring or ``(xmin, ymin, xmax, ymax)`` bounding box.
+        characteristic_length: Uniform target mesh size.
+        holes: Interior rings to subtract.
+        point_sizes: Optional per-vertex sizes for the outer ring.
+        background_field: Optional Gmsh ``MathEval`` size expression.
 
     Returns:
-        Path: The path actually written (with the ``.geo`` suffix ensured).
+        Path: The path actually written.
+    """
+    warnings.warn(
+        "write_geo() is deprecated; use "
+        "pyramids_mesh.generator.GeometryDomain(...).write_geo(path) instead.",
+        DeprecationWarning,
+        stacklevel=2,
+    )
+    return GeometryDomain(
+        boundary,
+        characteristic_length,
+        holes=holes,
+        point_sizes=point_sizes,
+        background_field=background_field,
+    ).write_geo(path)
 
-    Raises:
-        ValueError: If a ring has fewer than three vertices (after de-closing), or
-            ``point_sizes`` is
-            given with a length other than the outer ring's vertex count.
+
+class GmshGenerator(MeshGenerator):
+    """Generate a mesh from a :class:`~pyramids_mesh.generator.GeometryDomain` by driving Gmsh.
+
+    The concrete :class:`~pyramids_mesh.generator.MeshGenerator` for the Gmsh engine. The base
+    class owns the algorithm (write the ``.geo``, run the engine, read the ``.msh`` back, stamp
+    the CRS); this fills the engine step with Gmsh's Python API and reads the result through
+    :class:`GmshDriver`. The meshing itself is Gmsh's. Gmsh is the optional ``generate`` extra,
+    imported lazily -- a bare install still reads and writes the formats without it.
 
     Examples:
-        - A unit square at ``cl=0.5`` emits four sized corner points, a loop and a surface:
-
-            >>> import os
-            >>> import tempfile
-            >>> from pyramids_mesh.drivers.mesh_generators.gmsh import write_geo
-            >>> square = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
-            >>> with tempfile.TemporaryDirectory() as directory:
-            ...     out = write_geo(os.path.join(directory, "square.geo"), square, 0.5)
-            ...     print(out.read_text(encoding="utf-8").strip())
-            cl = 0.5;
-            Point(1) = {0.0, 0.0, 0, cl};
-            Point(2) = {1.0, 0.0, 0, cl};
-            Point(3) = {1.0, 1.0, 0, cl};
-            Point(4) = {0.0, 1.0, 0, cl};
-            Line(1) = {1, 2};
-            Line(2) = {2, 3};
-            Line(3) = {3, 4};
-            Line(4) = {4, 1};
-            Line Loop(1) = {1, 2, 3, 4};
-            Plane Surface(1) = {1};
+        >>> from pyramids_mesh.generator import GeometryDomain
+        >>> from pyramids_mesh.drivers.mesh_generators.gmsh import GmshGenerator
+        >>> square = GeometryDomain(                 # doctest: +SKIP
+        ...     [(0, 0), (1, 0), (1, 1), (0, 1)], characteristic_length=0.5
+        ... )
+        >>> GmshGenerator().generate(square).mesh.n_face > 0   # doctest: +SKIP
+        True
     """
-    outer = _normalise_ring(boundary)
-    hole_rings = [_normalise_ring(hole) for hole in holes]
-    if point_sizes is not None and len(point_sizes) != len(outer):
-        raise ValueError(
-            f"point_sizes has {len(point_sizes)} entries but the boundary has "
-            f"{len(outer)} vertices"
-        )
 
-    out_path = Path(path)
-    if out_path.suffix != ".geo":
-        out_path = out_path.with_suffix(".geo")
+    @staticmethod
+    def _import_engine():
+        """Import the Gmsh Python API, or raise a clear error naming the ``generate`` extra.
 
-    lines = [f"cl = {_geo_num(characteristic_length)};"]
-    next_point = 1
-    next_line = 1
-    loop_ids: list[int] = []
+        Returns:
+            module: The imported ``gmsh`` module.
 
-    def _emit_ring(
-        ring: list[tuple[float, float]], sizes: Sequence[float | None] | None
-    ) -> None:
-        nonlocal next_point, next_line
-        first_point = next_point
-        for index, (x, y) in enumerate(ring):
-            size = "cl"
-            if sizes is not None and sizes[index] is not None:
-                size = _geo_num(sizes[index])
-            lines.append(
-                f"Point({next_point}) = {{{_geo_num(x)}, {_geo_num(y)}, 0, {size}}};"
-            )
-            next_point += 1
-        first_line = next_line
-        count = len(ring)
-        for index in range(count):
-            start = first_point + index
-            end = first_point + (index + 1) % count
-            lines.append(f"Line({next_line}) = {{{start}, {end}}};")
-            next_line += 1
-        loop_id = len(loop_ids) + 1
-        members = ", ".join(str(first_line + index) for index in range(count))
-        lines.append(f"Line Loop({loop_id}) = {{{members}}};")
-        loop_ids.append(loop_id)
+        Raises:
+            ImportError: If ``gmsh`` is not installed, with the extra to install named.
+        """
+        try:
+            import gmsh
+        except ImportError as exc:
+            raise ImportError(
+                "GmshGenerator needs the Gmsh Python API, which is not installed. Install the "
+                "mesh-generation extra, e.g. `pip install 'pyramids-mesh[generate]'`."
+            ) from exc
+        return gmsh
 
-    _emit_ring(outer, point_sizes)
-    for ring in hole_rings:
-        _emit_ring(ring, None)
+    def _run(self, geo_path: Path, msh_path: Path, dim: int) -> None:
+        """Mesh ``geo_path`` with Gmsh and write the result to ``msh_path``."""
+        gmsh = self._import_engine()
+        gmsh.initialize()
+        try:
+            gmsh.option.setNumber("General.Terminal", 0)
+            gmsh.open(str(geo_path))
+            gmsh.model.mesh.generate(dim)
+            gmsh.write(str(msh_path))
+        finally:
+            gmsh.finalize()
 
-    surface = ", ".join(str(loop_id) for loop_id in loop_ids)
-    lines.append(f"Plane Surface(1) = {{{surface}}};")
-
-    if background_field is not None:
-        lines.extend(
-            [
-                "Field[1] = MathEval;",
-                f'Field[1].F = "{background_field}";',
-                "Background Field = 1;",
-            ]
-        )
-
-    out_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    return out_path
+    def _read(self, msh_path: Path) -> MeshDataset:
+        """Read Gmsh's ``.msh`` output into a ``MeshDataset`` via :class:`GmshDriver`."""
+        return GmshDriver().read(str(msh_path))
