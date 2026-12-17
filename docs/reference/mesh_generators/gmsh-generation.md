@@ -27,7 +27,7 @@ mesh.mesh.n_face   # the triangles Gmsh created from the four-corner domain
 
 The engine is optional and imported lazily — a bare install reads and writes the formats
 without it, and `generate` raises a clear `ImportError` naming the `generate` extra when it is
-absent. See the [mesh-generation tutorial](../../examples/gmsh-generation.ipynb) for a worked
+absent. See the [mesh-generation tutorial](../../examples/mesh_generators/gmsh-generation.ipynb) for a worked
 walk-through, and ADR-0005 for the scope decision (orchestrated generation is in scope;
 implementing a mesher is not).
 

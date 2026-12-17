@@ -182,7 +182,7 @@ notebook = [
 # on its own solve-group, so the heavy VTK / HoloViz / MapLibre stacks never perturb the other
 # environments' locks -- the same isolation the `dhi` env uses for mikeio. `[all]` is
 # digitalearth's `[3d,interactive,web]` aggregate (it does NOT include the `photoreal` extra).
-digitalearth = ["digitalearth[all] >=0.18.0"]  # 0.18.0: web.inline + web.doctor(), 3d off_screen setting, face-located relief= (0.17.0: interactive/web/3d render inline + 3d value-shading; 0.16.0: mesh render on interactive/3d/web + cleopatra-0.46 static import fix)
+digitalearth = ["digitalearth[all] >=0.21.2"]  # 0.21.2: interactive inline='static' iframe-srcdoc fix + web inline-inject; 0.21.1: mesh reads via .variables (needs pyramids-core>=0.88); 0.21.0: interactive inline='static' mode; 0.20.0: 3d basemap reprojection; 0.19.0: set web.inline/three_d.off_screen without importing digitalearth + 3d terrain-stride segfault fix (0.18.0: web.inline + web.doctor(), 3d off_screen setting, face-located relief=; 0.17.0: interactive/web/3d render inline + 3d value-shading; 0.16.0: mesh render on interactive/3d/web + cleopatra-0.46 static import fix)
 
 
 # One entry point per driver. The value is a class, which pyramids' registry
@@ -416,7 +416,7 @@ test-all = { cmd = "pytest -vvv --cov=src/pyramids_mesh -sv --cov-report=xml --c
 # local-only sample files under examples/data/real-data/ (gitignored), which CI never has.
 # gmsh-generation.ipynb needs the gmsh engine (the `generate` extra), so only the `generate`
 # feature override (below) runs it; every mikeio-less / gmsh-less env ignores it here.
-notebooks = { cmd = "pytest --nbval --nbval-lax --verbose docs/examples --ignore=docs/examples/dfsu.ipynb --ignore=docs/examples/gmsh-generation.ipynb --ignore=docs/examples/real-data", description = "check notebooks (excludes dfsu, gmsh-generation and the local-only real-data demos; see the dhi/generate overrides)" }
+notebooks = { cmd = "pytest --nbval --nbval-lax --verbose docs/examples --ignore=docs/examples/coastal_ocean/dfsu.ipynb --ignore=docs/examples/mesh_generators/gmsh-generation.ipynb --ignore=docs/examples/real-data", description = "check notebooks (excludes dfsu, gmsh-generation and the local-only real-data demos; see the dhi/generate overrides)" }
 build-dist = { cmd = "python -m build", description = "Build sdist and wheel for PyPI" }
 publish-pypi = { cmd = "twine upload --non-interactive --repository pypi dist/*", depends-on = ["build-dist"], description = "Build and upload package to PyPI" }
 cz-changelog = { cmd = "cz changelog", description = "Generate the changelog with commitizen" }
@@ -428,7 +428,7 @@ cz-bump = { cmd = "cz bump", description = "Bump the version with commitizen" }
 # dfsu); the default `notebooks` task (above) ignores dfsu for the mikeio-less matrix
 # environments. CI runs `pixi run -e dhi notebooks`, which resolves to this override. The dhi
 # env has no gmsh, so it still ignores gmsh-generation.ipynb (only the generate env runs that).
-notebooks = { cmd = "pytest --nbval --nbval-lax --verbose docs/examples --ignore=docs/examples/gmsh-generation.ipynb --ignore=docs/examples/real-data", description = "check notebooks (full set incl. DFSU; excludes gmsh-generation and local-only real-data demos; needs mikeio)" }
+notebooks = { cmd = "pytest --nbval --nbval-lax --verbose docs/examples --ignore=docs/examples/mesh_generators/gmsh-generation.ipynb --ignore=docs/examples/real-data", description = "check notebooks (full set incl. DFSU; excludes gmsh-generation and local-only real-data demos; needs mikeio)" }
 
 [tool.pixi.feature.generate.tasks]
 # The `generate` environment is the only one carrying gmsh (the engine behind GmshGenerator), so
@@ -436,7 +436,7 @@ notebooks = { cmd = "pytest --nbval --nbval-lax --verbose docs/examples --ignore
 # that notebook; the default task (above) ignores it for the gmsh-less envs. The generate env has
 # no mikeio, so it still ignores dfsu (and the local-only real-data demos). CI runs
 # `pixi run -e generate notebooks`, which resolves to this override.
-notebooks = { cmd = "pytest --nbval --nbval-lax --verbose docs/examples --ignore=docs/examples/dfsu.ipynb --ignore=docs/examples/real-data", description = "check notebooks (incl. gmsh-generation; excludes dfsu and local-only real-data demos; needs gmsh)" }
+notebooks = { cmd = "pytest --nbval --nbval-lax --verbose docs/examples --ignore=docs/examples/coastal_ocean/dfsu.ipynb --ignore=docs/examples/real-data", description = "check notebooks (incl. gmsh-generation; excludes dfsu and local-only real-data demos; needs gmsh)" }
 
 [tool.pixi.feature.digitalearth.tasks]
 # Launch JupyterLab to open the example notebooks in a browser, where the interactive
