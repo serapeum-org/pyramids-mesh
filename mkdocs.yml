@@ -168,6 +168,7 @@ nav:
       - Tecplot FE: reference/cfd/tecplot.md
     - mesh_generators:
       - Gmsh (.msh): reference/mesh_generators/gmsh.md
+      - Gmsh — mesh generation: reference/mesh_generators/gmsh-generation.md
       - Netgen (.vol): reference/mesh_generators/netgen.md
       - Triangle / TetGen: reference/mesh_generators/triangle.md
       - SWAN Easymesh: reference/mesh_generators/easymesh.md
@@ -230,6 +231,7 @@ nav:
       - XDMF (XML+HDF5): examples/xdmf.ipynb
     - mesh_generators:
       - Gmsh (.msh): examples/gmsh.ipynb
+      - Gmsh — mesh generation: examples/gmsh-generation.ipynb
       - Medit (.mesh): examples/medit.ipynb
       - Netgen (.vol): examples/netgen.ipynb
       - SWAN Easymesh: examples/easymesh.ipynb
