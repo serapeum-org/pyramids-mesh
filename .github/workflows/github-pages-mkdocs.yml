@@ -194,17 +194,13 @@ jobs:
         VERSION=$(grep -m1 '^version' pyproject.toml | sed 's/.*"\(.*\)"/\1/')
         echo "tag=$VERSION" >> $GITHUB_OUTPUT
 
-    # The same pixi + docs env the deploy and the prune below both need; `mike`
-    # (invoked via `pixi run -e docs`) comes from the docs feature.
-    - uses: serapeum-org/github-actions/actions/python-setup/pixi@71653ea9fc52dff9166b270614a41d7e42b3453a # pixi/v1.3.0
-      with:
-        environments: docs
-        activate-environment: docs
-        cache: true
-        version: v0.84.2
-
-    # mkdocs/v2.0.0 dropped the deploy-token input; mike_push.sh pushes gh-pages with the
-    # default GITHUB_TOKEN the checkout above persisted, the same token the prune step reuses.
+    # mkdocs/v2.0.0 installs pixi + the docs env itself (it calls python-setup/pixi internally) and
+    # leaves pixi on PATH, so the deploy AND the prune step below both run off that single setup. Do
+    # NOT add a separate python-setup/pixi step here: it installs pixi a second time and the job fails
+    # with `Destination file path /home/runner/.pixi/bin/pixi already exists` (see Digital-Earth, which
+    # omits it for the same reason).
+    # mkdocs/v2.0.0 also dropped the deploy-token input; mike_push.sh pushes gh-pages with the default
+    # GITHUB_TOKEN the checkout above persisted, the same token the prune step reuses.
     - uses: serapeum-org/github-actions/actions/mkdocs-deploy@71653ea9fc52dff9166b270614a41d7e42b3453a # mkdocs/v2.0.0
       with:
         trigger: 'release'
