@@ -173,7 +173,7 @@ notebook = [
 # on its own solve-group, so the heavy VTK / HoloViz / MapLibre stacks never perturb the other
 # environments' locks -- the same isolation the `dhi` env uses for mikeio. `[all]` is
 # digitalearth's `[3d,interactive,web]` aggregate (it does NOT include the `photoreal` extra).
-digitalearth = ["digitalearth[all] >=0.18.0"]  # 0.18.0: web.inline + web.doctor(), 3d off_screen setting, face-located relief= (0.17.0: interactive/web/3d render inline + 3d value-shading; 0.16.0: mesh render on interactive/3d/web + cleopatra-0.46 static import fix)
+digitalearth = ["digitalearth[all] >=0.21.2"]  # 0.21.2: interactive inline='static' iframe-srcdoc fix + web inline-inject; 0.21.1: mesh reads via .variables (needs pyramids-core>=0.88); 0.21.0: interactive inline='static' mode; 0.20.0: 3d basemap reprojection; 0.19.0: set web.inline/three_d.off_screen without importing digitalearth + 3d terrain-stride segfault fix (0.18.0: web.inline + web.doctor(), 3d off_screen setting, face-located relief=; 0.17.0: interactive/web/3d render inline + 3d value-shading; 0.16.0: mesh render on interactive/3d/web + cleopatra-0.46 static import fix)
 
 
 # One entry point per driver. The value is a class, which pyramids' registry
@@ -405,7 +405,7 @@ test-all = { cmd = "pytest -vvv --cov=src/pyramids_mesh -sv --cov-report=xml --c
 # set including dfsu; the mikeio-less matrix envs (py311-py314, dev) run everything else.
 # docs/examples/real-data/ is ignored in BOTH tasks: those notebooks read the large,
 # local-only sample files under examples/data/real-data/ (gitignored), which CI never has.
-notebooks = { cmd = "pytest --nbval --nbval-lax --verbose docs/examples --ignore=docs/examples/dfsu.ipynb --ignore=docs/examples/real-data", description = "check notebooks (excludes dfsu and the local-only real-data demos; see the dhi override)" }
+notebooks = { cmd = "pytest --nbval --nbval-lax --verbose docs/examples --ignore=docs/examples/coastal_ocean/dfsu.ipynb --ignore=docs/examples/real-data", description = "check notebooks (excludes dfsu and the local-only real-data demos; see the dhi override)" }
 build-dist = { cmd = "python -m build", description = "Build sdist and wheel for PyPI" }
 publish-pypi = { cmd = "twine upload --non-interactive --repository pypi dist/*", depends-on = ["build-dist"], description = "Build and upload package to PyPI" }
 cz-changelog = { cmd = "cz changelog", description = "Generate the changelog with commitizen" }

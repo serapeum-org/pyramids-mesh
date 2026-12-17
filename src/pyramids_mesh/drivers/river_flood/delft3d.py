@@ -859,11 +859,18 @@ class _DeltaresReader:
                 2D-face indices, and per-contact ids (or ``None`` when none are declared).
         """
         name, attributes = contact
-        data = np.asarray(group.OpenMDArray(name).ReadAsArray())
+        array = group.OpenMDArray(name)
+        data = np.asarray(array.ReadAsArray())
         meshes = _contact_mesh_order(_as_str(attributes.get("contact")))
         one_d_column = meshes.index(topo_name) if topo_name in meshes else 0
-        contact_1d_node = np.asarray(data[:, one_d_column])
-        contact_2d_face = np.asarray(data[:, 1 - one_d_column])
+        # Re-base the contact indices to 0 by the contact variable's own start_index
+        # (a D-Flow FM `links` table is 1-based), mirroring how the 2D faces and the 1D
+        # edges are re-based elsewhere. pyramids-core's Mesh1d2d expects 0-based node /
+        # face indices; passing the raw 1-based values makes `_validate` reject the top
+        # index (e.g. a 296-node mesh1d sees a contact_1d_node of 296, outside [0, 295]).
+        start = self._start_index(array)
+        contact_1d_node = np.asarray(data[:, one_d_column]) - start
+        contact_2d_face = np.asarray(data[:, 1 - one_d_column]) - start
         contact_ids = self._contact_ids(group, attributes, data.shape[0])
         return contact_1d_node, contact_2d_face, contact_ids
 

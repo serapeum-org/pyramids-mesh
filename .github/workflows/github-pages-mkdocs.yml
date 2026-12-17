@@ -79,7 +79,7 @@ jobs:
           environments: docs
           activate-environment: docs
           cache: true
-          version: v0.73.0
+          version: v0.84.2
 
       - name: Build docs with --strict
         run: pixi run -e docs mkdocs build --strict --site-dir /tmp/site
@@ -111,7 +111,7 @@ jobs:
       with:
         trigger: 'main'
         package-manager: 'pixi'
-        package-manager-version: v0.73.0
+        package-manager-version: v0.84.2
         install-groups: 'docs'
 
   deploy-release:
@@ -201,7 +201,7 @@ jobs:
         environments: docs
         activate-environment: docs
         cache: true
-        version: v0.73.0
+        version: v0.84.2
 
     # mkdocs/v2.0.0 dropped the deploy-token input; mike_push.sh pushes gh-pages with the
     # default GITHUB_TOKEN the checkout above persisted, the same token the prune step reuses.
@@ -209,7 +209,7 @@ jobs:
       with:
         trigger: 'release'
         package-manager: 'pixi'
-        package-manager-version: v0.73.0
+        package-manager-version: v0.84.2
         install-groups: "docs"
         release-tag: ${{ github.event.release.tag_name || steps.version.outputs.tag }}
         mike-alias: 'latest'

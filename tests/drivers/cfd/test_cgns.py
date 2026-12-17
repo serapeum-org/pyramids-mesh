@@ -396,7 +396,7 @@ def test_cgns_example_notebook_commits_no_machine_specific_path():
     such a path is machine-specific, meaningless on the rendered docs site, and leaks the local
     layout. Every output must carry only relative module paths (PR review SF1/R2-I3).
     """
-    notebook = Path(__file__).parents[3] / "docs" / "examples" / "cgns.ipynb"
+    notebook = Path(__file__).parents[3] / "docs" / "examples" / "cfd" / "cgns.ipynb"
     cells = json.loads(notebook.read_text(encoding="utf-8")).get("cells", [])
     output = "\n".join(
         "".join(stream.get("text", ""))
