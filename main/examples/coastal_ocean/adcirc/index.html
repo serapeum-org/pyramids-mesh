@@ -64,7 +64,7 @@
     
     
   <meta name="panzoom-theme" content="material">
-<meta name="panzoom-data" content='{"selectors": [".d2", ".mermaid"], "initial_zoom_level": 1.0}'> </head>
+<meta name="panzoom-data" content='{"selectors": [".mermaid", ".d2"], "initial_zoom_level": 1.0}'> </head>
   
   
     
@@ -7359,12 +7359,12 @@ Config.set_matplotlib_backend()</div>
 <div class="highlight-ipynb hl-python"><pre><span></span><span class="p">{</span><span class="s2">"n_node"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">n_node</span><span class="p">,</span> <span class="s2">"n_face"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">n_face</span><span class="p">,</span>
  <span class="s2">"epsg"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">epsg</span><span class="p">,</span> <span class="s2">"crs"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">crs</span><span class="p">,</span>
  <span class="s2">"variables"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">variable_names</span><span class="p">,</span>
- <span class="s2">"bounds"</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">round</span><span class="p">(</span><span class="n">b</span><span class="p">,</span> <span class="mi">3</span><span class="p">)</span> <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="n">ds</span><span class="o">.</span><span class="n">bounds</span><span class="p">)}</span>
+ <span class="s2">"bounds"</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">round</span><span class="p">(</span><span class="n">b</span><span class="p">,</span> <span class="mi">3</span><span class="p">)</span> <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="n">ds</span><span class="o">.</span><span class="n">total_bounds</span><span class="p">)}</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-6">{"n_node": ds.n_node, "n_face": ds.n_face,
  "epsg": ds.epsg, "crs": ds.crs,
  "variables": ds.variable_names,
- "bounds": tuple(round(b, 3) for b in ds.bounds)}</div>
+ "bounds": tuple(round(b, 3) for b in ds.total_bounds)}</div>
 </div>
 </div>
 </div>
@@ -7806,7 +7806,7 @@ comp = ds.topology.connected_components()
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<p><strong>Spatial subset.</strong> <code>subset_by_bounds</code> keeps only the faces whose extent falls inside a box — here a window on the inlet itself. The result is a smaller, self-consistent <code>MeshDataset</code> with its connectivity renumbered.</p>
+<p><strong>Spatial subset.</strong> <code>crop</code> keeps only the faces whose extent falls inside a box — here a window on the inlet itself. The result is a smaller, self-consistent <code>MeshDataset</code> with its connectivity renumbered.</p>
 </div>
 </div>
 </div>
@@ -7829,10 +7829,10 @@ comp = ds.topology.connected_components()
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="n">inlet</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">spatial</span><span class="o">.</span><span class="n">subset_by_bounds</span><span class="p">(</span><span class="o">-</span><span class="mf">72.55</span><span class="p">,</span> <span class="mf">40.80</span><span class="p">,</span> <span class="o">-</span><span class="mf">72.40</span><span class="p">,</span> <span class="mf">40.92</span><span class="p">)</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="n">inlet</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">spatial</span><span class="o">.</span><span class="n">crop</span><span class="p">(</span><span class="n">bbox</span><span class="o">=</span><span class="p">(</span><span class="o">-</span><span class="mf">72.55</span><span class="p">,</span> <span class="mf">40.80</span><span class="p">,</span> <span class="o">-</span><span class="mf">72.40</span><span class="p">,</span> <span class="mf">40.92</span><span class="p">))</span>
 <span class="n">inlet</span><span class="o">.</span><span class="n">glyph</span><span class="o">.</span><span class="n">plot_outline</span><span class="p">(</span><span class="n">basemap</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-17">inlet = ds.spatial.subset_by_bounds(-72.55, 40.80, -72.40, 40.92)
+<div class="clipboard-copy-txt" id="cell-17">inlet = ds.spatial.crop(bbox=(-72.55, 40.80, -72.40, 40.92))
 inlet.glyph.plot_outline(basemap=True)
 </div>
 </div>

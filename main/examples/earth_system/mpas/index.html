@@ -64,7 +64,7 @@
     
     
   <meta name="panzoom-theme" content="material">
-<meta name="panzoom-data" content='{"selectors": [".d2", ".mermaid"], "initial_zoom_level": 1.0}'> </head>
+<meta name="panzoom-data" content='{"selectors": [".mermaid", ".d2"], "initial_zoom_level": 1.0}'> </head>
   
   
     
@@ -7476,7 +7476,7 @@ Config.set_matplotlib_backend()</div>
     <span class="s2">"n_face"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">n_face</span><span class="p">,</span>
     <span class="s2">"crs"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">crs</span><span class="p">,</span>
     <span class="s2">"epsg"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">epsg</span><span class="p">,</span>
-    <span class="s2">"bounds"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">bounds</span><span class="p">,</span>
+    <span class="s2">"bounds"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">total_bounds</span><span class="p">,</span>
     <span class="s2">"variable_names"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">variable_names</span><span class="p">,</span>
 <span class="p">})</span>
 </pre></div>
@@ -7485,7 +7485,7 @@ Config.set_matplotlib_backend()</div>
     "n_face": ds.n_face,
     "crs": ds.crs,
     "epsg": ds.epsg,
-    "bounds": ds.bounds,
+    "bounds": ds.total_bounds,
     "variable_names": ds.variable_names,
 })</div>
 </div>
@@ -7914,13 +7914,13 @@ gdf.head()</div>
     <span class="n">ds</span><span class="o">.</span><span class="n">topology</span><span class="o">.</span><span class="n">bounding_polygon</span><span class="p">()</span>
 <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
     <span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">e</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="s2">"-&gt;"</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">e</span><span class="p">)[:</span><span class="mi">80</span><span class="p">])</span>
-<span class="n">ds</span><span class="o">.</span><span class="n">bounds</span>
+<span class="n">ds</span><span class="o">.</span><span class="n">total_bounds</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-13">try:
     ds.topology.bounding_polygon()
 except Exception as e:
     print(type(e).__name__, "-&gt;", str(e)[:80])
-ds.bounds</div>
+ds.total_bounds</div>
 </div>
 </div>
 </div>
@@ -8113,7 +8113,7 @@ n_comp = int(np.unique(labels).size)
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h3 id="cropping-to-a-bounding-box">Cropping to a bounding box<a class="anchor-link" href="#cropping-to-a-bounding-box">¶</a></h3><p><code>crop(bbox=(xmin, ymin, xmax, ymax))</code> returns a new <code>MeshDataset</code> holding only the faces inside the box — the mesh equivalent of a spatial window. (<code>subset_by_bounds(xmin, ymin, xmax, ymax)</code> does the same with positional arguments.) We crop to one quadrant of the extent and plot the result.</p>
+<h3 id="cropping-to-a-bounding-box">Cropping to a bounding box<a class="anchor-link" href="#cropping-to-a-bounding-box">¶</a></h3><p><code>crop(bbox=(xmin, ymin, xmax, ymax))</code> returns a new <code>MeshDataset</code> holding only the faces inside the box — the mesh equivalent of a spatial window. (<code>crop(bbox=(xmin, ymin, xmax, ymax))</code> does the same with positional arguments.) We crop to one quadrant of the extent and plot the result.</p>
 </div>
 </div>
 </div>
@@ -8136,12 +8136,12 @@ n_comp = int(np.unique(labels).size)
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="n">b</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">bounds</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="n">b</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">total_bounds</span>
 <span class="n">bbox</span> <span class="o">=</span> <span class="p">(</span><span class="n">b</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">b</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span> <span class="p">(</span><span class="n">b</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">+</span><span class="n">b</span><span class="p">[</span><span class="mi">2</span><span class="p">])</span><span class="o">/</span><span class="mi">2</span><span class="p">,</span> <span class="p">(</span><span class="n">b</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="o">+</span><span class="n">b</span><span class="p">[</span><span class="mi">3</span><span class="p">])</span><span class="o">/</span><span class="mi">2</span><span class="p">)</span>
 <span class="n">cropped</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">spatial</span><span class="o">.</span><span class="n">crop</span><span class="p">(</span><span class="n">bbox</span><span class="o">=</span><span class="n">bbox</span><span class="p">)</span>
 <span class="n">cropped</span><span class="o">.</span><span class="n">glyph</span><span class="o">.</span><span class="n">plot_outline</span><span class="p">()</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-17">b = ds.bounds
+<div class="clipboard-copy-txt" id="cell-17">b = ds.total_bounds
 bbox = (b[0], b[1], (b[0]+b[2])/2, (b[1]+b[3])/2)
 cropped = ds.spatial.crop(bbox=bbox)
 cropped.glyph.plot_outline()

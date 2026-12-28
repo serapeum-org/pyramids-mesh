@@ -64,7 +64,7 @@
     
     
   <meta name="panzoom-theme" content="material">
-<meta name="panzoom-data" content='{"selectors": [".d2", ".mermaid"], "initial_zoom_level": 1.0}'> </head>
+<meta name="panzoom-data" content='{"selectors": [".mermaid", ".d2"], "initial_zoom_level": 1.0}'> </head>
   
   
     
@@ -7271,7 +7271,7 @@ type(ds).__name__</div>
     <span class="s2">"n_face"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">n_face</span><span class="p">,</span>
     <span class="s2">"crs"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">crs</span><span class="p">,</span>
     <span class="s2">"epsg"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">epsg</span><span class="p">,</span>
-    <span class="s2">"bounds"</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">round</span><span class="p">(</span><span class="n">b</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span> <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="n">ds</span><span class="o">.</span><span class="n">bounds</span><span class="p">),</span>
+    <span class="s2">"bounds"</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">round</span><span class="p">(</span><span class="n">b</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span> <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="n">ds</span><span class="o">.</span><span class="n">total_bounds</span><span class="p">),</span>
     <span class="s2">"variable_names"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">variable_names</span><span class="p">,</span>
 <span class="p">})</span>
 </pre></div>
@@ -7280,7 +7280,7 @@ type(ds).__name__</div>
     "n_face": ds.n_face,
     "crs": ds.crs,
     "epsg": ds.epsg,
-    "bounds": tuple(round(b, 2) for b in ds.bounds),
+    "bounds": tuple(round(b, 2) for b in ds.total_bounds),
     "variable_names": ds.variable_names,
 })</div>
 </div>

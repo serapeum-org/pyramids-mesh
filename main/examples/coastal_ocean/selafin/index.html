@@ -64,7 +64,7 @@
     
     
   <meta name="panzoom-theme" content="material">
-<meta name="panzoom-data" content='{"selectors": [".d2", ".mermaid"], "initial_zoom_level": 1.0}'> </head>
+<meta name="panzoom-data" content='{"selectors": [".mermaid", ".d2"], "initial_zoom_level": 1.0}'> </head>
   
   
     
@@ -7474,14 +7474,14 @@ Config.set_matplotlib_backend()</div>
 <span class="nb">print</span><span class="p">(</span><span class="s1">'crs   :'</span><span class="p">,</span> <span class="n">ds</span><span class="o">.</span><span class="n">crs</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="s1">'epsg  :'</span><span class="p">,</span> <span class="n">ds</span><span class="o">.</span><span class="n">epsg</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="s1">'vars  :'</span><span class="p">,</span> <span class="n">ds</span><span class="o">.</span><span class="n">variable_names</span><span class="p">)</span>
-<span class="nb">print</span><span class="p">(</span><span class="s1">'bounds:'</span><span class="p">,</span> <span class="n">ds</span><span class="o">.</span><span class="n">bounds</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s1">'bounds:'</span><span class="p">,</span> <span class="n">ds</span><span class="o">.</span><span class="n">total_bounds</span><span class="p">)</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-5">print('nodes :', ds.n_node)
 print('faces :', ds.n_face)
 print('crs   :', ds.crs)
 print('epsg  :', ds.epsg)
 print('vars  :', ds.variable_names)
-print('bounds:', ds.bounds)</div>
+print('bounds:', ds.total_bounds)</div>
 </div>
 </div>
 </div>
@@ -8021,12 +8021,12 @@ plt.legend()
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="n">b</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">bounds</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="n">b</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">total_bounds</span>
 <span class="n">sub</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">spatial</span><span class="o">.</span><span class="n">crop</span><span class="p">(</span><span class="n">bbox</span><span class="o">=</span><span class="p">(</span><span class="n">b</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">b</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span> <span class="p">(</span><span class="n">b</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">+</span><span class="n">b</span><span class="p">[</span><span class="mi">2</span><span class="p">])</span><span class="o">/</span><span class="mi">2</span><span class="p">,</span> <span class="p">(</span><span class="n">b</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="o">+</span><span class="n">b</span><span class="p">[</span><span class="mi">3</span><span class="p">])</span><span class="o">/</span><span class="mi">2</span><span class="p">))</span>
 <span class="nb">print</span><span class="p">(</span><span class="s1">'faces after crop:'</span><span class="p">,</span> <span class="n">sub</span><span class="o">.</span><span class="n">n_face</span><span class="p">,</span> <span class="s1">'of'</span><span class="p">,</span> <span class="n">ds</span><span class="o">.</span><span class="n">n_face</span><span class="p">)</span>
 <span class="n">sub</span><span class="o">.</span><span class="n">glyph</span><span class="o">.</span><span class="n">plot_outline</span><span class="p">()</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-17">b = ds.bounds
+<div class="clipboard-copy-txt" id="cell-17">b = ds.total_bounds
 sub = ds.spatial.crop(bbox=(b[0], b[1], (b[0]+b[2])/2, (b[1]+b[3])/2))
 print('faces after crop:', sub.n_face, 'of', ds.n_face)
 sub.glyph.plot_outline()

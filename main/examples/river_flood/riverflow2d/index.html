@@ -64,7 +64,7 @@
     
     
   <meta name="panzoom-theme" content="material">
-<meta name="panzoom-data" content='{"selectors": [".d2", ".mermaid"], "initial_zoom_level": 1.0}'> </head>
+<meta name="panzoom-data" content='{"selectors": [".mermaid", ".d2"], "initial_zoom_level": 1.0}'> </head>
   
   
     
@@ -7556,13 +7556,13 @@ Config.set_matplotlib_backend()</div>
 <span class="nb">print</span><span class="p">(</span><span class="s1">'faces :'</span><span class="p">,</span> <span class="n">ds</span><span class="o">.</span><span class="n">n_face</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="s1">'crs   :'</span><span class="p">,</span> <span class="n">ds</span><span class="o">.</span><span class="n">crs</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="s1">'vars  :'</span><span class="p">,</span> <span class="n">ds</span><span class="o">.</span><span class="n">variable_names</span><span class="p">)</span>
-<span class="nb">print</span><span class="p">(</span><span class="s1">'bounds:'</span><span class="p">,</span> <span class="n">ds</span><span class="o">.</span><span class="n">bounds</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s1">'bounds:'</span><span class="p">,</span> <span class="n">ds</span><span class="o">.</span><span class="n">total_bounds</span><span class="p">)</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-5">print('nodes :', ds.n_node)
 print('faces :', ds.n_face)
 print('crs   :', ds.crs)
 print('vars  :', ds.variable_names)
-print('bounds:', ds.bounds)</div>
+print('bounds:', ds.total_bounds)</div>
 </div>
 </div>
 </div>

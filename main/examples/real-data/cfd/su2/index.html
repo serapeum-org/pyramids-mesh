@@ -64,7 +64,7 @@
     
     
   <meta name="panzoom-theme" content="material">
-<meta name="panzoom-data" content='{"selectors": [".d2", ".mermaid"], "initial_zoom_level": 1.0}'> </head>
+<meta name="panzoom-data" content='{"selectors": [".mermaid", ".d2"], "initial_zoom_level": 1.0}'> </head>
   
   
     
@@ -7592,7 +7592,7 @@ variables).</p>
     <span class="s2">"n_face"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">n_face</span><span class="p">,</span>
     <span class="s2">"crs"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">crs</span><span class="p">,</span>
     <span class="s2">"epsg"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">epsg</span><span class="p">,</span>
-    <span class="s2">"bounds"</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">round</span><span class="p">(</span><span class="nb">float</span><span class="p">(</span><span class="n">b</span><span class="p">),</span> <span class="mi">3</span><span class="p">)</span> <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="n">ds</span><span class="o">.</span><span class="n">bounds</span><span class="p">),</span>
+    <span class="s2">"bounds"</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">round</span><span class="p">(</span><span class="nb">float</span><span class="p">(</span><span class="n">b</span><span class="p">),</span> <span class="mi">3</span><span class="p">)</span> <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="n">ds</span><span class="o">.</span><span class="n">total_bounds</span><span class="p">),</span>
     <span class="s2">"variable_names"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">variable_names</span><span class="p">,</span>
 <span class="p">})</span>
 </pre></div>
@@ -7601,7 +7601,7 @@ variables).</p>
     "n_face": ds.n_face,
     "crs": ds.crs,
     "epsg": ds.epsg,
-    "bounds": tuple(round(float(b), 3) for b in ds.bounds),
+    "bounds": tuple(round(float(b), 3) for b in ds.total_bounds),
     "variable_names": ds.variable_names,
 })</div>
 </div>
@@ -7747,7 +7747,7 @@ same <code>MeshDataset</code> call as any other format.</p>
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<p>The farfield is so large it hides the profile. Clip to a unit window around the origin with <code>subset_by_bounds</code>
+<p>The farfield is so large it hides the profile. Clip to a unit window around the origin with <code>crop</code>
 (four positional coordinates) and redraw — now the airfoil shape itself is visible.</p>
 </div>
 </div>
@@ -7771,11 +7771,11 @@ same <code>MeshDataset</code> call as any other format.</p>
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="n">near</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">spatial</span><span class="o">.</span><span class="n">subset_by_bounds</span><span class="p">(</span><span class="o">-</span><span class="mf">0.6</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.6</span><span class="p">,</span> <span class="mf">1.6</span><span class="p">,</span> <span class="mf">0.6</span><span class="p">)</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="n">near</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">spatial</span><span class="o">.</span><span class="n">crop</span><span class="p">(</span><span class="n">bbox</span><span class="o">=</span><span class="p">(</span><span class="o">-</span><span class="mf">0.6</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.6</span><span class="p">,</span> <span class="mf">1.6</span><span class="p">,</span> <span class="mf">0.6</span><span class="p">))</span>
 <span class="n">glyph</span> <span class="o">=</span> <span class="n">near</span><span class="o">.</span><span class="n">glyph</span><span class="o">.</span><span class="n">plot_outline</span><span class="p">()</span>
 <span class="p">{</span><span class="s2">"full_n_face"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">n_face</span><span class="p">,</span> <span class="s2">"near_airfoil_n_face"</span><span class="p">:</span> <span class="n">near</span><span class="o">.</span><span class="n">n_face</span><span class="p">}</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-9">near = ds.spatial.subset_by_bounds(-0.6, -0.6, 1.6, 0.6)
+<div class="clipboard-copy-txt" id="cell-9">near = ds.spatial.crop(bbox=(-0.6, -0.6, 1.6, 0.6))
 glyph = near.glyph.plot_outline()
 {"full_n_face": ds.n_face, "near_airfoil_n_face": near.n_face}</div>
 </div>
@@ -7791,7 +7791,7 @@ glyph = near.glyph.plot_outline()
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <p>Clipped to the chord, the NACA 0012 outline emerges — the characteristic symmetric airfoil wrapped in its
-O-grid of triangles. <code>subset_by_bounds</code> returns a new <code>MeshDataset</code>, so the clip is itself a first-class mesh.</p>
+O-grid of triangles. <code>crop</code> returns a new <code>MeshDataset</code>, so the clip is itself a first-class mesh.</p>
 </div>
 </div>
 </div>
@@ -8218,7 +8218,7 @@ cell shape differs.</p>
     <span class="s2">"n_node"</span><span class="p">:</span> <span class="n">cds</span><span class="o">.</span><span class="n">n_node</span><span class="p">,</span>
     <span class="s2">"n_face"</span><span class="p">:</span> <span class="n">cds</span><span class="o">.</span><span class="n">n_face</span><span class="p">,</span>
     <span class="s2">"epsg"</span><span class="p">:</span> <span class="n">cds</span><span class="o">.</span><span class="n">epsg</span><span class="p">,</span>
-    <span class="s2">"bounds"</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">round</span><span class="p">(</span><span class="nb">float</span><span class="p">(</span><span class="n">b</span><span class="p">),</span> <span class="mi">3</span><span class="p">)</span> <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="n">cds</span><span class="o">.</span><span class="n">bounds</span><span class="p">),</span>
+    <span class="s2">"bounds"</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">round</span><span class="p">(</span><span class="nb">float</span><span class="p">(</span><span class="n">b</span><span class="p">),</span> <span class="mi">3</span><span class="p">)</span> <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="n">cds</span><span class="o">.</span><span class="n">total_bounds</span><span class="p">),</span>
     <span class="s2">"degree_distribution"</span><span class="p">:</span> <span class="nb">dict</span><span class="p">(</span><span class="nb">zip</span><span class="p">(</span><span class="n">cvals</span><span class="o">.</span><span class="n">tolist</span><span class="p">(),</span> <span class="n">ccounts</span><span class="o">.</span><span class="n">tolist</span><span class="p">())),</span>
 <span class="p">})</span>
 </pre></div>
@@ -8231,7 +8231,7 @@ pd.Series({
     "n_node": cds.n_node,
     "n_face": cds.n_face,
     "epsg": cds.epsg,
-    "bounds": tuple(round(float(b), 3) for b in cds.bounds),
+    "bounds": tuple(round(float(b), 3) for b in cds.total_bounds),
     "degree_distribution": dict(zip(cvals.tolist(), ccounts.tolist())),
 })</div>
 </div>

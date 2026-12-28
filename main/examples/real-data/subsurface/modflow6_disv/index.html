@@ -64,7 +64,7 @@
     
     
   <meta name="panzoom-theme" content="material">
-<meta name="panzoom-data" content='{"selectors": [".d2", ".mermaid"], "initial_zoom_level": 1.0}'> </head>
+<meta name="panzoom-data" content='{"selectors": [".mermaid", ".d2"], "initial_zoom_level": 1.0}'> </head>
   
   
     
@@ -7587,7 +7587,7 @@ Config.set_matplotlib_backend()</div>
     <span class="s2">"n_face"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">n_face</span><span class="p">,</span>
     <span class="s2">"crs"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">crs</span><span class="p">,</span>
     <span class="s2">"epsg"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">epsg</span><span class="p">,</span>
-    <span class="s2">"bounds"</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">round</span><span class="p">(</span><span class="nb">float</span><span class="p">(</span><span class="n">b</span><span class="p">),</span> <span class="mi">1</span><span class="p">)</span> <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="n">ds</span><span class="o">.</span><span class="n">bounds</span><span class="p">),</span>
+    <span class="s2">"bounds"</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">round</span><span class="p">(</span><span class="nb">float</span><span class="p">(</span><span class="n">b</span><span class="p">),</span> <span class="mi">1</span><span class="p">)</span> <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="n">ds</span><span class="o">.</span><span class="n">total_bounds</span><span class="p">),</span>
     <span class="s2">"variable_names"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">variable_names</span><span class="p">,</span>
 <span class="p">})</span>
 </pre></div>
@@ -7596,7 +7596,7 @@ Config.set_matplotlib_backend()</div>
     "n_face": ds.n_face,
     "crs": ds.crs,
     "epsg": ds.epsg,
-    "bounds": tuple(round(float(b), 1) for b in ds.bounds),
+    "bounds": tuple(round(float(b), 1) for b in ds.total_bounds),
     "variable_names": ds.variable_names,
 })</div>
 </div>
@@ -8191,13 +8191,13 @@ labels = ds.topology.connected_components()
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="n">b</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">bounds</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="n">b</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">total_bounds</span>
 <span class="n">cx</span><span class="p">,</span> <span class="n">cy</span> <span class="o">=</span> <span class="p">(</span><span class="n">b</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">+</span> <span class="n">b</span><span class="p">[</span><span class="mi">2</span><span class="p">])</span> <span class="o">/</span> <span class="mi">2</span><span class="p">,</span> <span class="p">(</span><span class="n">b</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">+</span> <span class="n">b</span><span class="p">[</span><span class="mi">3</span><span class="p">])</span> <span class="o">/</span> <span class="mi">2</span>
 <span class="n">hx</span><span class="p">,</span> <span class="n">hy</span> <span class="o">=</span> <span class="p">(</span><span class="n">b</span><span class="p">[</span><span class="mi">2</span><span class="p">]</span> <span class="o">-</span> <span class="n">b</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span> <span class="o">*</span> <span class="mf">0.3</span><span class="p">,</span> <span class="p">(</span><span class="n">b</span><span class="p">[</span><span class="mi">3</span><span class="p">]</span> <span class="o">-</span> <span class="n">b</span><span class="p">[</span><span class="mi">1</span><span class="p">])</span> <span class="o">*</span> <span class="mf">0.3</span>
 <span class="n">sub</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">spatial</span><span class="o">.</span><span class="n">crop</span><span class="p">(</span><span class="n">bbox</span><span class="o">=</span><span class="p">(</span><span class="n">cx</span> <span class="o">-</span> <span class="n">hx</span><span class="p">,</span> <span class="n">cy</span> <span class="o">-</span> <span class="n">hy</span><span class="p">,</span> <span class="n">cx</span> <span class="o">+</span> <span class="n">hx</span><span class="p">,</span> <span class="n">cy</span> <span class="o">+</span> <span class="n">hy</span><span class="p">))</span>
 <span class="p">{</span><span class="s2">"full_n_face"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">n_face</span><span class="p">,</span> <span class="s2">"subset_n_face"</span><span class="p">:</span> <span class="n">sub</span><span class="o">.</span><span class="n">n_face</span><span class="p">}</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-19">b = ds.bounds
+<div class="clipboard-copy-txt" id="cell-19">b = ds.total_bounds
 cx, cy = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
 hx, hy = (b[2] - b[0]) * 0.3, (b[3] - b[1]) * 0.3
 sub = ds.spatial.crop(bbox=(cx - hx, cy - hy, cx + hx, cy + hy))

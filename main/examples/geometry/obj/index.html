@@ -64,7 +64,7 @@
     
     
   <meta name="panzoom-theme" content="material">
-<meta name="panzoom-data" content='{"selectors": [".d2", ".mermaid"], "initial_zoom_level": 1.0}'> </head>
+<meta name="panzoom-data" content='{"selectors": [".mermaid", ".d2"], "initial_zoom_level": 1.0}'> </head>
   
   
     
@@ -7365,7 +7365,7 @@ Config.set_matplotlib_backend()</div>
     <span class="s2">"crs"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">crs</span><span class="p">,</span>
     <span class="s2">"epsg"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">epsg</span><span class="p">,</span>
     <span class="s2">"variable_names"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">variable_names</span><span class="p">,</span>
-    <span class="s2">"bounds"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">bounds</span><span class="p">,</span>
+    <span class="s2">"bounds"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">total_bounds</span><span class="p">,</span>
 <span class="p">})</span><span class="o">.</span><span class="n">to_frame</span><span class="p">(</span><span class="s2">"value"</span><span class="p">)</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-4">import pandas as pd
@@ -7375,7 +7375,7 @@ pd.Series({
     "crs": ds.crs,
     "epsg": ds.epsg,
     "variable_names": ds.variable_names,
-    "bounds": ds.bounds,
+    "bounds": ds.total_bounds,
 }).to_frame("value")</div>
 </div>
 </div>
@@ -7883,14 +7883,14 @@ pd.Series({
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="n">xmin</span><span class="p">,</span> <span class="n">ymin</span><span class="p">,</span> <span class="n">xmax</span><span class="p">,</span> <span class="n">ymax</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">bounds</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="n">xmin</span><span class="p">,</span> <span class="n">ymin</span><span class="p">,</span> <span class="n">xmax</span><span class="p">,</span> <span class="n">ymax</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">total_bounds</span>
 <span class="n">bbox</span> <span class="o">=</span> <span class="p">(</span><span class="n">xmin</span><span class="p">,</span> <span class="n">ymin</span><span class="p">,</span> <span class="n">xmin</span> <span class="o">+</span> <span class="mf">0.6</span> <span class="o">*</span> <span class="p">(</span><span class="n">xmax</span> <span class="o">-</span> <span class="n">xmin</span><span class="p">),</span> <span class="n">ymax</span><span class="p">)</span>
 <span class="n">cropped</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">spatial</span><span class="o">.</span><span class="n">crop</span><span class="p">(</span><span class="n">bbox</span><span class="o">=</span><span class="n">bbox</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"faces: </span><span class="si">{</span><span class="n">ds</span><span class="o">.</span><span class="n">n_face</span><span class="si">}</span><span class="s2"> -&gt; </span><span class="si">{</span><span class="n">cropped</span><span class="o">.</span><span class="n">n_face</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 <span class="n">gc</span> <span class="o">=</span> <span class="n">cropped</span><span class="o">.</span><span class="n">glyph</span><span class="o">.</span><span class="n">plot_outline</span><span class="p">()</span>
 <span class="n">gc</span><span class="o">.</span><span class="n">ax</span><span class="o">.</span><span class="n">set_title</span><span class="p">(</span><span class="s2">"OBJ: cropped to left 60%"</span><span class="p">)</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-13">xmin, ymin, xmax, ymax = ds.bounds
+<div class="clipboard-copy-txt" id="cell-13">xmin, ymin, xmax, ymax = ds.total_bounds
 bbox = (xmin, ymin, xmin + 0.6 * (xmax - xmin), ymax)
 cropped = ds.spatial.crop(bbox=bbox)
 print(f"faces: {ds.n_face} -&gt; {cropped.n_face}")

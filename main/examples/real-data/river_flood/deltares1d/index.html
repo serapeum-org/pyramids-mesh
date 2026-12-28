@@ -64,7 +64,7 @@
     
     
   <meta name="panzoom-theme" content="material">
-<meta name="panzoom-data" content='{"selectors": [".d2", ".mermaid"], "initial_zoom_level": 1.0}'> </head>
+<meta name="panzoom-data" content='{"selectors": [".mermaid", ".d2"], "initial_zoom_level": 1.0}'> </head>
   
   
     
@@ -7464,12 +7464,12 @@ edge-node table -- straight into a <code>Mesh1d</code>. No manual array handling
 <div class="highlight-ipynb hl-python"><pre><span></span><span class="n">net</span> <span class="o">=</span> <span class="n">MeshDataset</span><span class="o">.</span><span class="n">read_file</span><span class="p">(</span><span class="n">net_file</span><span class="p">,</span> <span class="n">driver</span><span class="o">=</span><span class="s2">"delft3d-1d"</span><span class="p">)</span>
 <span class="p">{</span><span class="s2">"n_node"</span><span class="p">:</span> <span class="n">net</span><span class="o">.</span><span class="n">n_node</span><span class="p">,</span> <span class="s2">"n_edge"</span><span class="p">:</span> <span class="n">net</span><span class="o">.</span><span class="n">n_edge</span><span class="p">,</span>
  <span class="s2">"crs"</span><span class="p">:</span> <span class="n">net</span><span class="o">.</span><span class="n">epsg</span><span class="p">,</span>
- <span class="s2">"bounds"</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">round</span><span class="p">(</span><span class="n">b</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span> <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="n">net</span><span class="o">.</span><span class="n">bounds</span><span class="p">)}</span>
+ <span class="s2">"bounds"</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">round</span><span class="p">(</span><span class="n">b</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span> <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="n">net</span><span class="o">.</span><span class="n">total_bounds</span><span class="p">)}</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-5">net = MeshDataset.read_file(net_file, driver="delft3d-1d")
 {"n_node": net.n_node, "n_edge": net.n_edge,
  "crs": net.epsg,
- "bounds": tuple(round(b, 1) for b in net.bounds)}</div>
+ "bounds": tuple(round(b, 1) for b in net.total_bounds)}</div>
 </div>
 </div>
 </div>
@@ -7884,12 +7884,12 @@ real coordinates either way.</p>
 <div class="highlight-ipynb hl-python"><pre><span></span><span class="n">mag</span> <span class="o">=</span> <span class="n">MeshDataset</span><span class="o">.</span><span class="n">read_file</span><span class="p">(</span><span class="n">DELTARES</span> <span class="o">/</span> <span class="s2">"branchoffset_1d_hidden-xy__magdalena.nc"</span><span class="p">,</span> <span class="n">driver</span><span class="o">=</span><span class="s2">"delft3d-1d"</span><span class="p">)</span>
 <span class="p">{</span><span class="s2">"n_node"</span><span class="p">:</span> <span class="n">mag</span><span class="o">.</span><span class="n">n_node</span><span class="p">,</span> <span class="s2">"n_edge"</span><span class="p">:</span> <span class="n">mag</span><span class="o">.</span><span class="n">n_edge</span><span class="p">,</span> <span class="s2">"crs"</span><span class="p">:</span> <span class="n">mag</span><span class="o">.</span><span class="n">epsg</span><span class="p">,</span>
  <span class="s2">"node_x_has_nan"</span><span class="p">:</span> <span class="nb">bool</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">isnan</span><span class="p">(</span><span class="n">mag</span><span class="o">.</span><span class="n">mesh</span><span class="o">.</span><span class="n">node_x</span><span class="p">)</span><span class="o">.</span><span class="n">any</span><span class="p">()),</span>
- <span class="s2">"bounds"</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">round</span><span class="p">(</span><span class="n">b</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span> <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="n">mag</span><span class="o">.</span><span class="n">bounds</span><span class="p">)}</span>
+ <span class="s2">"bounds"</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">round</span><span class="p">(</span><span class="n">b</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span> <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="n">mag</span><span class="o">.</span><span class="n">total_bounds</span><span class="p">)}</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-13">mag = MeshDataset.read_file(DELTARES / "branchoffset_1d_hidden-xy__magdalena.nc", driver="delft3d-1d")
 {"n_node": mag.n_node, "n_edge": mag.n_edge, "crs": mag.epsg,
  "node_x_has_nan": bool(np.isnan(mag.mesh.node_x).any()),
- "bounds": tuple(round(b, 1) for b in mag.bounds)}</div>
+ "bounds": tuple(round(b, 1) for b in mag.total_bounds)}</div>
 </div>
 </div>
 </div>

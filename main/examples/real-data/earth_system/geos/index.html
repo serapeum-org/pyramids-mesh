@@ -64,7 +64,7 @@
     
     
   <meta name="panzoom-theme" content="material">
-<meta name="panzoom-data" content='{"selectors": [".d2", ".mermaid"], "initial_zoom_level": 1.0}'> </head>
+<meta name="panzoom-data" content='{"selectors": [".mermaid", ".d2"], "initial_zoom_level": 1.0}'> </head>
   
   
     
@@ -7553,7 +7553,7 @@ Config.set_matplotlib_backend()</div>
     <span class="s2">"n_face"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">n_face</span><span class="p">,</span>
     <span class="s2">"crs"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">crs</span><span class="p">,</span>
     <span class="s2">"epsg"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">epsg</span><span class="p">,</span>
-    <span class="s2">"bounds"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">bounds</span><span class="p">,</span>
+    <span class="s2">"bounds"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">total_bounds</span><span class="p">,</span>
     <span class="s2">"variable_names"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">variable_names</span><span class="p">,</span>
 <span class="p">})</span>
 </pre></div>
@@ -7562,7 +7562,7 @@ Config.set_matplotlib_backend()</div>
     "n_face": ds.n_face,
     "crs": ds.crs,
     "epsg": ds.epsg,
-    "bounds": ds.bounds,
+    "bounds": ds.total_bounds,
     "variable_names": ds.variable_names,
 })</div>
 </div>
@@ -8135,10 +8135,10 @@ gdf.head()</div>
 </clipboard-copy>
 </div>
 <div class="highlight-ipynb hl-python"><pre><span></span><span class="n">poly</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">topology</span><span class="o">.</span><span class="n">bounding_polygon</span><span class="p">()</span>
-<span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">({</span><span class="s2">"type"</span><span class="p">:</span> <span class="nb">type</span><span class="p">(</span><span class="n">poly</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="s2">"bounds"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">bounds</span><span class="p">})</span>
+<span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">({</span><span class="s2">"type"</span><span class="p">:</span> <span class="nb">type</span><span class="p">(</span><span class="n">poly</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="s2">"bounds"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">total_bounds</span><span class="p">})</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-19">poly = ds.topology.bounding_polygon()
-pd.Series({"type": type(poly).__name__, "bounds": ds.bounds})</div>
+pd.Series({"type": type(poly).__name__, "bounds": ds.total_bounds})</div>
 </div>
 </div>
 </div>

@@ -64,7 +64,7 @@
     
     
   <meta name="panzoom-theme" content="material">
-<meta name="panzoom-data" content='{"selectors": [".d2", ".mermaid"], "initial_zoom_level": 1.0}'> </head>
+<meta name="panzoom-data" content='{"selectors": [".mermaid", ".d2"], "initial_zoom_level": 1.0}'> </head>
   
   
     
@@ -7873,7 +7873,7 @@ dataset.get("boundary_node_number").data.tolist()
 <a id="__codelineno-0-605" name="__codelineno-0-605"></a>        <span class="p">]</span>
 <a id="__codelineno-0-606" name="__codelineno-0-606"></a>        <span class="n">names</span> <span class="o">=</span> <span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">_selafin_name</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">var</span><span class="o">.</span><span class="n">units</span><span class="p">)</span> <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">var</span> <span class="ow">in</span> <span class="n">node_pairs</span><span class="p">]</span>
 <a id="__codelineno-0-607" name="__codelineno-0-607"></a>        <span class="k">if</span> <span class="n">node_pairs</span><span class="p">:</span>
-<a id="__codelineno-0-608" name="__codelineno-0-608"></a>            <span class="n">stamps</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">time_values</span>
+<a id="__codelineno-0-608" name="__codelineno-0-608"></a>            <span class="n">stamps</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">time_stamp</span>
 <a id="__codelineno-0-609" name="__codelineno-0-609"></a>            <span class="n">times</span> <span class="o">=</span> <span class="p">(</span>
 <a id="__codelineno-0-610" name="__codelineno-0-610"></a>                <span class="p">[</span><span class="nb">float</span><span class="p">(</span><span class="n">t</span><span class="p">)</span> <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">stamps</span><span class="p">]</span>
 <a id="__codelineno-0-611" name="__codelineno-0-611"></a>                <span class="k">if</span> <span class="n">stamps</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="n">stamps</span><span class="p">)</span>
@@ -9912,7 +9912,7 @@ restored.get("boundary_node_number").data.tolist()
 <a id="__codelineno-0-605" name="__codelineno-0-605"></a>    <span class="p">]</span>
 <a id="__codelineno-0-606" name="__codelineno-0-606"></a>    <span class="n">names</span> <span class="o">=</span> <span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">_selafin_name</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">var</span><span class="o">.</span><span class="n">units</span><span class="p">)</span> <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">var</span> <span class="ow">in</span> <span class="n">node_pairs</span><span class="p">]</span>
 <a id="__codelineno-0-607" name="__codelineno-0-607"></a>    <span class="k">if</span> <span class="n">node_pairs</span><span class="p">:</span>
-<a id="__codelineno-0-608" name="__codelineno-0-608"></a>        <span class="n">stamps</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">time_values</span>
+<a id="__codelineno-0-608" name="__codelineno-0-608"></a>        <span class="n">stamps</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">time_stamp</span>
 <a id="__codelineno-0-609" name="__codelineno-0-609"></a>        <span class="n">times</span> <span class="o">=</span> <span class="p">(</span>
 <a id="__codelineno-0-610" name="__codelineno-0-610"></a>            <span class="p">[</span><span class="nb">float</span><span class="p">(</span><span class="n">t</span><span class="p">)</span> <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">stamps</span><span class="p">]</span>
 <a id="__codelineno-0-611" name="__codelineno-0-611"></a>            <span class="k">if</span> <span class="n">stamps</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="n">stamps</span><span class="p">)</span>

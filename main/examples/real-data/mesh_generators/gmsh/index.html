@@ -64,7 +64,7 @@
     
     
   <meta name="panzoom-theme" content="material">
-<meta name="panzoom-data" content='{"selectors": [".d2", ".mermaid"], "initial_zoom_level": 1.0}'> </head>
+<meta name="panzoom-data" content='{"selectors": [".mermaid", ".d2"], "initial_zoom_level": 1.0}'> </head>
   
   
     
@@ -7647,7 +7647,7 @@ Config.set_matplotlib_backend()</div>
     <span class="s2">"n_face"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">n_face</span><span class="p">,</span>
     <span class="s2">"crs"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">crs</span><span class="p">,</span>
     <span class="s2">"epsg"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">epsg</span><span class="p">,</span>
-    <span class="s2">"bounds"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">bounds</span><span class="p">,</span>
+    <span class="s2">"bounds"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">total_bounds</span><span class="p">,</span>
     <span class="s2">"variable_names"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">variable_names</span><span class="p">,</span>
 <span class="p">})</span>
 </pre></div>
@@ -7656,7 +7656,7 @@ Config.set_matplotlib_backend()</div>
     "n_face": ds.n_face,
     "crs": ds.crs,
     "epsg": ds.epsg,
-    "bounds": ds.bounds,
+    "bounds": ds.total_bounds,
     "variable_names": ds.variable_names,
 })</div>
 </div>
@@ -8120,10 +8120,10 @@ Because this is a small planar mesh with no periodic seam, it dissolves cleanly.
 </clipboard-copy>
 </div>
 <div class="highlight-ipynb hl-python"><pre><span></span><span class="n">poly</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">topology</span><span class="o">.</span><span class="n">bounding_polygon</span><span class="p">()</span>
-<span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">({</span><span class="s2">"type"</span><span class="p">:</span> <span class="nb">type</span><span class="p">(</span><span class="n">poly</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="s2">"area"</span><span class="p">:</span> <span class="n">poly</span><span class="o">.</span><span class="n">area</span><span class="p">,</span> <span class="s2">"bounds"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">bounds</span><span class="p">})</span>
+<span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">({</span><span class="s2">"type"</span><span class="p">:</span> <span class="nb">type</span><span class="p">(</span><span class="n">poly</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="s2">"area"</span><span class="p">:</span> <span class="n">poly</span><span class="o">.</span><span class="n">area</span><span class="p">,</span> <span class="s2">"bounds"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">total_bounds</span><span class="p">})</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-16">poly = ds.topology.bounding_polygon()
-pd.Series({"type": type(poly).__name__, "area": poly.area, "bounds": ds.bounds})</div>
+pd.Series({"type": type(poly).__name__, "area": poly.area, "bounds": ds.total_bounds})</div>
 </div>
 </div>
 </div>
@@ -8319,7 +8319,7 @@ ordinary <code>MeshDataset</code>, no different from an ASCII read.</p>
     <span class="s2">"n_node"</span><span class="p">:</span> <span class="n">binf</span><span class="o">.</span><span class="n">n_node</span><span class="p">,</span>
     <span class="s2">"n_face"</span><span class="p">:</span> <span class="n">binf</span><span class="o">.</span><span class="n">n_face</span><span class="p">,</span>
     <span class="s2">"conn_k"</span><span class="p">:</span> <span class="n">binf</span><span class="o">.</span><span class="n">mesh</span><span class="o">.</span><span class="n">face_node_connectivity</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span>
-    <span class="s2">"bounds"</span><span class="p">:</span> <span class="n">binf</span><span class="o">.</span><span class="n">bounds</span><span class="p">,</span>
+    <span class="s2">"bounds"</span><span class="p">:</span> <span class="n">binf</span><span class="o">.</span><span class="n">total_bounds</span><span class="p">,</span>
 <span class="p">})</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-19">binf = MeshDataset.read_file(
@@ -8330,7 +8330,7 @@ pd.Series({
     "n_node": binf.n_node,
     "n_face": binf.n_face,
     "conn_k": binf.mesh.face_node_connectivity.data.shape[1],
-    "bounds": binf.bounds,
+    "bounds": binf.total_bounds,
 })</div>
 </div>
 </div>
@@ -8392,7 +8392,7 @@ large projected metres (though no CRS is recorded).</p>
     <span class="s2">"n_face"</span><span class="p">:</span> <span class="n">tet</span><span class="o">.</span><span class="n">n_face</span><span class="p">,</span>
     <span class="s2">"variable_names"</span><span class="p">:</span> <span class="n">tet</span><span class="o">.</span><span class="n">variable_names</span><span class="p">,</span>
     <span class="s2">"epsg"</span><span class="p">:</span> <span class="n">tet</span><span class="o">.</span><span class="n">epsg</span><span class="p">,</span>
-    <span class="s2">"bounds"</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">round</span><span class="p">(</span><span class="n">b</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span> <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="n">tet</span><span class="o">.</span><span class="n">bounds</span><span class="p">),</span>
+    <span class="s2">"bounds"</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">round</span><span class="p">(</span><span class="n">b</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span> <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="n">tet</span><span class="o">.</span><span class="n">total_bounds</span><span class="p">),</span>
 <span class="p">})</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-20">tet = MeshDataset.read_file(
@@ -8403,7 +8403,7 @@ pd.Series({
     "n_face": tet.n_face,
     "variable_names": tet.variable_names,
     "epsg": tet.epsg,
-    "bounds": tuple(round(b, 1) for b in tet.bounds),
+    "bounds": tuple(round(b, 1) for b in tet.total_bounds),
 })</div>
 </div>
 </div>
@@ -8461,7 +8461,7 @@ face, and that changes what geometry is defined.</p>
     <span class="s2">"n_node"</span><span class="p">:</span> <span class="n">quad</span><span class="o">.</span><span class="n">n_node</span><span class="p">,</span>
     <span class="s2">"n_face"</span><span class="p">:</span> <span class="n">quad</span><span class="o">.</span><span class="n">n_face</span><span class="p">,</span>
     <span class="s2">"conn_k"</span><span class="p">:</span> <span class="n">quad</span><span class="o">.</span><span class="n">mesh</span><span class="o">.</span><span class="n">face_node_connectivity</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span>
-    <span class="s2">"bounds"</span><span class="p">:</span> <span class="n">quad</span><span class="o">.</span><span class="n">bounds</span><span class="p">,</span>
+    <span class="s2">"bounds"</span><span class="p">:</span> <span class="n">quad</span><span class="o">.</span><span class="n">total_bounds</span><span class="p">,</span>
 <span class="p">})</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-21">quad = MeshDataset.read_file(
@@ -8471,7 +8471,7 @@ pd.Series({
     "n_node": quad.n_node,
     "n_face": quad.n_face,
     "conn_k": quad.mesh.face_node_connectivity.data.shape[1],
-    "bounds": quad.bounds,
+    "bounds": quad.total_bounds,
 })</div>
 </div>
 </div>

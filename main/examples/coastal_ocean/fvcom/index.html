@@ -64,7 +64,7 @@
     
     
   <meta name="panzoom-theme" content="material">
-<meta name="panzoom-data" content='{"selectors": [".d2", ".mermaid"], "initial_zoom_level": 1.0}'> </head>
+<meta name="panzoom-data" content='{"selectors": [".mermaid", ".d2"], "initial_zoom_level": 1.0}'> </head>
   
   
     
@@ -7272,12 +7272,12 @@ Config.set_matplotlib_backend()</div>
 <div class="highlight-ipynb hl-python"><pre><span></span><span class="p">{</span><span class="s2">"n_node"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">n_node</span><span class="p">,</span> <span class="s2">"n_face"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">n_face</span><span class="p">,</span>
  <span class="s2">"epsg"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">epsg</span><span class="p">,</span> <span class="s2">"crs"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">crs</span><span class="p">,</span>
  <span class="s2">"variables"</span><span class="p">:</span> <span class="n">ds</span><span class="o">.</span><span class="n">variable_names</span><span class="p">,</span>
- <span class="s2">"bounds"</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">round</span><span class="p">(</span><span class="n">b</span><span class="p">,</span> <span class="mi">3</span><span class="p">)</span> <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="n">ds</span><span class="o">.</span><span class="n">bounds</span><span class="p">)}</span>
+ <span class="s2">"bounds"</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">round</span><span class="p">(</span><span class="n">b</span><span class="p">,</span> <span class="mi">3</span><span class="p">)</span> <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="n">ds</span><span class="o">.</span><span class="n">total_bounds</span><span class="p">)}</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-5">{"n_node": ds.n_node, "n_face": ds.n_face,
  "epsg": ds.epsg, "crs": ds.crs,
  "variables": ds.variable_names,
- "bounds": tuple(round(b, 3) for b in ds.bounds)}</div>
+ "bounds": tuple(round(b, 3) for b in ds.total_bounds)}</div>
 </div>
 </div>
 </div>
@@ -7693,7 +7693,7 @@ cc = ds.topology.circumcenters()
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<p><strong>Spatial subset.</strong> <code>subset_by_bounds</code> keeps only faces inside a box, renumbering the connectivity. We take the mesh's own bounds and crop to its lower-left quadrant.</p>
+<p><strong>Spatial subset.</strong> <code>crop</code> keeps only faces inside a box, renumbering the connectivity. We take the mesh's own bounds and crop to its lower-left quadrant.</p>
 </div>
 </div>
 </div>
@@ -7716,12 +7716,12 @@ cc = ds.topology.circumcenters()
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="n">x0</span><span class="p">,</span> <span class="n">y0</span><span class="p">,</span> <span class="n">x1</span><span class="p">,</span> <span class="n">y1</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">bounds</span>
-<span class="n">sub</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">spatial</span><span class="o">.</span><span class="n">subset_by_bounds</span><span class="p">(</span><span class="n">x0</span><span class="p">,</span> <span class="n">y0</span><span class="p">,</span> <span class="p">(</span><span class="n">x0</span> <span class="o">+</span> <span class="n">x1</span><span class="p">)</span> <span class="o">/</span> <span class="mi">2</span><span class="p">,</span> <span class="p">(</span><span class="n">y0</span> <span class="o">+</span> <span class="n">y1</span><span class="p">)</span> <span class="o">/</span> <span class="mi">2</span><span class="p">)</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="n">x0</span><span class="p">,</span> <span class="n">y0</span><span class="p">,</span> <span class="n">x1</span><span class="p">,</span> <span class="n">y1</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">total_bounds</span>
+<span class="n">sub</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">spatial</span><span class="o">.</span><span class="n">crop</span><span class="p">(</span><span class="n">bbox</span><span class="o">=</span><span class="p">(</span><span class="n">x0</span><span class="p">,</span> <span class="n">y0</span><span class="p">,</span> <span class="p">(</span><span class="n">x0</span> <span class="o">+</span> <span class="n">x1</span><span class="p">)</span> <span class="o">/</span> <span class="mi">2</span><span class="p">,</span> <span class="p">(</span><span class="n">y0</span> <span class="o">+</span> <span class="n">y1</span><span class="p">)</span> <span class="o">/</span> <span class="mi">2</span><span class="p">))</span>
 <span class="n">sub</span><span class="o">.</span><span class="n">glyph</span><span class="o">.</span><span class="n">plot_outline</span><span class="p">()</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-15">x0, y0, x1, y1 = ds.bounds
-sub = ds.spatial.subset_by_bounds(x0, y0, (x0 + x1) / 2, (y0 + y1) / 2)
+<div class="clipboard-copy-txt" id="cell-15">x0, y0, x1, y1 = ds.total_bounds
+sub = ds.spatial.crop(bbox=(x0, y0, (x0 + x1) / 2, (y0 + y1) / 2))
 sub.glyph.plot_outline()
 </div>
 </div>

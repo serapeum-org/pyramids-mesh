@@ -64,7 +64,7 @@
     
     
   <meta name="panzoom-theme" content="material">
-<meta name="panzoom-data" content='{"selectors": [".d2", ".mermaid"], "initial_zoom_level": 1.0}'> </head>
+<meta name="panzoom-data" content='{"selectors": [".mermaid", ".d2"], "initial_zoom_level": 1.0}'> </head>
   
   
     
@@ -7607,13 +7607,13 @@ its spatial extent.</p>
 <span class="nb">print</span><span class="p">(</span><span class="s2">"n_face:"</span><span class="p">,</span> <span class="n">ds</span><span class="o">.</span><span class="n">n_face</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="s2">"crs:   "</span><span class="p">,</span> <span class="n">ds</span><span class="o">.</span><span class="n">crs</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="s2">"epsg:  "</span><span class="p">,</span> <span class="n">ds</span><span class="o">.</span><span class="n">epsg</span><span class="p">)</span>
-<span class="nb">print</span><span class="p">(</span><span class="s2">"bounds:"</span><span class="p">,</span> <span class="n">ds</span><span class="o">.</span><span class="n">bounds</span><span class="p">)</span>  <span class="c1"># (xmin, ymin, xmax, ymax)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"bounds:"</span><span class="p">,</span> <span class="n">ds</span><span class="o">.</span><span class="n">total_bounds</span><span class="p">)</span>  <span class="c1"># (xmin, ymin, xmax, ymax)</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-5">print("n_node:", ds.n_node)
 print("n_face:", ds.n_face)
 print("crs:   ", ds.crs)
 print("epsg:  ", ds.epsg)
-print("bounds:", ds.bounds)  # (xmin, ymin, xmax, ymax)</div>
+print("bounds:", ds.total_bounds)  # (xmin, ymin, xmax, ymax)</div>
 </div>
 </div>
 </div>
@@ -7852,10 +7852,10 @@ with <code>isel(time=...)</code> before mapping. We take a mid-run step so water
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="nb">print</span><span class="p">(</span><span class="s2">"timesteps (s):"</span><span class="p">,</span> <span class="p">[</span><span class="nb">round</span><span class="p">(</span><span class="n">t</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span> <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">ds</span><span class="o">.</span><span class="n">time_values</span><span class="p">])</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="nb">print</span><span class="p">(</span><span class="s2">"timesteps (s):"</span><span class="p">,</span> <span class="p">[</span><span class="nb">round</span><span class="p">(</span><span class="n">t</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span> <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">ds</span><span class="o">.</span><span class="n">time_stamp</span><span class="p">])</span>
 <span class="n">step</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">selection</span><span class="o">.</span><span class="n">isel</span><span class="p">(</span><span class="n">time</span><span class="o">=</span><span class="mi">4</span><span class="p">)</span>  <span class="c1"># t = 240 s</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-10">print("timesteps (s):", [round(t, 1) for t in ds.time_values])
+<div class="clipboard-copy-txt" id="cell-10">print("timesteps (s):", [round(t, 1) for t in ds.time_stamp])
 step = ds.selection.isel(time=4)  # t = 240 s</div>
 </div>
 </div>
@@ -8243,7 +8243,7 @@ right tool when the interesting result is <em>a single number per step</em>.</p>
 </clipboard-copy>
 </div>
 <div class="highlight-ipynb hl-python"><pre><span></span><span class="n">rows</span> <span class="o">=</span> <span class="p">[]</span>
-<span class="k">for</span> <span class="n">t</span><span class="p">,</span> <span class="n">sec</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">ds</span><span class="o">.</span><span class="n">time_values</span><span class="p">):</span>
+<span class="k">for</span> <span class="n">t</span><span class="p">,</span> <span class="n">sec</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">ds</span><span class="o">.</span><span class="n">time_stamp</span><span class="p">):</span>
     <span class="n">st</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">selection</span><span class="o">.</span><span class="n">isel</span><span class="p">(</span><span class="n">time</span><span class="o">=</span><span class="n">t</span><span class="p">)</span>
     <span class="n">ux</span> <span class="o">=</span> <span class="n">st</span><span class="o">.</span><span class="n">analysis</span><span class="o">.</span><span class="n">masked_values</span><span class="p">(</span><span class="s2">"Mesh2D_ucx"</span><span class="p">)</span>
     <span class="n">uy</span> <span class="o">=</span> <span class="n">st</span><span class="o">.</span><span class="n">analysis</span><span class="o">.</span><span class="n">masked_values</span><span class="p">(</span><span class="s2">"Mesh2D_ucy"</span><span class="p">)</span>
@@ -8256,7 +8256,7 @@ right tool when the interesting result is <em>a single number per step</em>.</p>
 <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">rows</span><span class="p">)</span><span class="o">.</span><span class="n">set_index</span><span class="p">(</span><span class="s2">"t (s)"</span><span class="p">)</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-18">rows = []
-for t, sec in enumerate(ds.time_values):
+for t, sec in enumerate(ds.time_stamp):
     st = ds.selection.isel(time=t)
     ux = st.analysis.masked_values("Mesh2D_ucx")
     uy = st.analysis.masked_values("Mesh2D_ucy")
@@ -8452,7 +8452,7 @@ plt.title("Mesh bounding polygon")</div>
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h3 id="cropping-to-a-sub-region">Cropping to a sub-region<a class="anchor-link" href="#cropping-to-a-sub-region">¶</a></h3><p><code>subset_by_bounds(xmin, ymin, xmax, ymax)</code> returns a new, smaller <code>MeshDataset</code> holding only the faces
+<h3 id="cropping-to-a-sub-region">Cropping to a sub-region<a class="anchor-link" href="#cropping-to-a-sub-region">¶</a></h3><p><code>crop(bbox=(xmin, ymin, xmax, ymax))</code> returns a new, smaller <code>MeshDataset</code> holding only the faces
 inside the box - the same object type, so every operation above still applies. We derive a box from the
 mesh envelope so it works on any extent.</p>
 </div>
@@ -8477,9 +8477,9 @@ mesh envelope so it works on any extent.</p>
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="n">xmin</span><span class="p">,</span> <span class="n">ymin</span><span class="p">,</span> <span class="n">xmax</span><span class="p">,</span> <span class="n">ymax</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">bounds</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="n">xmin</span><span class="p">,</span> <span class="n">ymin</span><span class="p">,</span> <span class="n">xmax</span><span class="p">,</span> <span class="n">ymax</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">total_bounds</span>
 <span class="n">mx</span><span class="p">,</span> <span class="n">my</span> <span class="o">=</span> <span class="p">(</span><span class="n">xmin</span> <span class="o">+</span> <span class="n">xmax</span><span class="p">)</span> <span class="o">/</span> <span class="mi">2</span><span class="p">,</span> <span class="p">(</span><span class="n">ymin</span> <span class="o">+</span> <span class="n">ymax</span><span class="p">)</span> <span class="o">/</span> <span class="mi">2</span>
-<span class="n">sub</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">spatial</span><span class="o">.</span><span class="n">subset_by_bounds</span><span class="p">(</span><span class="n">xmin</span><span class="p">,</span> <span class="n">ymin</span><span class="p">,</span> <span class="n">mx</span><span class="p">,</span> <span class="n">my</span><span class="p">)</span>
+<span class="n">sub</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">spatial</span><span class="o">.</span><span class="n">crop</span><span class="p">(</span><span class="n">bbox</span><span class="o">=</span><span class="p">(</span><span class="n">xmin</span><span class="p">,</span> <span class="n">ymin</span><span class="p">,</span> <span class="n">mx</span><span class="p">,</span> <span class="n">my</span><span class="p">))</span>
 <span class="nb">print</span><span class="p">(</span><span class="s2">"faces in full mesh:"</span><span class="p">,</span> <span class="n">ds</span><span class="o">.</span><span class="n">n_face</span><span class="p">,</span> <span class="s2">" -&gt; in subset:"</span><span class="p">,</span> <span class="n">sub</span><span class="o">.</span><span class="n">n_face</span><span class="p">)</span>
 <span class="n">glyph</span> <span class="o">=</span> <span class="n">sub</span><span class="o">.</span><span class="n">selection</span><span class="o">.</span><span class="n">isel</span><span class="p">(</span><span class="n">time</span><span class="o">=</span><span class="mi">4</span><span class="p">)</span><span class="o">.</span><span class="n">glyph</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="s2">"Mesh2D_vol"</span><span class="p">,</span> <span class="n">cmap</span><span class="o">=</span><span class="s2">"viridis"</span><span class="p">,</span>
                               <span class="n">colorbar</span><span class="o">=</span><span class="n">ColorBar</span><span class="p">(</span><span class="n">label</span><span class="o">=</span><span class="s2">"Cell water volume (m³)"</span><span class="p">),</span>
@@ -8487,9 +8487,9 @@ mesh envelope so it works on any extent.</p>
 <span class="n">glyph</span><span class="o">.</span><span class="n">add_tiles</span><span class="p">(</span><span class="n">source</span><span class="o">=</span><span class="s2">"Esri.WorldImagery"</span><span class="p">,</span> <span class="n">crs</span><span class="o">=</span><span class="n">ds</span><span class="o">.</span><span class="n">epsg</span><span class="p">,</span> <span class="n">zoom</span><span class="o">=</span><span class="mi">12</span><span class="p">,</span> <span class="n">attribution</span><span class="o">=</span><span class="s2">"© Esri"</span><span class="p">)</span>
 <span class="n">glyph</span><span class="o">.</span><span class="n">ax</span><span class="o">.</span><span class="n">set_aspect</span><span class="p">(</span><span class="s2">"equal"</span><span class="p">)</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-22">xmin, ymin, xmax, ymax = ds.bounds
+<div class="clipboard-copy-txt" id="cell-22">xmin, ymin, xmax, ymax = ds.total_bounds
 mx, my = (xmin + xmax) / 2, (ymin + ymax) / 2
-sub = ds.spatial.subset_by_bounds(xmin, ymin, mx, my)
+sub = ds.spatial.crop(bbox=(xmin, ymin, mx, my))
 print("faces in full mesh:", ds.n_face, " -&gt; in subset:", sub.n_face)
 glyph = sub.selection.isel(time=4).glyph.plot("Mesh2D_vol", cmap="viridis",
                               colorbar=ColorBar(label="Cell water volume (m³)"),

@@ -64,7 +64,7 @@
     
     
   <meta name="panzoom-theme" content="material">
-<meta name="panzoom-data" content='{"selectors": [".d2", ".mermaid"], "initial_zoom_level": 1.0}'> </head>
+<meta name="panzoom-data" content='{"selectors": [".mermaid", ".d2"], "initial_zoom_level": 1.0}'> </head>
   
   
     
@@ -7467,13 +7467,13 @@ coordinate reference system at all, and the driver never guesses one from the ma
 <div class="highlight-ipynb hl-python"><pre><span></span><span class="nb">print</span><span class="p">(</span><span class="s2">"nodes  :"</span><span class="p">,</span> <span class="n">ds</span><span class="o">.</span><span class="n">n_node</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="s2">"faces  :"</span><span class="p">,</span> <span class="n">ds</span><span class="o">.</span><span class="n">n_face</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="s2">"crs    :"</span><span class="p">,</span> <span class="n">ds</span><span class="o">.</span><span class="n">crs</span><span class="p">)</span>
-<span class="nb">print</span><span class="p">(</span><span class="s2">"bounds :"</span><span class="p">,</span> <span class="n">ds</span><span class="o">.</span><span class="n">bounds</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"bounds :"</span><span class="p">,</span> <span class="n">ds</span><span class="o">.</span><span class="n">total_bounds</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="s2">"vars   :"</span><span class="p">,</span> <span class="n">ds</span><span class="o">.</span><span class="n">variable_names</span><span class="p">)</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-4">print("nodes  :", ds.n_node)
 print("faces  :", ds.n_face)
 print("crs    :", ds.crs)
-print("bounds :", ds.bounds)
+print("bounds :", ds.total_bounds)
 print("vars   :", ds.variable_names)</div>
 </div>
 </div>
@@ -7514,14 +7514,14 @@ which we come back to below.</p>
 </div>
 <div class="highlight-ipynb hl-python"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 
-<span class="n">times</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">ds</span><span class="o">.</span><span class="n">time_values</span><span class="p">)</span>
+<span class="n">times</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">ds</span><span class="o">.</span><span class="n">time_stamp</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="s2">"steps    :"</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">times</span><span class="p">))</span>
 <span class="nb">print</span><span class="p">(</span><span class="s2">"first    :"</span><span class="p">,</span> <span class="n">times</span><span class="p">[:</span><span class="mi">4</span><span class="p">])</span>
 <span class="nb">print</span><span class="p">(</span><span class="s2">"step size:"</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">unique</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">diff</span><span class="p">(</span><span class="n">times</span><span class="p">)),</span> <span class="s2">"s"</span><span class="p">)</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-5">import numpy as np
 
-times = np.asarray(ds.time_values)
+times = np.asarray(ds.time_stamp)
 print("steps    :", len(times))
 print("first    :", times[:4])
 print("step size:", np.unique(np.diff(times)), "s")</div>
@@ -8112,15 +8112,15 @@ mirrored.</p>
 <span class="nb">print</span><span class="p">(</span><span class="s2">"title  :"</span><span class="p">,</span> <span class="n">geo</span><span class="o">.</span><span class="n">global_attributes</span><span class="p">[</span><span class="s2">"title"</span><span class="p">])</span>
 <span class="nb">print</span><span class="p">(</span><span class="s2">"nodes  :"</span><span class="p">,</span> <span class="n">geo</span><span class="o">.</span><span class="n">n_node</span><span class="p">,</span> <span class="s2">" faces:"</span><span class="p">,</span> <span class="n">geo</span><span class="o">.</span><span class="n">n_face</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="s2">"vars   :"</span><span class="p">,</span> <span class="n">geo</span><span class="o">.</span><span class="n">variable_names</span><span class="p">)</span>
-<span class="nb">print</span><span class="p">(</span><span class="s2">"bounds :"</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">round</span><span class="p">(</span><span class="n">b</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span> <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="n">geo</span><span class="o">.</span><span class="n">bounds</span><span class="p">))</span>
-<span class="nb">print</span><span class="p">(</span><span class="s2">"steps  :"</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">geo</span><span class="o">.</span><span class="n">time_values</span><span class="p">)))</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"bounds :"</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">round</span><span class="p">(</span><span class="n">b</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span> <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="n">geo</span><span class="o">.</span><span class="n">total_bounds</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"steps  :"</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">geo</span><span class="o">.</span><span class="n">time_stamp</span><span class="p">)))</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-16">geo = MeshDataset.read_file(DATA / GEO, driver="selafin")
 print("title  :", geo.global_attributes["title"])
 print("nodes  :", geo.n_node, " faces:", geo.n_face)
 print("vars   :", geo.variable_names)
-print("bounds :", tuple(round(b, 1) for b in geo.bounds))
-print("steps  :", len(np.asarray(geo.time_values)))</div>
+print("bounds :", tuple(round(b, 1) for b in geo.total_bounds))
+print("steps  :", len(np.asarray(geo.time_stamp)))</div>
 </div>
 </div>
 </div>
@@ -8354,7 +8354,7 @@ So this file, with a plane count of 5 and triangles, reads as the 2D mesh it is:
 <span class="nb">print</span><span class="p">(</span><span class="s2">"element width :"</span><span class="p">,</span> <span class="n">layer</span><span class="o">.</span><span class="n">mesh</span><span class="o">.</span><span class="n">face_node_connectivity</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span> <span class="s2">"(triangles)"</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="s2">"vars         :"</span><span class="p">,</span> <span class="p">[</span><span class="n">v</span> <span class="k">for</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">layer</span><span class="o">.</span><span class="n">variable_names</span> <span class="k">if</span> <span class="n">v</span> <span class="o">!=</span> <span class="s2">"boundary_node_number"</span><span class="p">])</span>
 <span class="nb">print</span><span class="p">(</span><span class="s2">"total area   :"</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">layer</span><span class="o">.</span><span class="n">mesh</span><span class="o">.</span><span class="n">face_areas</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2"> m^2"</span><span class="p">)</span>
-<span class="nb">print</span><span class="p">(</span><span class="s2">"bbox area    :"</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="p">(</span><span class="n">layer</span><span class="o">.</span><span class="n">bounds</span><span class="p">[</span><span class="mi">2</span><span class="p">]</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">layer</span><span class="o">.</span><span class="n">bounds</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="p">(</span><span class="n">layer</span><span class="o">.</span><span class="n">bounds</span><span class="p">[</span><span class="mi">3</span><span class="p">]</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">layer</span><span class="o">.</span><span class="n">bounds</span><span class="p">[</span><span class="mi">1</span><span class="p">])</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2"> m^2"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"bbox area    :"</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="p">(</span><span class="n">layer</span><span class="o">.</span><span class="n">total_bounds</span><span class="p">[</span><span class="mi">2</span><span class="p">]</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">layer</span><span class="o">.</span><span class="n">total_bounds</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="p">(</span><span class="n">layer</span><span class="o">.</span><span class="n">total_bounds</span><span class="p">[</span><span class="mi">3</span><span class="p">]</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">layer</span><span class="o">.</span><span class="n">total_bounds</span><span class="p">[</span><span class="mi">1</span><span class="p">])</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2"> m^2"</span><span class="p">)</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-20">layer = MeshDataset.read_file(DATA / LAYER, driver="selafin")
 print("title        :", layer.global_attributes["title"])
@@ -8362,7 +8362,7 @@ print("nodes/faces  :", layer.n_node, layer.n_face)
 print("element width :", layer.mesh.face_node_connectivity.data.shape[1], "(triangles)")
 print("vars         :", [v for v in layer.variable_names if v != "boundary_node_number"])
 print("total area   :", f"{layer.mesh.face_areas.sum():.2f} m^2")
-print("bbox area    :", f"{(layer.bounds[2] - layer.bounds[0]) * (layer.bounds[3] - layer.bounds[1]):.2f} m^2")</div>
+print("bbox area    :", f"{(layer.total_bounds[2] - layer.total_bounds[0]) * (layer.total_bounds[3] - layer.total_bounds[1]):.2f} m^2")</div>
 </div>
 </div>
 </div>
