@@ -604,8 +604,8 @@ def test_map_file_reads_as_a_dataset_carrying_its_results():
     q1 = ds["mesh1d_q1"]
     assert q1.location == "edge"
     assert q1.shape == (97, 342)
-    assert ds.time_values is not None
-    assert len(ds.time_values) == 97
+    assert ds.time_stamp is not None
+    assert len(ds.time_stamp) == 97
 
 
 def test_branch_and_offset_ride_home_on_the_dataset():

@@ -605,7 +605,7 @@ class SelafinDriver(BaseDriver):
         ]
         names = [self._selafin_name(name, var.units) for name, var in node_pairs]
         if node_pairs:
-            stamps = dataset.time_values
+            stamps = dataset.time_stamp
             times = (
                 [float(t) for t in stamps]
                 if stamps is not None and len(stamps)
