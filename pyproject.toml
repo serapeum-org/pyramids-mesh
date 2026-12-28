@@ -72,8 +72,15 @@ dependencies = [
     # on the version that ships it. 0.89.0 then ships the `pyramids.feature.SamplingDataset` model
     # (stations + cross-sections carrying a series) and the `pyramids.sampling_drivers` entry-point
     # group + `SamplingDataset.read_file(driver=)` dispatch (pyramids-core#1758) that the
-    # `delft3d-fm-his` and `delft3d-4-his` history drivers register under and return. Floor 0.89.0.
-    "pyramids-core >=0.89.0",
+    # `delft3d-fm-his` and `delft3d-4-his` history drivers register under and return. 0.90.0 then
+    # REMOVED the deprecated flat `MeshDataset` surface (#1838) -- this package already uses the
+    # engine accessors (`mesh.io.*`, `mesh.variables.*`, `mesh.spatial.*`), so nothing here broke.
+    # 0.91.0 aligns `MeshDataset` with `NetCDFBase` (#1925): `MeshDataset.bounds` now returns a
+    # single-polygon `GeoDataFrame` (the four numbers moved to `MeshDataset.total_bounds`, a NumPy
+    # array), and `MeshDataset.time_values` is deprecated in favour of `MeshDataset.time_stamp`.
+    # The Selafin writer and the tests/notebooks were migrated to `total_bounds` / `time_stamp`
+    # accordingly. Floor 0.91.0.
+    "pyramids-core >=0.91.0",
     "numpy >=2.0.0",
 ]
 # scipy, shapely and geopandas are deliberately NOT declared yet. The UGRID
@@ -172,7 +179,7 @@ notebook = [
     # pulls no plotting stack (ADR-0005), so the notebook runtime adds it here rather than
     # the package declaring a plotting dependency. This replaces the standalone
     # `xyzservices` pin — `cleopatra[tiles]` already carries it.
-    "pyramids-core[viz]>=0.89.0",
+    "pyramids-core[viz]>=0.91.0",
 ]
 # Local-only group for exercising the example notebooks against digitalearth's optional
 # plotting backends (interactive / 3d / web) through `ds.plot(..., backend=...)`. This is a

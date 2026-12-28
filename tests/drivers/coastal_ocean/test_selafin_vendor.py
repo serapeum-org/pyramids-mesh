@@ -86,7 +86,7 @@ def _transposed_areas(dataset: MeshDataset) -> np.ndarray:
 
 def _bbox_area(dataset: MeshDataset) -> float:
     """Return the area of the dataset's bounding box."""
-    min_x, min_y, max_x, max_y = dataset.bounds
+    min_x, min_y, max_x, max_y = dataset.total_bounds
     return float((max_x - min_x) * (max_y - min_y))
 
 
@@ -107,9 +107,11 @@ def test_telemac_2d_output_reads_with_its_header_counts(sample):
     assert dataset.get("VELOCITY U").units == "M/S"
     assert dataset.get("VELOCITY U").location == "node"
     assert dataset.get("VELOCITY U").data.shape == (17, 648)
-    assert dataset.bounds == pytest.approx((-25000.0, -500.0, 25000.0, 500.0))
+    assert tuple(dataset.total_bounds) == pytest.approx(
+        (-25000.0, -500.0, 25000.0, 500.0)
+    )
     np.testing.assert_allclose(
-        np.asarray(dataset.time_values)[:4], [0.0, 10000.0, 20000.0, 30000.0]
+        np.asarray(dataset.time_stamp)[:4], [0.0, 10000.0, 20000.0, 30000.0]
     )
 
 
@@ -155,8 +157,8 @@ def test_bluekenue_written_geometry_reads_the_same_way(sample):
 
     assert (dataset.mesh.n_node, dataset.mesh.n_face) == (12814, 25007)
     assert dataset.variable_names == ["BOTTOM", "boundary_node_number"]
-    assert dataset.bounds[0] == pytest.approx(315120.22, abs=0.01)
-    assert dataset.bounds[3] == pytest.approx(5346307.5, abs=0.01)
+    assert dataset.total_bounds[0] == pytest.approx(315120.22, abs=0.01)
+    assert dataset.total_bounds[3] == pytest.approx(5346307.5, abs=0.01)
 
     areas = _signed_areas(dataset)
     assert (areas > 0).all()
@@ -287,7 +289,7 @@ def test_round_trip_of_a_real_file_preserves_every_value(tmp_path, sample):
     np.testing.assert_allclose(source.mesh.node_x, back.mesh.node_x)
     np.testing.assert_allclose(source.mesh.node_y, back.mesh.node_y)
     np.testing.assert_allclose(
-        np.asarray(source.time_values), np.asarray(back.time_values)
+        np.asarray(source.time_stamp), np.asarray(back.time_stamp)
     )
     assert back.variable_names == source.variable_names
     for name in source.variable_names:

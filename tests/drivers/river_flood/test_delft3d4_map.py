@@ -118,7 +118,7 @@ def test_kcs_mask_rides_along_as_a_node_variable():
 def test_the_time_axis_comes_from_the_info_series():
     """The dataset's time axis is the ``map-info-series`` ITMAPC stamps, and ``S1`` is on it."""
     ds = MeshDataset.read_file(str(_TRIM), driver="delft3d-4-map")
-    assert np.asarray(ds.time_values).tolist() == [3600.0, 7200.0]
+    assert np.asarray(ds.time_stamp).tolist() == [3600.0, 7200.0]
     assert ds["S1"].has_time is True
     assert ds["S1"].n_time_steps == 2
 
@@ -175,7 +175,7 @@ def test_results_without_an_info_series_fall_back_to_step_indices(tmp_path):
     s1 = np.asarray(ds["S1"].data)
     assert s1.shape == (2, ds.n_node)  # still two records
     assert ds["S1"].has_time is True
-    assert np.asarray(ds.time_values).tolist() == [
+    assert np.asarray(ds.time_stamp).tolist() == [
         0.0,
         1.0,
     ]  # step indices, no real stamps

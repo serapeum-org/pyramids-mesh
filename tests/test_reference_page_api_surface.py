@@ -58,9 +58,12 @@ _MOVED = {
 # deprecated, so a flat call to them is legitimate and the page scans must NOT flag it. pyramids-core
 # 0.88.0 gave the `variables` accessor the mapping protocol (`get`/`keys`/`items`/`values`); those
 # same names are plain methods on `MeshDataset` too, and the reference pages use `mesh.get(...)`
-# deliberately. They stay out of `_METHODS` (the scan set) but the drift guard still accounts for
+# deliberately. pyramids-core 0.90.0/0.91.0 then added new `io` members (`combine_kerchunk`,
+# `to_kerchunk`, `to_stac_item`, `to_xyz`, `write_array`) that are accessor-native, not deprecated
+# flat moves. They stay out of `_METHODS` (the scan set) but the drift guard still accounts for
 # them so its live-accessor comparison stays exact when upstream adds more.
 _LIVE_ALSO = {
+    "io": ("combine_kerchunk", "to_kerchunk", "to_stac_item", "to_xyz", "write_array"),
     "variables": ("get", "items", "keys", "values"),
 }
 _ACCESSORS = tuple(_MOVED)

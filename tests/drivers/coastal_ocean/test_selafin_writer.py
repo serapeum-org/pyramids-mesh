@@ -94,7 +94,7 @@ def test_round_trip_preserves_mesh_and_results(tmp_path):
     name = list(original.variable_names)[0]
     assert back.get(name).units == original.get(name).units
     np.testing.assert_allclose(back.get(name).data, original.get(name).data)
-    np.testing.assert_allclose(list(back.time_values), list(original.time_values))
+    np.testing.assert_allclose(list(back.time_stamp), list(original.time_stamp))
 
 
 def test_round_trip_through_to_file_dispatch(tmp_path):
@@ -532,7 +532,7 @@ def test_a_mesh_with_no_node_variables_writes_no_timesteps(tmp_path):
 
     title, _iparam, _date, _ipobo = _header_of(out)
     back = _read(out)
-    steps = 0 if back.time_values is None else len(np.asarray(back.time_values))
+    steps = 0 if back.time_stamp is None else len(np.asarray(back.time_stamp))
     assert title == "geometry only", f"the title should survive, got {title!r}"
     assert back.variable_names == []
     assert steps == 0, f"a mesh with no variables should write no steps, got {steps}"
