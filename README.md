@@ -51,8 +51,8 @@ pip install pyramids-mesh
 It installs `pyramids-core`, which has the `pyramids` import and the `pyramids` command. Do not
 install the PyPI project `pyramids`: that is an unrelated package.
 
-Two extras add the drivers that need another library: `dhi` for DFSU files (`mikeio`, Python 3.12 or
-newer) and `generate` for mesh generation with Gmsh. `all` installs both:
+Two extras add what needs another library: `dhi` for DFSU files (`mikeio`), and `generate` for mesh
+generation with Gmsh. `all` installs both:
 
 ```bash
 pip install "pyramids-mesh[dhi]"

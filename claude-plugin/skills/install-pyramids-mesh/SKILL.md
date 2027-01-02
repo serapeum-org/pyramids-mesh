@@ -43,7 +43,7 @@ pyramids-mesh.
 |---|---|---|
 | The `pyramids` command is not found | Nothing is installed in this environment | Install pyramids-mesh |
 | `no pyramids CLI plugins, drivers or backends installed`, or an error with `Plugin drivers   : none installed` | pyramids is there without pyramids-mesh, so it reads UGRID NetCDF only. The file is not broken | Install pyramids-mesh |
-| `No installed driver reads '.dfsu'` | The extra for DFSU files is missing | Install `"pyramids-mesh[dhi]"`. It needs Python 3.12 or newer |
+| `No installed driver reads '.dfsu'` | The extra for DFSU files is missing | Install `"pyramids-mesh[dhi]"` |
 | `No installed driver reads` another kind of file, and a list of plugin drivers follows | pyramids-mesh is there, and it does not read this format | Tell the user. Install nothing |
 | A version older than the one in `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json` | The skills of this plugin may not fit | Tell the user, and offer to upgrade |
 
