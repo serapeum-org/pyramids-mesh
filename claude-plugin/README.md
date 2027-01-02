@@ -14,7 +14,7 @@ registers its drivers in `pyramids.mesh_drivers`. That is something else, so thi
 /plugin install pyramids-mesh@serapeum
 ```
 
-This works from the first pyramids-mesh release after 0.14.1. The
+This works from the first pyramids-mesh release after 0.14.2. The
 [documentation page](https://github.com/serapeum-org/pyramids-mesh/blob/main/docs/claude-code-plugin.md) has more on
 using and updating it.
 

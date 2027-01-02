@@ -4,8 +4,8 @@ The pyramids-mesh plugin for [Claude Code](https://code.claude.com/docs) lets yo
 in plain words. You name the file, and say what you want: what is in it, another format, or a GeoTIFF of one of its
 variables. Claude runs the `pyramids mesh` commands, checks the result, and tells you what it found.
 
-!!! note "Needs a release after 0.14.1"
-    The plugin is not part of pyramids-mesh 0.14.1 or older, so the commands below only work with a later release.
+!!! note "Needs a release after 0.14.2"
+    The plugin is not part of pyramids-mesh 0.14.2 or older, so the commands below only work with a later release.
 
 This is a plugin for Claude Code. pyramids-mesh is also a plugin of pyramids, because it adds its formats to the
 `pyramids` command. That is something else.

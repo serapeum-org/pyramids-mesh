@@ -1,7 +1,7 @@
 {
     "name": "pyramids-mesh",
     "displayName": "pyramids-mesh",
-    "version": "0.14.1",
+    "version": "0.14.2",
     "description": "Read, inspect and convert mesh files and results of hydraulic and hydrodynamic models, by describing what you need.",
     "author": {
         "name": "Mostafa Farrag",
