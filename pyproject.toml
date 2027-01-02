@@ -79,8 +79,18 @@ dependencies = [
     # single-polygon `GeoDataFrame` (the four numbers moved to `MeshDataset.total_bounds`, a NumPy
     # array), and `MeshDataset.time_values` is deprecated in favour of `MeshDataset.time_stamp`.
     # The Selafin writer and the tests/notebooks were migrated to `total_bounds` / `time_stamp`
-    # accordingly. Floor 0.91.0.
-    "pyramids-core >=0.91.0",
+    # accordingly. 0.92.0 then lands several breaking `ugrid` changes this package consumes: a
+    # layered mesh variable is now laid out `(time, ..., element)` in memory whatever order the file
+    # stores it in (#2146/#2149), so `selection.isel_layer` / `io.to_file` are corrected for
+    # layer-second drivers; a 2D mesh is read with the CRS its file declares by an EPSG code
+    # (#2119/#2120), so D-Flow FM reads now carry a CRS and vector input is reprojected to it; a 1D
+    # UGRID file reads without a plugin and `MeshDataset.read_file` returns a `Mesh1d` with its
+    # `network1d` branch layer (#2099/#2108), and `Mesh1d.read_file(driver="ugrid")` uses the
+    # built-in reader; and `io.to_file`/`to_bytes` raise `ValueError` (not a GDAL `RuntimeError`) for
+    # an empty mesh or a variable with no time steps/layers. This package's drivers were migrated and
+    # the suite runs clean against 0.92.0 with `-W error::DeprecationWarning` (no core deprecations).
+    # Floor 0.92.0.
+    "pyramids-core >=0.92.0",
     "numpy >=2.0.0",
 ]
 # scipy, shapely and geopandas are deliberately NOT declared yet. The UGRID
@@ -179,7 +189,7 @@ notebook = [
     # pulls no plotting stack (ADR-0005), so the notebook runtime adds it here rather than
     # the package declaring a plotting dependency. This replaces the standalone
     # `xyzservices` pin — `cleopatra[tiles]` already carries it.
-    "pyramids-core[viz]>=0.91.0",
+    "pyramids-core[viz]>=0.92.0",
 ]
 # Local-only group for exercising the example notebooks against digitalearth's optional
 # plotting backends (interactive / 3d / web) through `ds.plot(..., backend=...)`. This is a
