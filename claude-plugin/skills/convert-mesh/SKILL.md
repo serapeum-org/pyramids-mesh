@@ -37,7 +37,7 @@ pyramids mesh info out.slf
 - **Compare `epsg`, `variables` and `time_steps` of both files, and say what was left out.** No format holds everything,
   and a driver often drops results without a warning. Of the ten formats, only `mike21` keeps the CRS, so tell the user
   the CRS of the source. Selafin leaves out the bed level of a 2DM file, and a 2DM file leaves out
-  the water depth of a Selafin file. Pass on every warning as well.
+  the water depth of a Selafin file.
 - **A driver can add variables that the source does not have,** such as `node_z` in a 2DM file, with 0 everywhere. Do
   not report them as data.
 
@@ -73,9 +73,9 @@ pyramids mesh info joined.nc
 
 Some files hold values and no mesh, such as an SMS `.dat`, an XMDF or a RiverFlow2D `.textout` file. Opened alone, they
 give the error `carry values but no mesh`. The command needs the mesh that the results were made with, and writes a
-UGRID NetCDF with both.
+UGRID NetCDF with both. The times of a `.dat` file become the numbers of the steps, 0, 1 and so on: tell the user.
 
 ## Check the result
 
 Run `pyramids mesh info` or `pyramids vector info` on the new file. Tell the user its format, the number of nodes and of
-cells, and the variables and time steps that it holds. Say what was left out.
+cells, and the variables and time steps that it holds. Say what was left out, and pass on every warning.
