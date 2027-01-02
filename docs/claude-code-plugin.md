@@ -84,7 +84,7 @@ report:
   that is the default. Claude tells you so. Give it the EPSG code, and it writes the raster again.
 - **Holes.** With cells much smaller than those of the mesh, a GeoTIFF can have empty cells inside the mesh. The command
   does not say so, so Claude counts the cells, and can fill the holes from the values around them.
-- **The time step.** A GeoTIFF holds one time step. Without a choice it is the first one.
+- **The time step.** A GeoTIFF or a vector file holds one time step. Without a choice it is the first one.
 - **What the new format cannot hold.** A Selafin file, for example, leaves out the bed level of a 2DM file. The command
   does not always warn about it, so Claude compares the variables of both files, and tells you what is missing.
 

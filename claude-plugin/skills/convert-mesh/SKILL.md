@@ -52,6 +52,14 @@ pyramids vector info nodes.gpkg
 - **`--var` adds one variable as a column, but only one of the same place.** The bed level and the water depth are often
   on the nodes, and then need `--location node`. Otherwise the file has no such column, and no command says so. Check
   `columns` in `vector info`.
+- **With time steps, the file holds only the first one,** and no command says so. For another one, cut it out first.
+  `--index` counts from 0:
+
+  ```bash
+  pyramids mesh select isel-time minimal.slf step.nc --index 1
+  pyramids mesh convert step.nc depth.gpkg --var "WATER DEPTH" --location node
+  ```
+
 - **A mesh without a CRS gives a vector file without one.** A GeoJSON file without a CRS is read as EPSG:4326, so write
   such a mesh to a GeoPackage.
 

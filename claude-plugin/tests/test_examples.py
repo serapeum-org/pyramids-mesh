@@ -19,7 +19,8 @@ from pyramids.netcdf.ugrid import MeshDataset, mesh_drivers
 _PLUGIN = Path(__file__).resolve().parents[1]
 _SKILLS = sorted(_PLUGIN.glob("skills/*/SKILL.md"))
 _PAGES = sorted(_PLUGIN.glob("skills/**/*.md"))
-_BLOCK = re.compile(r"(?ms)^```(python|bash)\n(.*?)^```$")
+#: A block in a list is indented by two spaces.
+_BLOCK = re.compile(r"(?ms)^ *```(python|bash)\n(.*?)^ *```$")
 #: The programs whose commands are run. Other ones, such as pip and uv, are left out.
 _PROGRAMS = ("pyramids",)
 #: The folder of the programs that were installed with the Python of the tests.
@@ -86,8 +87,11 @@ def test_the_examples_run(page, tmp_path, monkeypatch):
     # `mesh convert` drops a variable of another place without a word.
     for step in _steps(page):
         if step[1:3] == ["mesh", "convert"] and "--var" in step:
-            columns = geopandas.read_file(tmp_path / step[4]).columns
-            assert step[step.index("--var") + 1] in columns, step[1:]
+            variable = step[step.index("--var") + 1]
+            table = geopandas.read_file(tmp_path / step[4])
+            assert variable in table.columns, step[1:]
+            # The depth is 0.125 to 0.75 at the first time step, and 1.125 to 1.75 at the one of the example.
+            assert variable != "WATER DEPTH" or table[variable].min() == 1.125
     # The sample meshes fill their bounds, so an empty cell of a raster is a hole in the mesh.
     for path in tmp_path.glob("*.tif"):
         raster = Dataset.read_file(path).raster
