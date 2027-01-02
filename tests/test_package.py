@@ -54,6 +54,24 @@ def test_boundary_node_string_primitive_is_available():
     assert BoundaryNodeString is not None
 
 
+def test_pyramids_core_092_floor_is_satisfied():
+    """The installed pyramids-core meets the declared `>=0.92.0` floor.
+
+    0.92.0 corrects the in-memory layout of a layered mesh variable to
+    `(time, ..., element)` whatever order the file stores it in (#2149), reads a
+    2D mesh with the CRS its file declares by an EPSG code (#2120), and returns a
+    1D UGRID file from `MeshDataset.read_file` as a `Mesh1d` (#2108). The drivers
+    here are forward-compatible with all three, but the floor is what guarantees
+    the resolved environment carries them; this fails loudly if the floor or the
+    lock is ever dropped below 0.92.0.
+    """
+    from importlib.metadata import version
+
+    installed = tuple(int(part) for part in version("pyramids-core").split(".")[:3])
+
+    assert installed >= (0, 92, 0), version("pyramids-core")
+
+
 def test_private_upstream_api_this_package_depends_on_still_exists():
     """Canary for the private upstream names the drivers have no public route to.
 
