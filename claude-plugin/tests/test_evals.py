@@ -176,14 +176,14 @@ def test_no_skill_of_the_plugin_may_start_for_a_raster():
         ),
         (
             "what-is-in-the-mesh",
-            "right-command",
-            "pyramids mesh info minimal.2dm",
+            "right-output",
+            "mesh_name: mesh2d\\nn_node: 4\\nn_edge: 0",
             True,
         ),
         (
             "what-is-in-the-mesh",
-            "right-command",
-            "cat minimal.2dm",
+            "right-output",
+            "pyramids mesh info minimal.2dm\\nModuleNotFoundError: No module named 'encodings'",
             False,
         ),
         (
