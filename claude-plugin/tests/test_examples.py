@@ -57,13 +57,15 @@ def test_the_examples_are_read_from_a_page(tmp_path):
     page = tmp_path / "page.md"
     text = (
         "```bash\npip install x\npyramids mesh info \\\n    a.2dm  # note\n```\n\n"
-        "```python\nprint(1)\n```\n\n```\npyramids not a block with a language\n```\n"
+        "```python\nprint(1)\n```\n\n```\npyramids not a block with a language\n```\n\n"
+        "- In a list:\n\n  ```bash\n  pyramids plugins list\n  ```\n"
     )
     page.write_text(text, encoding="utf-8")
-    first, second = _steps(page)
+    first, second, third = _steps(page)
     assert Path(first[0]).stem == "pyramids"
     assert first[1:] == ["mesh", "info", "a.2dm"]
     assert second == [sys.executable, "-c", "print(1)\n"]
+    assert third[1:] == ["plugins", "list"]
 
 
 def test_there_are_examples():
