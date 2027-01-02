@@ -7,6 +7,17 @@ files and results of hydraulic and hydrodynamic models with
 This is a plugin for [Claude Code](https://code.claude.com/docs). pyramids-mesh is also a plugin of pyramids, because it
 registers its drivers in `pyramids.mesh_drivers`. That is something else, so this folder is called `claude-plugin/`.
 
+## Install
+
+```
+/plugin marketplace add serapeum-org/marketplace
+/plugin install pyramids-mesh@serapeum
+```
+
+This works from the first pyramids-mesh release after 0.14.1. The
+[documentation page](https://github.com/serapeum-org/pyramids-mesh/blob/main/docs/claude-code-plugin.md) has more on
+using and updating it.
+
 ## Requirements
 
 - Claude Code
@@ -70,18 +81,60 @@ The plugin is released together with pyramids-mesh and has the same version numb
 the version in `plugin.json` changes, so commitizen bumps it with every release: `version_files` in `pyproject.toml`
 names the file.
 
+1. `github-release` bumps the version, also in `plugin.json`, and makes the tag.
+2. `pypi-release` builds that commit and publishes it to PyPI.
+3. The `marketplace` job in `pypi-release.yml` opens a pull request in
+   [serapeum-org/marketplace](https://github.com/serapeum-org/marketplace) that points to the new tag.
+4. Somebody merges it. From then on, a new install and `claude plugin update pyramids-mesh@serapeum` give the new
+   version.
+
+The job does nothing for a draft release or a prerelease, and it never moves the marketplace back to an older version.
+Nothing else waits for it, so a failure there, such as an expired token, does not stop the release: renew the token, and
+run the failed job again. The account of the token cannot approve its own pull request.
+
+**The first entry is added by hand,** after the first release that has this folder, because `ref` has to be a tag. Add
+this to `plugins` in `.claude-plugin/marketplace.json` of the marketplace, and a row to the table in its README:
+
+```json
+{
+  "name": "pyramids-mesh",
+  "description": "Read, inspect and convert mesh files and results of hydraulic and hydrodynamic models in plain words",
+  "source": {
+    "source": "git-subdir",
+    "url": "https://github.com/serapeum-org/pyramids-mesh.git",
+    "path": "claude-plugin",
+    "ref": "VERSION"
+  }
+}
+```
+
+- `git-subdir` fetches only this folder, so nobody downloads the sample data of the repository.
+- `ref` is a tag and never `main`, or users get instructions for functions that their version does not have.
+- Before you merge it, install from your branch there, in an empty folder for the settings, so that your own Claude Code
+  does not change:
+
+```bash
+export CLAUDE_CONFIG_DIR="$(mktemp -d)"
+claude plugin marketplace add "https://github.com/serapeum-org/marketplace.git#my-branch"
+claude plugin install pyramids-mesh@serapeum
+claude plugin list
+```
+
 ## Secrets
 
-The workflows of the plugin need a token that GitHub does not provide by itself. It is a secret of the organization
-`serapeum-org`, and this repository can already use it, so there is nothing to create here.
+Two workflows need a token that GitHub does not provide by itself. Both are secrets of the organization `serapeum-org`,
+and this repository can already use them, so there is nothing to create here.
 
 | Secret | Used by | Lasts |
 |---|---|---|
 | `CLAUDE_CODE_OAUTH_TOKEN` | `claude-plugin-evals.yml`, to run Claude with a Claude subscription | one year |
+| `MARKETPLACE_TOKEN` | The `marketplace` job in `pypi-release.yml`, to open the pull request in the marketplace | as long as it was given |
 
 The [README of the earthlens plugin](https://github.com/serapeum-org/earthlens/blob/main/plugin/README.md#secrets) says
-what the token may do, and how to create and renew it. Everybody who can push to this repository can use it in a
+what each token may do, and how to create and renew it. Everybody who can push to this repository can use both in a
 workflow. Never put a token in a file, an issue or a chat.
+
+Without `MARKETPLACE_TOKEN`, the job only warns, and the `ref` in the marketplace has to be changed by hand.
 
 ## License
 

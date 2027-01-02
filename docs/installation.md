@@ -10,8 +10,9 @@ This page covers installation of **pyramids-mesh** and its native dependencies.
 | Supported Python | **3.11 – 3.14** |
 | License | GPL v3 |
 
-> **Not published yet.** `0.1.0` exists only in this repository — there is no PyPI or conda-forge
-> release to install from. Use the from-source route below.
+> **Published on PyPI.** `pip install pyramids-mesh` installs the latest release, together with
+> `pyramids-core`. There is no conda-forge package yet. The from-source route below is for
+> development.
 
 ## Dependencies
 

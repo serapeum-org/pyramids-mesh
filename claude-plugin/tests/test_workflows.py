@@ -57,7 +57,9 @@ def test_the_evals_workflow_has_the_documented_options():
 
 
 def test_every_secret_is_documented():
-    """The README of the plugin has a row for each secret that its workflows use."""
-    used = re.findall(r"secrets\.(\w+)", _read(_WORKFLOWS / "claude-plugin-evals.yml"))
+    """The README of the plugin has a row for each secret of the evals and of the marketplace job."""
+    evals = _read(_WORKFLOWS / "claude-plugin-evals.yml")
+    release = _read(_WORKFLOWS / "pypi-release.yml")
+    used = re.findall(r"secrets\.(\w+)", evals + release.split("\n  marketplace:\n")[1])
     section = _read(_PLUGIN / "README.md").split("\n## Secrets\n")[-1].split("\n## ")[0]
     assert set(used) == set(re.findall(r"(?m)^\| `(\w+)` \|", section)) != set()
