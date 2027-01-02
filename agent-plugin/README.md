@@ -1,11 +1,12 @@
-# pyramids-mesh plugin for Claude Code
+# pyramids-mesh agent plugin
 
-Ask for what you need from a mesh file in plain words. The plugin tells Claude how to read, check and convert the mesh
-files and results of hydraulic and hydrodynamic models with
+Ask for what you need from a mesh file in plain words. The plugin tells an AI agent how to read, check and convert the
+mesh files and results of hydraulic and hydrodynamic models with
 [pyramids-mesh](https://github.com/serapeum-org/pyramids-mesh).
 
-This is a plugin for [Claude Code](https://code.claude.com/docs). pyramids-mesh is also a plugin of pyramids, because it
-registers its drivers in `pyramids.mesh_drivers`. That is something else, so this folder is called `claude-plugin/`.
+pyramids-mesh is also a plugin of pyramids, because it registers its drivers in `pyramids.mesh_drivers`. That is
+something else, so this one is always called the "agent plugin". pyramids-core has one of its own, for rasters, vectors
+and NetCDF files, in a folder of the same name.
 
 ## Install
 
@@ -18,6 +19,13 @@ This works from the first pyramids-mesh release after 0.14.2. The
 [documentation page](https://github.com/serapeum-org/pyramids-mesh/blob/main/docs/claude-code-plugin.md) has more on
 using and updating it.
 
+## What is only for Claude Code
+
+The skills are plain `SKILL.md` files with a name, a description and `pyramids` commands. They name no agent, so any
+tool that reads such files can use them. **They were only tried with [Claude Code](https://code.claude.com/docs) so
+far.** The rest is made for it: the manifest in `.claude-plugin/`, the test requests in `evals/` with their workflow,
+and the `marketplace` job in `pypi-release.yml`.
+
 ## Requirements
 
 - Claude Code
@@ -26,7 +34,7 @@ using and updating it.
 ## Try it from a local checkout
 
 ```bash
-pixi run -e dev claude --plugin-dir ./claude-plugin
+pixi run -e dev claude --plugin-dir ./agent-plugin
 ```
 
 `pixi run` gives Claude the pyramids-mesh of the same checkout. The skills describe that one, and it can be ahead of the
@@ -49,7 +57,7 @@ description. So the description decides whether a skill starts: it names what us
 ## Layout
 
 ```
-claude-plugin/
+agent-plugin/
   .claude-plugin/plugin.json      name, version (set by the release) and description
   README.md                       this file
   skills/<name>/SKILL.md          one folder per skill, with its instructions
@@ -64,13 +72,13 @@ The folder is at the top of the repository and not in `src/`, so it is in neithe
 ## Check a change
 
 ```bash
-claude plugin validate claude-plugin --strict
-pixi run -e dev pytest claude-plugin/tests
+claude plugin validate agent-plugin --strict
+pixi run -e dev pytest agent-plugin/tests
 ```
 
 The first command checks the format and costs nothing. The second one runs every example of the skills on the sample
 files in `evals/files/`. `testpaths` in `pyproject.toml` only names `tests/`, so the main test suite does not collect
-`claude-plugin/tests/`. They run in a workflow of their own, `.github/workflows/claude-plugin.yml`.
+`agent-plugin/tests/`. They run in a workflow of their own, `.github/workflows/agent-plugin.yml`.
 
 These tests cannot say whether Claude picks the right skill, or tells the user about a problem. The test requests in
 `evals/` do that. They cost tokens, so they are run by hand: see [evals/README.md](evals/README.md).
@@ -102,7 +110,7 @@ this to `plugins` in `.claude-plugin/marketplace.json` of the marketplace, and a
   "source": {
     "source": "git-subdir",
     "url": "https://github.com/serapeum-org/pyramids-mesh.git",
-    "path": "claude-plugin",
+    "path": "agent-plugin",
     "ref": "VERSION"
   }
 }
@@ -127,7 +135,7 @@ and this repository can already use them, so there is nothing to create here.
 
 | Secret | Used by | Lasts |
 |---|---|---|
-| `CLAUDE_CODE_OAUTH_TOKEN` | `claude-plugin-evals.yml`, to run Claude with a Claude subscription | one year |
+| `CLAUDE_CODE_OAUTH_TOKEN` | `agent-plugin-evals.yml`, to run Claude with a Claude subscription | one year |
 | `MARKETPLACE_TOKEN` | The `marketplace` job in `pypi-release.yml`, to open the pull request in the marketplace | as long as it was given |
 
 The [README of the earthlens plugin](https://github.com/serapeum-org/earthlens/blob/main/plugin/README.md#secrets) says

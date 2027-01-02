@@ -34,7 +34,7 @@ prints nothing, install pyramids-mesh first. Then start Claude Code in your own 
 
 ```bash
 git clone --depth 1 --branch VERSION https://github.com/serapeum-org/pyramids-mesh.git
-claude --plugin-dir path/to/pyramids-mesh/claude-plugin
+claude --plugin-dir path/to/pyramids-mesh/agent-plugin
 ```
 
 Replace `VERSION` with that number, so that the plugin matches your pyramids-mesh. The plugin is loaded for that session
@@ -111,7 +111,7 @@ written for.
 
 The release of the plugin and its test requests on GitHub need two tokens, `MARKETPLACE_TOKEN` and
 `CLAUDE_CODE_OAUTH_TOKEN`. The
-[README of the plugin](https://github.com/serapeum-org/pyramids-mesh/blob/main/claude-plugin/README.md#secrets) says
+[README of the plugin](https://github.com/serapeum-org/pyramids-mesh/blob/main/agent-plugin/README.md#secrets) says
 what they are for.
 
 ## Problems

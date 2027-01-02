@@ -1,4 +1,4 @@
-"""Tests that the examples in the skills of the Claude Code plugin run, and that every skill is described."""
+"""Tests that the examples in the skills of the agent plugin run, and that every skill is described."""
 
 from __future__ import annotations
 

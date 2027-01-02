@@ -67,7 +67,7 @@ pixi install -e dev      # creates the dev environment
 pixi shell -e dev
 ```
 
-With [Claude Code](https://code.claude.com/docs), the plugin in [`claude-plugin/`](claude-plugin/README.md)
+With [Claude Code](https://code.claude.com/docs), the agent plugin in [`agent-plugin/`](agent-plugin/README.md)
 lets you ask for what you need from a mesh file in plain words.
 
 GDAL is **not** a dependency. The `pyramids-core` wheel vendors its own osgeo bindings, and

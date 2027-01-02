@@ -1,4 +1,4 @@
-"""Tests that the test requests of the Claude Code plugin name real skills, and that their checks work."""
+"""Tests that the test requests of the agent plugin name real skills, and that their checks work."""
 
 from __future__ import annotations
 

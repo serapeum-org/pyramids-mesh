@@ -1,6 +1,6 @@
-name: Claude Plugin - Tests
+name: Agent Plugin - Tests
 
-# The tests of the Claude Code plugin in `claude-plugin/`. They live in `claude-plugin/tests/`, outside
+# The tests of the agent plugin in `agent-plugin/`. They live in `agent-plugin/tests/`, outside
 # `tests/`, so a problem in the plugin turns only this workflow red.
 
 permissions:
@@ -10,24 +10,24 @@ on:
   # The tests run the examples of the skills, so a change in the package can make one of them wrong.
   pull_request:
     paths:
-      - "claude-plugin/**"
+      - "agent-plugin/**"
       - "docs/claude-code-plugin.md"
       - "src/**"
       - "pyproject.toml"
       - "pixi.lock"
-      - ".github/workflows/claude-plugin.yml"
-      - ".github/workflows/claude-plugin-evals.yml"
+      - ".github/workflows/agent-plugin.yml"
+      - ".github/workflows/agent-plugin-evals.yml"
       - ".github/workflows/pypi-release.yml"
   push:
     branches: [main]
     paths:
-      - "claude-plugin/**"
+      - "agent-plugin/**"
       - "docs/claude-code-plugin.md"
       - "src/**"
       - "pyproject.toml"
       - "pixi.lock"
-      - ".github/workflows/claude-plugin.yml"
-      - ".github/workflows/claude-plugin-evals.yml"
+      - ".github/workflows/agent-plugin.yml"
+      - ".github/workflows/agent-plugin-evals.yml"
       - ".github/workflows/pypi-release.yml"
   workflow_dispatch:
 
@@ -37,7 +37,7 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  claude-plugin:
+  agent-plugin:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
@@ -62,4 +62,4 @@ jobs:
           version: v0.84.2
 
       - name: Run the plugin tests
-        run: pixi run -e dev pytest claude-plugin/tests
+        run: pixi run -e dev pytest agent-plugin/tests

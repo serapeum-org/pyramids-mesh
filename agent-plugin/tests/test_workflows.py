@@ -1,4 +1,4 @@
-"""Tests that the workflows of the Claude Code plugin do what the plugin's pages say."""
+"""Tests that the workflows of the agent plugin do what the plugin's pages say."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ def _read(page: Path) -> str:
 def test_the_evals_workflow_runs_the_documented_commands():
     """The workflow has the groups, limits and web addresses of the README, and hides the token from pull requests."""
     readme = _read(_PLUGIN / "evals" / "README.md")
-    workflow = _read(_WORKFLOWS / "claude-plugin-evals.yml")
+    workflow = _read(_WORKFLOWS / "agent-plugin-evals.yml")
     groups = re.search(r"for TAG in (.+); do", workflow)
     assert groups
     assert groups.group(1).split() == re.findall(r"--tag ([\w-]+) ", readme) != []
@@ -48,7 +48,7 @@ def test_the_evals_workflow_has_the_documented_options():
     readme = _read(_PLUGIN / "evals" / "README.md")
     section = readme.split("\n## On GitHub\n")[1].split("\n## ")[0]
     documented = dict(re.findall(r"(?m)^\| `(\w+)` \| `?([^`|]+?)`? \|", section))
-    workflow = _read(_WORKFLOWS / "claude-plugin-evals.yml")
+    workflow = _read(_WORKFLOWS / "agent-plugin-evals.yml")
     # YAML reads the key `on` as `True`.
     options = yaml.safe_load(workflow)[True]["workflow_dispatch"]["inputs"]
     defaults = {
@@ -65,7 +65,7 @@ def test_the_evals_workflow_has_the_documented_options():
 
 def test_a_request_can_read_the_environment():
     """A case hides the folder that holds the plugin, so pyramids-mesh is installed beside it, not in it."""
-    workflow = _read(_WORKFLOWS / "claude-plugin-evals.yml")
+    workflow = _read(_WORKFLOWS / "agent-plugin-evals.yml")
     job = yaml.safe_load(workflow)["jobs"]["evals"]
     folder, environment = job["env"]["FOLDER"], job["env"]["ENVIRONMENT"]
     assert environment.startswith(f"{folder}/")
@@ -80,7 +80,7 @@ def test_a_request_can_read_the_environment():
 
 def test_every_secret_is_documented():
     """The README of the plugin has a row for each secret of the evals and of the marketplace job."""
-    evals = _read(_WORKFLOWS / "claude-plugin-evals.yml")
+    evals = _read(_WORKFLOWS / "agent-plugin-evals.yml")
     release = _read(_WORKFLOWS / "pypi-release.yml")
     used = re.findall(r"secrets\.(\w+)", evals + release.split("\n  marketplace:\n")[1])
     section = _read(_PLUGIN / "README.md").split("\n## Secrets\n")[-1].split("\n## ")[0]

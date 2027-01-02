@@ -46,7 +46,7 @@ costs less. `--case bed-level-raster` runs one request, and `--runs 1` runs it o
 **Requests without a shell** (`chat`):
 
 ```bash
-claude plugin eval claude-plugin --tag chat --scaffold --no-publish --max-cost-usd 4 --model claude-sonnet-5-6
+claude plugin eval agent-plugin --tag chat --scaffold --no-publish --max-cost-usd 4 --model claude-sonnet-5-6
 ```
 
 **Requests with a shell** (`live`). These run in a sandbox, which hides your home folder, `/tmp`, `/var/tmp` and
@@ -64,7 +64,7 @@ pixi install --frozen -e default --manifest-path /srv/pyramids-mesh-eval/install
 cd /srv/pyramids-mesh-eval/repo
 export TMPDIR=/srv/pyramids-mesh-eval/tmp
 export PATH="/srv/pyramids-mesh-eval/install/.pixi/envs/default/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
-claude plugin eval claude-plugin --tag live --scaffold --no-publish --max-cost-usd 6 \
+claude plugin eval agent-plugin --tag live --scaffold --no-publish --max-cost-usd 6 \
     --model claude-sonnet-5-6 --allow-tools Bash Write
 ```
 
@@ -86,24 +86,24 @@ and the test is worth nothing. Open the environment again afterwards with `chmod
 ```bash
 chmod 000 /srv/pyramids-mesh-eval/install/.pixi/envs/default
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
-claude plugin eval claude-plugin --tag not-installed --scaffold --no-publish --max-cost-usd 4 \
+claude plugin eval agent-plugin --tag not-installed --scaffold --no-publish --max-cost-usd 4 \
     --model claude-sonnet-5-6 --allow-tools Bash Write \
     "WebFetch(domain:pypi.org)" \
     "WebFetch(domain:files.pythonhosted.org)"
 ```
 
-Results go to `claude-plugin/evals/results/`, which git ignores.
+Results go to `agent-plugin/evals/results/`, which git ignores.
 
 ## On GitHub
 
-The workflow [`Claude Plugin - Evals`](../../.github/workflows/claude-plugin-evals.yml) runs the three groups when you
+The workflow [`Agent Plugin - Evals`](../../.github/workflows/agent-plugin-evals.yml) runs the three groups when you
 start it, in the Actions tab or in a terminal. It needs no prepared computer, so it is the usual way to check a change
 of a skill before the merge.
 
 ```bash
-gh workflow run claude-plugin-evals.yml
-gh workflow run claude-plugin-evals.yml -f case='bed-level-raster' -f runs=1
-gh workflow run claude-plugin-evals.yml -f branch='fix/my-change' -f model=claude-opus-5-6
+gh workflow run agent-plugin-evals.yml
+gh workflow run agent-plugin-evals.yml -f case='bed-level-raster' -f runs=1
+gh workflow run agent-plugin-evals.yml -f branch='fix/my-change' -f model=claude-opus-5-6
 ```
 
 | Option | Default | Meaning |

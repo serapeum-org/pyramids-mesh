@@ -1,4 +1,4 @@
-"""Tests that the Claude Code plugin is released together with pyramids-mesh."""
+"""Tests that the agent plugin is released together with pyramids-mesh."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from pathlib import Path
 import yaml
 
 _ROOT = Path(__file__).resolve().parents[2]
-_MANIFEST = "claude-plugin/.claude-plugin/plugin.json"
+_MANIFEST = "agent-plugin/.claude-plugin/plugin.json"
 
 
 def test_a_release_bumps_the_plugin_version():
