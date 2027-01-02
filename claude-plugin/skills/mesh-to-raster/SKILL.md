@@ -43,6 +43,8 @@ pyramids mesh export dataset minimal.2dm bed.tif --var node_z --cell-size 0.5 --
   bounds and the number of cells give an idea.
 - **`--epsg` names the CRS of the coordinates that the mesh has. It does not move them.** For another CRS, reproject the
   raster afterwards.
+- **Each raster cell takes the nearest value, but only within two cell sizes.** So a cell much smaller than the distance
+  between the nodes leaves holes inside the mesh, and no command says so. Step 3 finds them.
 - The command refuses to replace a file. Ask before you add `--overwrite`.
 - The command does not make a folder. Without the folder of the output, it only says `Failed to save`, so make the
   folder first.
@@ -61,7 +63,35 @@ pyramids mesh export dataset step.nc depth.tif --var "WATER DEPTH" --cell-size 0
 ```bash
 pyramids raster info bed.tif
 pyramids raster stats bed.tif --exact
+pyramids raster count-domain-cells bed.tif
 ```
 
-Report the CRS and where it came from, the grid, the range of the values, and the time step. Cells outside the mesh
-hold no data.
+The last command counts the cells with data. Compare it with the number of cells that the mesh covers, which is its area
+divided by the area of one cell. Put your own cell size in place of `0.5`:
+
+```python
+from pyramids.netcdf.ugrid import MeshDataset
+
+print(MeshDataset.read_file("minimal.2dm").mesh.face_areas.sum() / 0.5**2)
+```
+
+- **Clearly fewer cells have data:** there are holes inside the mesh. Dry cells without a value count as holes too.
+- **A few more:** cells just outside the mesh were filled. That is normal.
+
+Report the CRS and where it came from, the grid, the range of the values, the time step, and any holes.
+
+## 4. If there are holes
+
+Take larger cells, or fill the holes from the values around them:
+
+```bash
+pyramids mesh inspect bounding-polygon minimal.2dm outline.gpkg
+pyramids mesh export dataset minimal.2dm full.tif --var node_z --cell-size 0.1 --method linear
+pyramids raster crop full.tif fine.tif --vector outline.gpkg
+pyramids raster edit-info fine.tif --crs 28992
+```
+
+- `--method linear` also fills hollows in the edge of the mesh, so the outline cuts those off.
+- **Leave `--epsg` out here, and name the CRS last.** Otherwise `crop` stops with `does not overlap`. Leave the last
+  command out if the file has a CRS, or if the user named none.
+- Do not use `linear` for classes such as `material`, because it mixes their numbers. Take larger cells for them.

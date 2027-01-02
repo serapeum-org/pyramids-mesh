@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from pyramids.dataset import Dataset
 from pyramids.netcdf.ugrid import MeshDataset, mesh_drivers
 
 _PLUGIN = Path(__file__).resolve().parents[1]
@@ -81,6 +82,11 @@ def test_the_examples_run(page, tmp_path, monkeypatch):
             step, cwd=tmp_path, capture_output=True, text=True, check=False
         )
         assert done.returncode == 0, f"{step[1:]}\n{done.stderr}"
+    # The sample meshes fill their bounds, so an empty cell of a raster is a hole in the mesh.
+    for path in tmp_path.glob("*.tif"):
+        raster = Dataset.read_file(path).raster
+        band = raster.GetRasterBand(1)
+        assert (band.ReadAsArray() != band.GetNoDataValue()).all(), path.name
 
 
 @pytest.mark.parametrize("skill", ["inspect-mesh", "mesh-to-raster"])
@@ -99,7 +105,7 @@ def test_the_check_finds_a_crs_without_an_epsg_code(skill, tmp_path):
     (tmp_path / "local.mesh").write_text("\n".join([header, *lines]), "utf-8")
     assert MeshDataset.read_file(tmp_path / "local.mesh").epsg is None
     page = _PLUGIN / "skills" / skill / "SKILL.md"
-    checks = [step for step in _steps(page) if step[1] == "-c"]
+    checks = [step for step in _steps(page) if "crs_wkt" in step[2]]
     assert len(checks) == 1
     command = [*checks[0][:2], checks[0][2].replace("minimal.2dm", "local.mesh")]
     done = subprocess.run(
