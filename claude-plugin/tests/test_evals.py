@@ -80,6 +80,7 @@ def test_a_request_is_complete(case):
         assert not _GATED.intersection(prompt["allowed_tools"])
     assert list(case.glob("graders/*.md"))
     settings = case / "case.yaml"
+    assert settings.is_file() or prompt["tags"] == ["chat"]
     if settings.is_file():
         read = yaml.safe_load(settings.read_text(encoding="utf-8"))
         assert read["name"] == case.name
