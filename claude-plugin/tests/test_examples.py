@@ -131,9 +131,10 @@ def test_the_skill_names_the_formats_that_hold_a_mesh(tmp_path):
     assert sentence
     named = set(re.findall(r"`([\w-]+)`", sentence.group(1)))
     mesh = MeshDataset.read_file(_PLUGIN / "evals" / "files" / "minimal.slf")
+    mesh.spatial.set_crs(epsg=28992)
     drivers = mesh_drivers()
     writers = {name for name in drivers if "write_mesh" in drivers[name].capabilities}
-    hold_a_mesh = set()
+    hold_a_mesh, keep_the_crs = set(), set()
     for name in writers:
         path = tmp_path / f"{name}{drivers[name].suffixes[0]}"
         mesh.io.to_file(path, driver=name)
@@ -144,7 +145,9 @@ def test_the_skill_names_the_formats_that_hold_a_mesh(tmp_path):
             read = MeshDataset.read_file(path, driver=name)
             assert (read.n_node, read.n_face) == (mesh.n_node, mesh.n_face), name
             hold_a_mesh.add(name)
+            keep_the_crs |= {name} if read.epsg == 28992 else set()
     assert named == hold_a_mesh
+    assert re.findall(r"only `([\w-]+)` keeps the CRS", skill) == sorted(keep_the_crs)
     # The others are in the skill too, with what they write in place of a mesh.
     assert {name for name in writers - named if f"`{name}`" not in skill} == set()
 
