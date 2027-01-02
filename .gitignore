@@ -112,6 +112,9 @@ build_artifacts
 *.pptx
 conda/
 
+# Local runs of the Claude Code plugin's test requests write their results here
+claude-plugin/evals/results/
+
 # Review / scratch artifacts
 pr-diff-review-*.md
 

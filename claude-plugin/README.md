@@ -1,0 +1,65 @@
+# pyramids-mesh plugin for Claude Code
+
+Ask for what you need from a mesh file in plain words. The plugin tells Claude how to read, check and convert the mesh
+files and results of hydraulic and hydrodynamic models with
+[pyramids-mesh](https://github.com/serapeum-org/pyramids-mesh).
+
+This is a plugin for [Claude Code](https://code.claude.com/docs). pyramids-mesh is also a plugin of pyramids, because it
+registers its drivers in `pyramids.mesh_drivers`. That is something else, so this folder is called `claude-plugin/`.
+
+## Requirements
+
+- Claude Code
+- Python 3.11 or newer, with a pyramids-mesh at least as new as the plugin
+
+## Try it from a local checkout
+
+```bash
+pixi run -e dev claude --plugin-dir ./claude-plugin
+```
+
+`pixi run` gives Claude the pyramids-mesh of the same checkout. The skills describe that one, and it can be ahead of the
+last release. The plugin is loaded for that session only. Then ask for something, for example:
+
+> Make a GeoTIFF of the bed level in minimal.2dm with cells of 0.5 m.
+
+Claude picks the skill for your request. You can also start one yourself:
+
+| Skill | What it does |
+|---|---|
+| `/pyramids-mesh:mesh-to-raster` | Makes a GeoTIFF from a variable of a mesh |
+
+## Layout
+
+```
+claude-plugin/
+  .claude-plugin/plugin.json      name, version (set by the release) and description
+  README.md                       this file
+  skills/<name>/SKILL.md          one folder per skill, with its instructions
+  skills/<name>/references/       longer guides, which Claude opens only when it needs them
+  skills/<name>/scripts/          small scripts that a skill runs
+  evals/                          test requests, and files/ with their sample data
+  tests/                          pytest: the version, and the examples of the skills
+```
+
+The folder is at the top of the repository and not in `src/`, so it is in neither the wheel nor the sdist.
+
+## Check a change
+
+```bash
+claude plugin validate claude-plugin --strict
+pixi run -e dev pytest claude-plugin/tests
+```
+
+The first command checks the format and costs nothing. `testpaths` in `pyproject.toml` only names `tests/`, so the main
+test suite does not collect `claude-plugin/tests/`.
+
+## Release
+
+The plugin is released together with pyramids-mesh and has the same version number. Claude Code offers an update when
+the version in `plugin.json` changes, so commitizen bumps it with every release: `version_files` in `pyproject.toml`
+names the file.
+
+## License
+
+GPL-3.0-only, the same as pyramids-mesh.
