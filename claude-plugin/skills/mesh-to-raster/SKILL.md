@@ -35,6 +35,8 @@ pyramids mesh export dataset minimal.2dm bed.tif --var node_z --cell-size 0.5 --
 - **`--epsg` names the CRS of the coordinates that the mesh has. It does not move them.** For another CRS, reproject the
   raster afterwards.
 - The command refuses to replace a file. Ask before you add `--overwrite`.
+- The command does not make a folder. Without the folder of the output, it only says `Failed to save`, so make the
+  folder first.
 
 **With time steps, the raster holds only the first one,** and no command says so. For another one, cut it out first.
 `--index` counts from 0:

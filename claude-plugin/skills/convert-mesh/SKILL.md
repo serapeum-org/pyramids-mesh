@@ -16,7 +16,8 @@ The names of the commands mislead, so take the command from this table:
 `pyramids mesh convert` does not change the mesh format. For a raster, use the `mesh-to-raster` skill. If the
 `pyramids` command is missing, or no installed driver reads the file, use the `install-pyramids-mesh` skill.
 
-Every command refuses to replace a file. **Ask before you add `--overwrite`.**
+Every command refuses to replace a file. **Ask before you add `--overwrite`.** No command makes a folder, so make the
+folder of the output first.
 
 ## Another mesh format
 

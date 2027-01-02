@@ -57,8 +57,12 @@ claude plugin validate claude-plugin --strict
 pixi run -e dev pytest claude-plugin/tests
 ```
 
-The first command checks the format and costs nothing. `testpaths` in `pyproject.toml` only names `tests/`, so the main
-test suite does not collect `claude-plugin/tests/`.
+The first command checks the format and costs nothing. The second one runs every example of the skills on the sample
+files in `evals/files/`. `testpaths` in `pyproject.toml` only names `tests/`, so the main test suite does not collect
+`claude-plugin/tests/`. They run in a workflow of their own, `.github/workflows/claude-plugin.yml`.
+
+These tests cannot say whether Claude picks the right skill, or tells the user about a problem. The test requests in
+`evals/` do that. They cost tokens, so they are run by hand: see [evals/README.md](evals/README.md).
 
 ## Release
 

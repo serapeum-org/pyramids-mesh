@@ -12,7 +12,7 @@ pyramids-mesh has no command of its own. It adds mesh formats to the `pyramids` 
 - Never install into the system Python. Never use `sudo`, `--user` or `--break-system-packages`.
 - **The package is `pyramids-mesh`, and it is on PyPI.** It installs `pyramids-core`, which has the `pyramids` command.
   Never install `pyramids`: that is another project.
-- Do not read the mesh file in another way because pyramids-mesh is missing.
+- Do not read or convert the mesh file in another way because pyramids-mesh is missing.
 
 ## 1. Find the environment
 
