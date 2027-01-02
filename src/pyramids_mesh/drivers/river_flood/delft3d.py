@@ -566,8 +566,8 @@ class _DeltaresReader:
 
         1. **Explicit x/y.** The ``node_coordinates`` attribute lists an x and a y array,
            told from the branch index and offset in the same list by their horizontal axis
-           (``_axis_of``: a projected or geographic x/y standard name, or -- on a CRS-less
-           file -- an ``axis`` role).
+           (`_axis_of`: a projected or geographic x/y standard name, or -- on a CRS-less
+           file -- an `axis` role).
         2. **Branch + offset.** The ``node_coordinates`` attribute lists only a branch
            index and an along-branch offset; the x/y must be reconstructed by linear
            referencing each node's offset along its branch's polyline geometry, which the
@@ -614,8 +614,8 @@ class _DeltaresReader:
         ``node_coordinates`` attribute that references only the branch index and offset.
         When present, those arrays are the authoritative node geometry and are preferred
         over reconstruction. Only node arrays belonging to the discretisation are
-        considered -- an array is matched by its horizontal axis (``_axis_of``: a projected
-        or geographic x/y standard name, or an ``axis`` role on a CRS-less file), a name
+        considered -- an array is matched by its horizontal axis (`_axis_of`: a projected
+        or geographic x/y standard name, or an `axis` role on a CRS-less file), a name
         beginning with the topology's own name and an underscore (so a sibling topology
         such as ``mesh1d2d`` is not matched), and a ``node`` role in the name (so an edge
         or face coordinate is never mistaken for a node one).
@@ -1116,8 +1116,8 @@ def _xy_by_standard_name(group, names: list):
     """Return the x and y arrays among ``names``, picked by their horizontal axis.
 
     The ``node_coordinates`` list mixes geometry with the branch index and offset; the x
-    and y are the entries whose horizontal axis ``_axis_of`` resolves to ``X`` / ``Y`` --
-    a projected or geographic x/y standard name, or, on a CRS-less file, an ``axis`` role.
+    and y are the entries whose horizontal axis `_axis_of` resolves to `X` / `Y` --
+    a projected or geographic x/y standard name, or, on a CRS-less file, an `axis` role.
 
     Args:
         group: The NetCDF root group.
