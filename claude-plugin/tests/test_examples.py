@@ -1,0 +1,99 @@
+"""Tests that the examples in the skills of the Claude Code plugin run, and that every skill is described."""
+
+from __future__ import annotations
+
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import sysconfig
+from pathlib import Path
+
+import pytest
+import yaml
+
+_PLUGIN = Path(__file__).resolve().parents[1]
+_SKILLS = sorted(_PLUGIN.glob("skills/*/SKILL.md"))
+_PAGES = sorted(_PLUGIN.glob("skills/**/*.md"))
+_BLOCK = re.compile(r"(?ms)^```(python|bash)\n(.*?)^```$")
+#: The programs whose commands are run. Other ones, such as pip and uv, are left out.
+_PROGRAMS = ("pyramids",)
+#: The folder of the programs that were installed with the Python of the tests.
+_BIN = sysconfig.get_path("scripts")
+
+
+def _steps(page: Path) -> list[list[str]]:
+    """Return the examples of a page as commands, in the order of the page.
+
+    Args:
+        page: A skill, or one of its guides.
+
+    Returns:
+        One command per Python block, and one per line of a bash block that starts with a
+        program in `_PROGRAMS`. A line that a backslash splits counts as one line.
+    """
+    steps = []
+    for language, code in _BLOCK.findall(page.read_text(encoding="utf-8")):
+        if language == "python":
+            steps.append([sys.executable, "-c", code])
+        else:
+            lines = code.replace("\\\n", " ").splitlines()
+            words = [shlex.split(line, comments=True) for line in lines]
+            steps += [
+                [shutil.which(name, path=_BIN) or name, *rest]
+                for name, *rest in filter(None, words)
+                if name in _PROGRAMS
+            ]
+    return steps
+
+
+def test_the_examples_are_read_from_a_page(tmp_path):
+    """Both kinds of block are read, a split line is joined, and other programs are left out."""
+    page = tmp_path / "page.md"
+    text = (
+        "```bash\npip install x\npyramids mesh info \\\n    a.2dm  # note\n```\n\n"
+        "```python\nprint(1)\n```\n\n```\npyramids not a block with a language\n```\n"
+    )
+    page.write_text(text, encoding="utf-8")
+    first, second = _steps(page)
+    assert Path(first[0]).stem == "pyramids"
+    assert first[1:] == ["mesh", "info", "a.2dm"]
+    assert second == [sys.executable, "-c", "print(1)\n"]
+
+
+def test_there_are_examples():
+    """The test below would pass without any example, so make sure that each skill has one."""
+    assert _SKILLS
+    assert [skill.parent.name for skill in _SKILLS if not _steps(skill)] == []
+
+
+@pytest.mark.parametrize(
+    "page", _PAGES, ids=lambda page: f"{page.parent.name}-{page.stem}"
+)
+def test_the_examples_run(page, tmp_path, monkeypatch):
+    """All examples of a page run in order, in one folder with the sample files of the test requests."""
+    shutil.copytree(_PLUGIN / "evals" / "files", tmp_path, dirs_exist_ok=True)
+    monkeypatch.setenv("MPLBACKEND", "Agg")
+    for step in _steps(page):
+        done = subprocess.run(
+            step, cwd=tmp_path, capture_output=True, text=True, check=False
+        )
+        assert done.returncode == 0, f"{step[1:]}\n{done.stderr}"
+
+
+def test_every_skill_is_documented():
+    """The README names every skill."""
+    readme = (_PLUGIN / "README.md").read_text(encoding="utf-8")
+    names = {skill.parent.name for skill in _SKILLS}
+    assert names
+    assert {name for name in names if f"`/pyramids-mesh:{name}`" not in readme} == set()
+
+
+def test_the_descriptions_are_not_cut():
+    """Claude Code cuts a description after 1,536 characters, and all skills of a user share a budget."""
+    headers = [skill.read_text(encoding="utf-8").split("---\n")[1] for skill in _SKILLS]
+    lengths = [len(yaml.safe_load(header)["description"]) for header in headers]
+    assert lengths
+    assert max(lengths) <= 1536
+    assert sum(lengths) <= 3000
