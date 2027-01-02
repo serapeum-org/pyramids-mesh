@@ -91,6 +91,38 @@ claude plugin eval claude-plugin --tag not-installed --scaffold --no-publish --m
 
 Results go to `claude-plugin/evals/results/`, which git ignores.
 
+## On GitHub
+
+The workflow [`Claude Plugin - Evals`](../../.github/workflows/claude-plugin-evals.yml) runs the three groups when you
+start it, in the Actions tab or in a terminal. It needs no prepared computer, so it is the usual way to check a change
+of a skill before the merge.
+
+```bash
+gh workflow run claude-plugin-evals.yml
+gh workflow run claude-plugin-evals.yml -f case='bed-level-raster' -f runs=1
+gh workflow run claude-plugin-evals.yml -f branch='fix/my-change' -f model=claude-opus-5-6
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `branch` | `main` | The branch of this repository to test: its plugin, its requests and its pyramids-mesh |
+| `case` | `*` | One request, or a pattern such as `install*`. `*` is the only wildcard |
+| `model` | `claude-sonnet-5-6` | The model that does the work, also `claude-opus-5-6` or `claude-haiku-5-5` |
+| `runs` | 3 | Runs per request |
+
+- Claude Haiku 5.5 always judges the checks of the wording, so the judge stays the same when you try another model.
+- In the Actions tab, an empty `branch` tests the branch that is selected in the menu above it.
+- One run can wait for another, and a third start cancels the waiting one.
+- A new workflow can only be started after it is on `main`.
+- The workflow leaves out the comparison without the plugin, and has the cost limits of the commands above.
+- The job fails when a request scores below 1.0. The results are gone with the runner, so the log shows the result of
+  every check, and the answer that failed a check of the wording.
+- A pull request that changes the workflow file runs it up to the sandbox, without the token and without cost. That
+  shows whether pyramids-mesh works in the sandbox.
+
+The workflow needs a login for Claude, in the secret `CLAUDE_CODE_OAUTH_TOKEN`. [Secrets](../README.md#secrets) says
+more about it. The runs count against the limits of that subscription. At a limit, the requests score 0.
+
 ## What it costs
 
 In earthlens, one `chat` run with Claude Sonnet 5.6 cost 0.05 to 0.12 USD at list price, and a run with a shell more.

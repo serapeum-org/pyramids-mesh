@@ -70,6 +70,19 @@ The plugin is released together with pyramids-mesh and has the same version numb
 the version in `plugin.json` changes, so commitizen bumps it with every release: `version_files` in `pyproject.toml`
 names the file.
 
+## Secrets
+
+The workflows of the plugin need a token that GitHub does not provide by itself. It is a secret of the organization
+`serapeum-org`, and this repository can already use it, so there is nothing to create here.
+
+| Secret | Used by | Lasts |
+|---|---|---|
+| `CLAUDE_CODE_OAUTH_TOKEN` | `claude-plugin-evals.yml`, to run Claude with a Claude subscription | one year |
+
+The [README of the earthlens plugin](https://github.com/serapeum-org/earthlens/blob/main/plugin/README.md#secrets) says
+what the token may do, and how to create and renew it. Everybody who can push to this repository can use it in a
+workflow. Never put a token in a file, an issue or a chat.
+
 ## License
 
 GPL-3.0-only, the same as pyramids-mesh.
