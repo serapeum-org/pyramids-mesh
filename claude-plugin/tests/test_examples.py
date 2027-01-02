@@ -78,7 +78,11 @@ def test_there_are_examples():
     "page", _PAGES, ids=lambda page: f"{page.parent.name}-{page.stem}"
 )
 def test_the_examples_run(page, tmp_path, monkeypatch):
-    """All examples of a page run in order, in one folder with the sample files of the test requests."""
+    """All examples of a page run in order, in one folder with the sample files of the test requests.
+
+    Most traps of these commands end with 0, so the files they write are checked as well: a vector file
+    has the variable that was asked for, at the right time step, and a raster has no hole.
+    """
     shutil.copytree(_PLUGIN / "evals" / "files", tmp_path, dirs_exist_ok=True)
     monkeypatch.setenv("MPLBACKEND", "Agg")
     for step in _steps(page):
