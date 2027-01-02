@@ -592,7 +592,7 @@ class _DeltaresReader:
                 arrays, and none can be reconstructed from the branch geometry.
         """
         names = _split(topo.get("node_coordinates"))
-        node_x, node_y = _xy_by_standard_name(group, names)
+        node_x, node_y = _xy_by_axis(group, names)
         if node_x is not None and node_y is not None:
             return node_x, node_y
         node_x, node_y = self._xy_from_sibling_arrays(group, topo_name)
@@ -1112,7 +1112,7 @@ class _DeltaresReader:
         return wkt
 
 
-def _xy_by_standard_name(group, names: list):
+def _xy_by_axis(group, names: list):
     """Return the x and y arrays among ``names``, picked by their horizontal axis.
 
     The ``node_coordinates`` list mixes geometry with the branch index and offset; the x
@@ -1270,7 +1270,7 @@ def _geometry_vertex_xy(group, coordinate_names: list):
         tuple[np.ndarray, np.ndarray] | None: The vertex x and y, or ``None`` on a partial
             standard-name match.
     """
-    geom_x, geom_y = _xy_by_standard_name(group, coordinate_names)
+    geom_x, geom_y = _xy_by_axis(group, coordinate_names)
     if geom_x is not None and geom_y is not None:
         return geom_x, geom_y
     if geom_x is not None or geom_y is not None:
