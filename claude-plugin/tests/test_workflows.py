@@ -12,7 +12,14 @@ _WORKFLOWS = _PLUGIN.parent / ".github" / "workflows"
 
 
 def _read(page: Path) -> str:
-    """Return the text of a page or a workflow."""
+    """Return the text of a page or a workflow.
+
+    Args:
+        page: A README, or a workflow file.
+
+    Returns:
+        The whole text, read as UTF-8.
+    """
     return page.read_text(encoding="utf-8")
 
 

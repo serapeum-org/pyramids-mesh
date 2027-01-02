@@ -50,7 +50,14 @@ def _pattern(case: str, check: str) -> str:
 
 
 def _skill_call(name: str) -> str:
-    """Return the input of the Skill tool for a skill of this plugin, as the record has it."""
+    """Return the input of the Skill tool for a skill of this plugin, as the record has it.
+
+    Args:
+        name: The name of the skill, without the name of the plugin.
+
+    Returns:
+        The input as JSON, with the skill named as `pyramids-mesh:<name>`.
+    """
     return f'{{"skill": "pyramids-mesh:{name}"}}'
 
 
@@ -76,7 +83,13 @@ def test_a_request_is_complete(case):
     if settings.is_file():
         read = yaml.safe_load(settings.read_text(encoding="utf-8"))
         assert read["name"] == case.name
-        assert (case / read["context"]["scaffold_script"]).is_file()
+        script = case / read["context"]["scaffold_script"]
+        # A request without its file starts in an empty folder, and the run is paid for nothing.
+        copied = re.findall(r"/files/([\w.-]+)", script.read_text(encoding="utf-8"))
+        assert copied
+        for name in copied:
+            assert (_EVALS / "files" / name).is_file()
+            assert name in text
 
 
 @pytest.mark.parametrize(
