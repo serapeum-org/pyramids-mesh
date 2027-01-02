@@ -5,8 +5,9 @@ description: Say what is in a mesh file of a hydraulic or hydrodynamic model, an
 
 # Say what is in a mesh file
 
-If the `pyramids` command is missing, or it says that no installed driver reads the file, use the
-`install-pyramids-mesh` skill.
+If the `pyramids` command is missing, or it says that no installed driver reads the file, stop and use the
+`install-pyramids-mesh` skill. **Do not read the text of the file in its place, not even of a short one.** Counting by
+hand goes wrong in a real mesh, and it hides from the user that the package is missing.
 
 ## 1. Read the file
 
