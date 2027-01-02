@@ -97,7 +97,6 @@ This repository uses [Pixi](https://pixi.sh/) for environment management.
 
 ```bash
 pixi run main          # main test suite (excludes plot tests)
-pixi run plot          # plot/visualization tests
 pixi run test-all      # everything, with a terminal coverage report
 pixi run notebooks     # validate example notebooks
 pre-commit run --all-files

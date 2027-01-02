@@ -39,15 +39,9 @@ feature of this package. Report it upstream rather than duplicating it here.
 
 ## Status
 
-`0.1.0` is the repository scaffold — packaging, CI, docs, and the import contract that pins
-`import pyramids` first so the vendored osgeo bindings are active before anything else loads. The
-public surface is empty; `pyramids_mesh.__version__` is all it exports.
-
-```python
->>> import pyramids_mesh
->>> pyramids_mesh.__version__
-'0.1.0'
-```
+Released on [PyPI](https://pypi.org/project/pyramids-mesh/) as `pyramids-mesh`. The
+[supported formats](reference/supported-formats.md) page lists the drivers, and the
+[change log](change-log.md) what each release adds.
 
 ## Where to next
 
