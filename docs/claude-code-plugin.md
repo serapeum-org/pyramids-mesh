@@ -13,8 +13,8 @@ This is a plugin for Claude Code. pyramids-mesh is also a plugin of pyramids, be
 ## What you need
 
 - Claude Code
-- Python 3.11 or newer. If pyramids-mesh is missing or older than the plugin, Claude offers to install or upgrade it in
-  your project's environment
+- Python 3.11 or newer. If pyramids-mesh is missing, or too old to read your file, Claude offers to install or upgrade
+  it in your project's environment
 
 ## Install
 
@@ -70,7 +70,7 @@ Claude picks the skill for your request. You can also start one yourself:
 
 ## When Claude asks first
 
-- **pyramids-mesh is missing or too old.** Claude names the command that installs it, and waits.
+- **pyramids-mesh is missing, or too old to read your file.** Claude names the command that installs it, and waits.
 - **A raster has no cell size.** Claude suggests one that fits the mesh.
 - **A file would be replaced.** The commands refuse to do that, and Claude asks before it allows it.
 - **Results have no mesh.** Some files hold values only, such as an SMS `.dat` file. Claude asks for the mesh file.
