@@ -1529,10 +1529,10 @@ def test_a_geographic_1d_mesh_reads_back(tmp_path):
     """#267: a 1D mesh in longitude/latitude writes and reads back with its node x/y.
 
     `pyramids-core`'s CF writer tags a geographic mesh's node coordinates with the
-    ``longitude`` / ``latitude`` standard name (and ``axis`` ``X`` / ``Y``), not the
-    projected ``projection_x_coordinate`` names. The reader now recognises either, so an
+    `longitude` / `latitude` standard name (and `axis` `X` / `Y`), not the
+    projected `projection_x_coordinate` names. The reader now recognises either, so an
     EPSG:4326 file -- written without error by the same driver -- round-trips instead of
-    raising ``FileFormatNotSupportedError``.
+    raising `FileFormatNotSupportedError`.
     """
     node_x = np.array([4.88, 4.90, 4.92])
     node_y = np.array([52.08, 52.09, 52.10])
@@ -1554,11 +1554,11 @@ def test_a_geographic_1d_mesh_reads_back(tmp_path):
 def test_a_crs_less_1d_mesh_reads_back(tmp_path):
     """#267: a 1D mesh with no CRS (axis-only node coordinates) reads back.
 
-    A mesh written without a CRS carries node coordinates tagged only with the ``axis``
-    role (``X`` / ``Y``) and no standard name (`pyramids-core`'s CF writer). The reader now
-    falls back to that ``axis`` role, so such a file round-trips with its node x/y intact
-    and no CRS. (``MeshDataset.from_mesh1d`` cannot emit a CRS-less file -- it requires an
-    EPSG -- so the fixture is built through the low-level ``Mesh1d`` with ``crs=None``.)
+    A mesh written without a CRS carries node coordinates tagged only with the `axis`
+    role (`X` / `Y`) and no standard name (`pyramids-core`'s CF writer). The reader now
+    falls back to that `axis` role, so such a file round-trips with its node x/y intact
+    and no CRS. (`MeshDataset.from_mesh1d` cannot emit a CRS-less file -- it requires an
+    EPSG -- so the fixture is built through the low-level `Mesh1d` with `crs=None`.)
     """
     node_x = np.array([4.88, 4.90, 4.92])
     node_y = np.array([52.08, 52.09, 52.10])
@@ -1578,8 +1578,8 @@ def test_a_reprojected_network_reads_back_in_geographic(tmp_path):
     """#267: the Korte Woerden network, reprojected to EPSG:4326, writes and reads back.
 
     Reprojecting a real projected 1D network to geographic and writing it yields a file
-    whose node coordinates carry the ``longitude`` / ``latitude`` standard name. The reader
-    reads it back with the same node coordinates and ``epsg == 4326``, and it does not carry
+    whose node coordinates carry the `longitude` / `latitude` standard name. The reader
+    reads it back with the same node coordinates and `epsg == 4326`, and it does not carry
     the longitude/latitude arrays as node data -- only the branch index and offset remain
     node variables (the reader's node-attribute filter now excludes a geographic coordinate
     too).
@@ -1612,12 +1612,12 @@ def test_a_reprojected_network_reads_back_in_geographic(tmp_path):
     ],
 )
 def test_axis_of_classifies_a_horizontal_coordinate(attrs, expected):
-    """#267: ``_axis_of`` maps a coordinate array to ``"X"`` / ``"Y"`` or ``None``.
+    """#267: `_axis_of` maps a coordinate array to `"X"` / `"Y"` or `None`.
 
     The projected and geographic standard names both resolve to their axis, and a CRS-less
-    array carrying only an ``axis`` role resolves by that role. An array with neither a
+    array carrying only an `axis` role resolves by that role. An array with neither a
     known standard name nor an X/Y axis -- including a branch index that carries its own
-    standard name next to a stray axis -- resolves to ``None``, so it is read as node data
+    standard name next to a stray axis -- resolves to `None`, so it is read as node data
     and a file that names no real x/y still raises "no x/y node coordinates".
     """
     assert _axis_of(_Array(attrs=attrs)) == expected

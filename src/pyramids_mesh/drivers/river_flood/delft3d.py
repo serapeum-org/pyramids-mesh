@@ -561,21 +561,21 @@ class _DeltaresReader:
     ) -> tuple[np.ndarray, np.ndarray]:
         """Return the discretisation's node x and y coordinates.
 
-        A ``mesh1d`` discretisation positions its nodes in one of two ways, and modern
+        A `mesh1d` discretisation positions its nodes in one of two ways, and modern
         Delft3D FM / D-HYDRO files use the second far more often than the first:
 
-        1. **Explicit x/y.** The ``node_coordinates`` attribute lists an x and a y array,
+        1. **Explicit x/y.** The `node_coordinates` attribute lists an x and a y array,
            told from the branch index and offset in the same list by their horizontal axis
            (`_axis_of`: a projected or geographic x/y standard name, or -- on a CRS-less
            file -- an `axis` role).
-        2. **Branch + offset.** The ``node_coordinates`` attribute lists only a branch
+        2. **Branch + offset.** The `node_coordinates` attribute lists only a branch
            index and an along-branch offset; the x/y must be reconstructed by linear
            referencing each node's offset along its branch's polyline geometry, which the
-           coordinate-space ``network`` carries (``edge_geometry``).
+           coordinate-space `network` carries (`edge_geometry`).
 
         Three sources are tried in order of fidelity: the x/y named by the topology
-        (case 1); failing that, explicit ``<mesh1d>_node_x`` / ``_node_y`` arrays that are
-        present in the file but not referenced by ``node_coordinates`` (a common D-HYDRO
+        (case 1); failing that, explicit `<mesh1d>_node_x` / `_node_y` arrays that are
+        present in the file but not referenced by `node_coordinates` (a common D-HYDRO
         shape); failing that, reconstruction from the branch index and offset (case 2).
 
         Args:
@@ -610,14 +610,14 @@ class _DeltaresReader:
     def _xy_from_sibling_arrays(self, group, topo_name: str):
         """Return explicit node x/y arrays present in the file but not named by the topology.
 
-        D-HYDRO often writes ``<mesh1d>_node_x`` / ``_node_y`` alongside a
-        ``node_coordinates`` attribute that references only the branch index and offset.
+        D-HYDRO often writes `<mesh1d>_node_x` / `_node_y` alongside a
+        `node_coordinates` attribute that references only the branch index and offset.
         When present, those arrays are the authoritative node geometry and are preferred
         over reconstruction. Only node arrays belonging to the discretisation are
         considered -- an array is matched by its horizontal axis (`_axis_of`: a projected
         or geographic x/y standard name, or an `axis` role on a CRS-less file), a name
         beginning with the topology's own name and an underscore (so a sibling topology
-        such as ``mesh1d2d`` is not matched), and a ``node`` role in the name (so an edge
+        such as `mesh1d2d` is not matched), and a `node` role in the name (so an edge
         or face coordinate is never mistaken for a node one).
 
         Args:
@@ -626,7 +626,7 @@ class _DeltaresReader:
 
         Returns:
             tuple[np.ndarray | None, np.ndarray | None]: The x and y arrays, or
-                ``(None, None)`` when either is absent.
+                `(None, None)` when either is absent.
         """
         node_x = node_y = None
         for name in group.GetMDArrayNames(_SHOW_ALL):
@@ -856,7 +856,7 @@ class _DeltaresReader:
             coordinate_names = _split(attrs.get("node_coordinates"))
             if len(coordinate_names) < 2:
                 return None
-            # The guarded picker returns None on a partial standard-name match rather
+            # The guarded picker returns None when only one axis is identified, rather
             # than risk swapping x and y (the same guard _geometry_vertex_xy applies to
             # branch vertices); a 2D mesh we cannot orient confidently is left unread.
             node_xy = _geometry_vertex_xy(group, coordinate_names)
@@ -1113,9 +1113,9 @@ class _DeltaresReader:
 
 
 def _xy_by_axis(group, names: list):
-    """Return the x and y arrays among ``names``, picked by their horizontal axis.
+    """Return the x and y arrays among `names`, picked by their horizontal axis.
 
-    The ``node_coordinates`` list mixes geometry with the branch index and offset; the x
+    The `node_coordinates` list mixes geometry with the branch index and offset; the x
     and y are the entries whose horizontal axis `_axis_of` resolves to `X` / `Y` --
     a projected or geographic x/y standard name, or, on a CRS-less file, an `axis` role.
 
@@ -1124,7 +1124,7 @@ def _xy_by_axis(group, names: list):
         names: The candidate coordinate-array names.
 
     Returns:
-        tuple[np.ndarray | None, np.ndarray | None]: The x and y arrays, or ``None`` for
+        tuple[np.ndarray | None, np.ndarray | None]: The x and y arrays, or `None` for
             either that is not named.
     """
     node_x = node_y = None
@@ -1255,20 +1255,21 @@ def _network_branch_geometry(group, network_name: str):
 
 
 def _geometry_vertex_xy(group, coordinate_names: list):
-    """Return the geometry's flat vertex x and y arrays, or ``None`` when ambiguous.
+    """Return the geometry's flat vertex x and y arrays, or `None` when ambiguous.
 
-    The vertex x and y are picked by their ``projection_x`` / ``projection_y`` standard
-    name. When neither carries one they are taken in declared x, y order; when exactly one
-    does the match is ambiguous (declared order may disagree with the named axis), so
-    ``None`` is returned rather than risk swapping x and y.
+    The vertex x and y are picked by their horizontal axis (`_axis_of`: a projected or
+    geographic x/y standard name, or an `axis` role when there is no standard name). When
+    neither array has one they are taken in declared x, y order; when exactly one does the
+    match is ambiguous (declared order may disagree with the named axis), so `None` is
+    returned rather than risk swapping x and y.
 
     Args:
         group: The NetCDF root group.
-        coordinate_names: The geometry container's ``node_coordinates`` entries.
+        coordinate_names: The geometry container's `node_coordinates` entries.
 
     Returns:
-        tuple[np.ndarray, np.ndarray] | None: The vertex x and y, or ``None`` on a partial
-            standard-name match.
+        tuple[np.ndarray, np.ndarray] | None: The vertex x and y, or `None` when only
+            one of the two has a horizontal axis.
     """
     geom_x, geom_y = _xy_by_axis(group, coordinate_names)
     if geom_x is not None and geom_y is not None:
