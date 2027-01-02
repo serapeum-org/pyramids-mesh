@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from pyramids.netcdf.ugrid import mesh_drivers
 
 _PLUGIN = Path(__file__).resolve().parents[1]
 _SKILLS = sorted(_PLUGIN.glob("skills/*/SKILL.md"))
@@ -80,6 +81,20 @@ def test_the_examples_run(page, tmp_path, monkeypatch):
             step, cwd=tmp_path, capture_output=True, text=True, check=False
         )
         assert done.returncode == 0, f"{step[1:]}\n{done.stderr}"
+
+
+def test_the_skill_names_the_formats_that_can_be_written():
+    """No command lists the drivers that can write, so the skill does, and the list has to stay true."""
+    skill = (_PLUGIN / "skills" / "convert-mesh" / "SKILL.md").read_text(
+        encoding="utf-8"
+    )
+    sentence = re.search(r"These drivers can write: ([^.]+)\.", skill)
+    assert sentence
+    named = set(re.findall(r"`([\w-]+)`", sentence.group(1)))
+    drivers = mesh_drivers()
+    assert named == {
+        name for name in drivers if "write_mesh" in drivers[name].capabilities
+    }
 
 
 def test_every_skill_is_documented():

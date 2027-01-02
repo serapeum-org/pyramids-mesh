@@ -27,7 +27,13 @@ Claude picks the skill for your request. You can also start one yourself:
 
 | Skill | What it does |
 |---|---|
+| `/pyramids-mesh:install-pyramids-mesh` | Finds, installs or upgrades pyramids-mesh, and the extra for DFSU files |
+| `/pyramids-mesh:inspect-mesh` | Says what is in a mesh file, and what is missing, such as the CRS |
+| `/pyramids-mesh:convert-mesh` | Writes another mesh format or a vector file, and joins a mesh with its results |
 | `/pyramids-mesh:mesh-to-raster` | Makes a GeoTIFF from a variable of a mesh |
+
+Each skill has one job. Claude reads only the descriptions at first, and opens a skill when a request fits its
+description. So the description decides whether a skill starts: it names what users say, and what the skill is not for.
 
 ## Layout
 
