@@ -28,9 +28,11 @@ pyramids mesh info out.slf
 
 - **Always name the format with `--driver`.** Without it, the file is a UGRID NetCDF, whatever its name ends with, and
   no command warns about it. Leave `--driver` out only for UGRID NetCDF, and end that name with `.nc`.
-- These drivers can write: `2dm`, `adcirc`, `dat`, `delft3d-1d`, `dhydro-1d`, `easymesh`, `feflow`, `kratos`, `mike21`,
-  `ply`, `riverflow2d`, `riverflow2d-results`, `selafin` and `triangle`. `dfsu` can too, with its extra. For any other
-  one, the command says `cannot write a mesh`: tell the user that pyramids-mesh only reads that format.
+- These drivers write a mesh: `2dm`, `adcirc`, `easymesh`, `feflow`, `kratos`, `mike21`, `ply`, `riverflow2d`,
+  `selafin` and `triangle`. `dfsu` can too, with its extra.
+- **Four others do not write a 2D mesh in a format of their own.** `delft3d-1d` and `dhydro-1d` are for 1D networks, and
+  write a 2D mesh as a plain UGRID NetCDF. `dat` and `riverflow2d-results` write values without the mesh.
+- For any other driver, the command says `cannot write a mesh`: tell the user that pyramids-mesh only reads that format.
 - **Pass on every warning.** A format cannot hold everything. Selafin, for example, leaves out the bed level `node_z`
   of a 2DM file.
 
