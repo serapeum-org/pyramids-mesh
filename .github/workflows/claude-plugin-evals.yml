@@ -46,9 +46,10 @@ jobs:
     timeout-minutes: 60
     env:
       # The sandbox of a case hides the home folder, which holds the checkout, and `/tmp`. So everything
-      # that a case needs is installed in a folder in `/srv`.
+      # that a case needs is installed in a folder in `/srv`. It also hides the folder that holds the plugin,
+      # `repo`, so pyramids-mesh is installed beside it. In `repo`, Python cannot find its own library.
       FOLDER: /srv/pyramids-mesh-eval
-      ENVIRONMENT: /srv/pyramids-mesh-eval/repo/.pixi/envs/default
+      ENVIRONMENT: /srv/pyramids-mesh-eval/install/.pixi/envs/default
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -79,9 +80,12 @@ jobs:
         # A conda environment cannot be moved, so it is installed a second time, from the cache of the first.
         run: |
           sudo install -d -o "$(id -un)" "$FOLDER"
-          mkdir "$FOLDER/tmp" "$FOLDER/repo"
+          mkdir "$FOLDER/tmp" "$FOLDER/repo" "$FOLDER/install"
           git -C "$GITHUB_WORKSPACE" archive HEAD | tar -x -C "$FOLDER/repo"
-          pixi install --frozen -e default --manifest-path "$FOLDER/repo/pyproject.toml"
+          # Without `claude-plugin/`, because a case could read its own checks there.
+          git -C "$GITHUB_WORKSPACE" archive HEAD pyproject.toml pixi.lock README.md LICENSE src \
+            | tar -x -C "$FOLDER/install"
+          pixi install --frozen -e default --manifest-path "$FOLDER/install/pyproject.toml"
 
       - name: Set up the sandbox
         # Ubuntu does not let bubblewrap start without this profile. It is the one from Claude Code's docs.
@@ -98,11 +102,13 @@ jobs:
           }
           PROFILE
           sudo systemctl reload apparmor
-          # pyramids-mesh has to work in a sandbox without a home folder, a network and the variables of this job.
-          FILES="$FOLDER/repo/claude-plugin/evals/files"
+          # pyramids-mesh has to work in a sandbox without a home folder, the folder of the plugin, a network and
+          # the variables of this job.
+          SAMPLE="$FOLDER/repo/claude-plugin/evals/files/minimal.2dm"
           env -i PATH=/usr/bin:/bin bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs "$HOME" --tmpfs /tmp \
+            --tmpfs "$FOLDER/repo" --ro-bind "$SAMPLE" /tmp/minimal.2dm \
             --unshare-all --chdir /tmp --setenv HOME "$HOME" --setenv MPLBACKEND Agg \
-            "$ENVIRONMENT/bin/pyramids" mesh info "$FILES/minimal.2dm"
+            "$ENVIRONMENT/bin/pyramids" mesh info minimal.2dm
 
       - name: Run the cases
         if: github.event_name == 'workflow_dispatch'

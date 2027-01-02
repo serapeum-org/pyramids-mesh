@@ -63,6 +63,21 @@ def test_the_evals_workflow_has_the_documented_options():
     )
 
 
+def test_a_request_can_read_the_environment():
+    """A case hides the folder that holds the plugin, so pyramids-mesh is installed beside it, not in it."""
+    workflow = _read(_WORKFLOWS / "claude-plugin-evals.yml")
+    job = yaml.safe_load(workflow)["jobs"]["evals"]
+    folder, environment = job["env"]["FOLDER"], job["env"]["ENVIRONMENT"]
+    assert environment.startswith(f"{folder}/")
+    assert not environment.startswith(f"{folder}/repo/")
+    assert f"chmod 000 {environment}\n" in _read(_PLUGIN / "evals" / "README.md")
+    # The check of the sandbox hides the folder as well. Without that, it passes for a wrong setup.
+    sandbox = next(
+        step for step in job["steps"] if step.get("name") == "Set up the sandbox"
+    )
+    assert '--tmpfs "$FOLDER/repo"' in sandbox["run"]
+
+
 def test_every_secret_is_documented():
     """The README of the plugin has a row for each secret of the evals and of the marketplace job."""
     evals = _read(_WORKFLOWS / "claude-plugin-evals.yml")

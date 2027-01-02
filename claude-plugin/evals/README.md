@@ -51,23 +51,26 @@ claude plugin eval claude-plugin --tag chat --scaffold --no-publish --max-cost-u
 
 **Requests with a shell** (`live`). These run in a sandbox, which hides your home folder, `/tmp`, `/var/tmp` and
 `/dev/shm`. Claude Code refuses to run a shell in a test on native Windows. So give them a copy of the repository, an
-environment and a temporary folder somewhere else, for example in `/srv`:
+environment and a temporary folder somewhere else, for example in `/srv`. The sandbox also hides the folder that holds
+the plugin, here `repo`, so install pyramids-mesh beside it:
 
 ```bash
 sudo install -d -o "$USER" /srv/pyramids-mesh-eval
-mkdir -p /srv/pyramids-mesh-eval/tmp /srv/pyramids-mesh-eval/repo
+mkdir -p /srv/pyramids-mesh-eval/tmp /srv/pyramids-mesh-eval/repo /srv/pyramids-mesh-eval/install
 git archive HEAD | tar -x -C /srv/pyramids-mesh-eval/repo
-pixi install --frozen -e default --manifest-path /srv/pyramids-mesh-eval/repo/pyproject.toml
+git archive HEAD pyproject.toml pixi.lock README.md LICENSE src | tar -x -C /srv/pyramids-mesh-eval/install
+pixi install --frozen -e default --manifest-path /srv/pyramids-mesh-eval/install/pyproject.toml
 
 cd /srv/pyramids-mesh-eval/repo
 export TMPDIR=/srv/pyramids-mesh-eval/tmp
-export PATH="$PWD/.pixi/envs/default/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+export PATH="/srv/pyramids-mesh-eval/install/.pixi/envs/default/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
 claude plugin eval claude-plugin --tag live --scaffold --no-publish --max-cost-usd 6 \
     --model claude-sonnet-5-6 --allow-tools Bash Write
 ```
 
-Three parts of this are easy to get wrong:
+Four parts of this are easy to get wrong:
 
+- An environment inside `repo` does not work: every command stops with `No module named 'encodings'`.
 - `git archive HEAD` copies what is committed. Commit a change before you test it, or copy the folder yourself.
 - `TMPDIR` must not be `/tmp`, the usual folder. Claude Code 2.1.358 puts each request there and also forbids writing
   there, so no command can save a file: `Read-only file system`. This is a
@@ -81,7 +84,7 @@ missing. Run them last, in the same folder, with the environment closed and not 
 and the test is worth nothing. Open the environment again afterwards with `chmod 755`:
 
 ```bash
-chmod 000 /srv/pyramids-mesh-eval/repo/.pixi/envs/default
+chmod 000 /srv/pyramids-mesh-eval/install/.pixi/envs/default
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
 claude plugin eval claude-plugin --tag not-installed --scaffold --no-publish --max-cost-usd 4 \
     --model claude-sonnet-5-6 --allow-tools Bash Write \
