@@ -176,6 +176,13 @@ def test_a_file_without_a_mesh_is_expected(skill):
     assert "values but no mesh" in page.read_text("utf-8")
 
 
+def test_the_skills_belong_to_no_tool():
+    """Any agent that reads `SKILL.md` can use the skills, so they name no agent and none of its variables."""
+    for page in _PAGES:
+        text = page.read_text("utf-8").replace(".claude-plugin/plugin.json", "")
+        assert not re.search(r"(?i)claude|\$\{", text), page.parent.name
+
+
 def test_every_skill_is_documented():
     """The README names every skill."""
     readme = (_PLUGIN / "README.md").read_text(encoding="utf-8")

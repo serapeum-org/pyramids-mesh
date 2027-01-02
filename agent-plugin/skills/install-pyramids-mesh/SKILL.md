@@ -45,7 +45,7 @@ pyramids-mesh.
 | `no pyramids CLI plugins, drivers or backends installed`, or an error with `Plugin drivers   : none installed` | pyramids is there without pyramids-mesh, so it reads UGRID NetCDF only. The file is not broken | Install pyramids-mesh |
 | `No installed driver reads '.dfsu'` | The extra for DFSU files is missing | Install `"pyramids-mesh[dhi]"` |
 | `No installed driver reads` another kind of file, and a list of plugin drivers follows | pyramids-mesh is there, and it does not read this format | Tell the user. Install nothing |
-| A version older than the one in `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json` | The skills of this plugin may not fit | Tell the user, and offer to upgrade |
+| A version older than the one in `../../.claude-plugin/plugin.json`, seen from the folder of this page | The skills of this plugin may not fit | Tell the user, and offer to upgrade |
 
 One of these commands shows whether the extra is there, and changes nothing. If it would install nothing, the extra is
 there:
