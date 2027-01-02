@@ -83,8 +83,8 @@ report:
 - **The CRS.** Many mesh files name no CRS, such as 2DM files. A GeoTIFF from such a file says EPSG:4326 only because
   that is the default. Claude tells you so. Give it the EPSG code, and it writes the raster again.
 - **The time step.** A GeoTIFF holds one time step. Without a choice it is the first one.
-- **What the new format cannot hold.** A Selafin file, for example, leaves out the bed level of a 2DM file. Claude
-  passes on what the command warns about.
+- **What the new format cannot hold.** A Selafin file, for example, leaves out the bed level of a 2DM file. The command
+  does not always warn about it, so Claude compares the variables of both files, and tells you what is missing.
 
 ## Update
 

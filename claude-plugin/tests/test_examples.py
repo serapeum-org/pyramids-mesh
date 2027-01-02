@@ -133,6 +133,17 @@ def test_the_skill_names_the_formats_that_hold_a_mesh(tmp_path):
     assert {name for name in writers - named if f"`{name}`" not in skill} == set()
 
 
+def test_a_conversion_is_compared_with_its_source():
+    """A driver can drop results without a warning, so the skill reads the mesh before and after."""
+    steps = [step[1:] for step in _steps(_PLUGIN / "skills/convert-mesh/SKILL.md")]
+    convert = next(
+        n for n, step in enumerate(steps) if step[:3] == ["mesh", "export", "file"]
+    )
+    source, result = steps[convert][3:5]
+    assert ["mesh", "info", source] in steps[:convert]
+    assert ["mesh", "info", result] in steps[convert:]
+
+
 def test_every_skill_is_documented():
     """The README names every skill."""
     readme = (_PLUGIN / "README.md").read_text(encoding="utf-8")

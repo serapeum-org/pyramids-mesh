@@ -22,6 +22,7 @@ folder of the output first.
 ## Another mesh format
 
 ```bash
+pyramids mesh info minimal.2dm
 pyramids mesh export file minimal.2dm out.slf --driver selafin
 pyramids mesh info out.slf
 ```
@@ -33,8 +34,11 @@ pyramids mesh info out.slf
 - **Four others do not write a 2D mesh in a format of their own.** `delft3d-1d` and `dhydro-1d` are for 1D networks, and
   write a 2D mesh as a plain UGRID NetCDF. `dat` and `riverflow2d-results` write values without the mesh.
 - For any other driver, the command says `cannot write a mesh`: tell the user that pyramids-mesh only reads that format.
-- **Pass on every warning.** A format cannot hold everything. Selafin, for example, leaves out the bed level `node_z`
-  of a 2DM file.
+- **Compare `variables` and `time_steps` of both files, and say what was left out.** No format holds everything, and a
+  driver often drops results without a warning. Selafin leaves out the bed level of a 2DM file, and a 2DM file leaves out
+  the water depth of a Selafin file. Pass on every warning as well.
+- **A driver can add variables that the source does not have,** such as `node_z` in a 2DM file, with 0 everywhere. Do not
+  report them as data.
 
 ## A vector file
 
