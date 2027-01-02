@@ -44,11 +44,14 @@ pyramids mesh info out.slf
 
 ```bash
 pyramids mesh convert minimal.2dm cells.gpkg --var material
-pyramids vector info cells.gpkg
+pyramids mesh convert minimal.2dm nodes.gpkg --var node_z --location node
+pyramids vector info nodes.gpkg
 ```
 
 - It writes one polygon per cell. `--location node` writes the nodes as points.
-- `--var` adds one variable as a column.
+- **`--var` adds one variable as a column, but only one of the same place.** The bed level and the water depth are often
+  on the nodes, and then need `--location node`. Otherwise the file has no such column, and no command says so. Check
+  `columns` in `vector info`.
 - **A mesh without a CRS gives a vector file without one.** A GeoJSON file without a CRS is read as EPSG:4326, so write
   such a mesh to a GeoPackage.
 

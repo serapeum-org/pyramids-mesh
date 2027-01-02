@@ -10,6 +10,7 @@ import sys
 import sysconfig
 from pathlib import Path
 
+import geopandas
 import pytest
 import yaml
 from pyramids.dataset import Dataset
@@ -82,6 +83,11 @@ def test_the_examples_run(page, tmp_path, monkeypatch):
             step, cwd=tmp_path, capture_output=True, text=True, check=False
         )
         assert done.returncode == 0, f"{step[1:]}\n{done.stderr}"
+    # `mesh convert` drops a variable of another place without a word.
+    for step in _steps(page):
+        if step[1:3] == ["mesh", "convert"] and "--var" in step:
+            columns = geopandas.read_file(tmp_path / step[4]).columns
+            assert step[step.index("--var") + 1] in columns, step[1:]
     # The sample meshes fill their bounds, so an empty cell of a raster is a hole in the mesh.
     for path in tmp_path.glob("*.tif"):
         raster = Dataset.read_file(path).raster
