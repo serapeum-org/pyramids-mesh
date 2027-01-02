@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from pyramids.netcdf.ugrid import mesh_drivers
+from pyramids.netcdf.ugrid import MeshDataset, mesh_drivers
 
 _PLUGIN = Path(__file__).resolve().parents[1]
 _SKILLS = sorted(_PLUGIN.glob("skills/*/SKILL.md"))
@@ -81,6 +81,31 @@ def test_the_examples_run(page, tmp_path, monkeypatch):
             step, cwd=tmp_path, capture_output=True, text=True, check=False
         )
         assert done.returncode == 0, f"{step[1:]}\n{done.stderr}"
+
+
+@pytest.mark.parametrize("skill", ["inspect-mesh", "mesh-to-raster"])
+def test_the_check_finds_a_crs_without_an_epsg_code(skill, tmp_path):
+    """`mesh info` prints `epsg: None` for such a CRS as well, so the check of the skill has to show it."""
+    wkt = (
+        'PROJCS["Local grid",GEOGCS["Unused",DATUM["Unused",SPHEROID["WGS 1984",6378137,298.257223563]],'
+        'PRIMEM["Greenwich",0],UNIT["Degree",0.0174532925199433]],PROJECTION["Transverse_Mercator"],'
+        'PARAMETER["False_Easting",500000],PARAMETER["False_Northing",0],PARAMETER["Central_Meridian",-81],'
+        'PARAMETER["Scale_Factor",0.9996],PARAMETER["Latitude_Of_Origin",0],UNIT["Meter",1]]'
+    )
+    mesh = MeshDataset.read_file(_PLUGIN / "evals" / "files" / "minimal.2dm")
+    mesh.io.to_file(tmp_path / "local.mesh", driver="mike21")
+    header, *lines = (tmp_path / "local.mesh").read_text("utf-8").splitlines()
+    header = " ".join([*header.split()[:3], wkt])
+    (tmp_path / "local.mesh").write_text("\n".join([header, *lines]), "utf-8")
+    assert MeshDataset.read_file(tmp_path / "local.mesh").epsg is None
+    page = _PLUGIN / "skills" / skill / "SKILL.md"
+    checks = [step for step in _steps(page) if step[1] == "-c"]
+    assert len(checks) == 1
+    command = [*checks[0][:2], checks[0][2].replace("minimal.2dm", "local.mesh")]
+    done = subprocess.run(
+        command, cwd=tmp_path, capture_output=True, text=True, check=True
+    )
+    assert done.stdout.startswith('PROJCS["Local grid"')
 
 
 def test_the_skill_names_the_formats_that_can_be_written():

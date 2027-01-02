@@ -80,9 +80,8 @@ Claude picks the skill for your request. You can also start one yourself:
 Claude can take a variable or a time step that does not fit your purpose. Before you use a result, check these in its
 report:
 
-- **The CRS.** Many mesh formats have no place for a CRS, such as 2DM and Selafin. A GeoTIFF from such a file says
-  EPSG:4326 only because that is the default. Claude tells you so. Give it the EPSG code, and it writes the raster
-  again.
+- **The CRS.** Many mesh files name no CRS, such as 2DM files. A GeoTIFF from such a file says EPSG:4326 only because
+  that is the default. Claude tells you so. Give it the EPSG code, and it writes the raster again.
 - **The time step.** A GeoTIFF holds one time step. Without a choice it is the first one.
 - **What the new format cannot hold.** A Selafin file, for example, leaves out the bed level of a 2DM file. Claude
   passes on what the command warns about.

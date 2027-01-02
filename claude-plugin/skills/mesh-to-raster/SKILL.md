@@ -15,12 +15,21 @@ pyramids mesh info minimal.2dm
 
 It names the variables, the bounds, the time steps and the CRS.
 
-**`epsg: None` means that the file does not say where it is.** Many mesh formats have no place for a CRS. Without
-`--epsg`, the raster claims to be in EPSG:4326, and no command warns about it. So:
+**`epsg: None` means that there is no EPSG code.** Then look for the CRS, with the Python of the same environment:
 
-- If the user named a CRS, pass it with `--epsg`.
-- If not, make the raster, and say in your answer that the file names no CRS, so the CRS of the GeoTIFF is only a
-  default and its position is not certain. Ask for the EPSG code, and offer to write the raster again with it.
+```python
+from pyramids.netcdf.ugrid import MeshDataset
+
+print(MeshDataset.read_file("minimal.2dm").crs_wkt)
+```
+
+- **If it prints a CRS,** the file has one without an EPSG code. Leave `--epsg` out. The raster gets the same CRS, and
+  `pyramids raster info` prints `epsg: None` for it as well.
+- **If it prints `None`,** the file names no CRS that can be read. Many mesh formats have no place for one. Without
+  `--epsg`, the raster claims to be in EPSG:4326, and no command warns about it. So pass the CRS that the user named
+  with `--epsg`. If the user named none, make the raster, and say in your answer that the file names no CRS, so the CRS
+  of the GeoTIFF is only a default and its position is not certain. Ask for the EPSG code, and offer to write the raster
+  again with it.
 
 ## 2. Make the raster
 
