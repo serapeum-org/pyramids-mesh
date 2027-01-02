@@ -128,7 +128,8 @@ more about it. The runs count against the limits of that subscription. At a limi
 
 ## What it costs
 
-In earthlens, one `chat` run with Claude Sonnet 5.6 cost 0.05 to 0.12 USD at list price, and a run with a shell more.
+In January 2027, all eight requests cost 1.76 USD at list price, for three runs each with Claude Sonnet 5.6. One `chat`
+run cost 0.03 to 0.05 USD, and one with a shell 0.07 to 0.10 USD.
 The three commands above stop at 4, 6 and 4 USD, so all requests together can cost 14 USD at most. Say the limit before
 you start a full run, and start with one request.
 
