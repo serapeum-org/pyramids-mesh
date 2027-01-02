@@ -1,3 +1,9 @@
+## 0.14.2 (2027-01-02)
+
+### Fix
+
+- **delft3d-1d**: read a 1D file in longitude/latitude or with no CRS (#279)
+
 ## 0.14.1 (2026-12-28)
 
 ## 0.14.0 (2026-12-17)
