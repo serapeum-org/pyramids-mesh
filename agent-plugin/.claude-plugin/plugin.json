@@ -1,0 +1,22 @@
+{
+    "name": "pyramids-mesh",
+    "displayName": "pyramids-mesh",
+    "version": "0.14.2",
+    "description": "Read, inspect and convert mesh files and results of hydraulic and hydrodynamic models, by describing what you need.",
+    "author": {
+        "name": "Mostafa Farrag",
+        "url": "https://github.com/serapeum-org"
+    },
+    "homepage": "https://serapeum-org.github.io/pyramids-mesh/",
+    "repository": "https://github.com/serapeum-org/pyramids-mesh",
+    "license": "GPL-3.0-only",
+    "keywords": [
+        "mesh",
+        "ugrid",
+        "2dm",
+        "selafin",
+        "dfsu",
+        "hec-ras",
+        "hydraulics"
+    ]
+}

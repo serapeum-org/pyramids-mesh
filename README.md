@@ -34,16 +34,31 @@ What this package adds — **file-format drivers, and nothing else**:
 Every mesh *operation* belongs upstream in `pyramids-core`. A driver parses a file and builds
 `pyramids.netcdf.ugrid` objects; it implements no GIS, no interpolation and no analysis.
 
-> **Status** — `0.1.0` is the repository scaffold: packaging, CI, docs and the import contract. No
-> mesh API is published yet. Follow the [change log](docs/change-log.md) for what lands.
+> **Status** — released on [PyPI](https://pypi.org/project/pyramids-mesh/) as `pyramids-mesh`. The
+> [change log](docs/change-log.md) lists what each release adds.
 
 > **Naming note** — the distribution name is `pyramids-mesh` (with hyphen), the Python import name is
 > `pyramids_mesh` (with underscore).
 
 ## Installation
 
-The package is not published yet. Install it from source with
-[Pixi](https://pixi.sh/latest/#installation):
+The package is on [PyPI](https://pypi.org/project/pyramids-mesh/):
+
+```bash
+pip install pyramids-mesh
+```
+
+It installs `pyramids-core`, which has the `pyramids` import and the `pyramids` command. Do not
+install the PyPI project `pyramids`: that is an unrelated package.
+
+Two extras add what needs another library: `dhi` for DFSU files (`mikeio`), and `generate` for mesh
+generation with Gmsh. `all` installs both:
+
+```bash
+pip install "pyramids-mesh[dhi]"
+```
+
+To work on the package, install it from source with [Pixi](https://pixi.sh/latest/#installation):
 
 ```bash
 git clone https://github.com/serapeum-org/pyramids-mesh.git
@@ -52,9 +67,8 @@ pixi install -e dev      # creates the dev environment
 pixi shell -e dev
 ```
 
-One extra is declared: `viz`, which adds the plotting stack (`pyramids-core[viz]` + `cleopatra`) that
-mesh rendering goes through. The `dev` environment installs it, so the tests run against the same
-set an installed user gets.
+With [Claude Code](https://code.claude.com/docs), the agent plugin in [`agent-plugin/`](agent-plugin/README.md)
+lets you ask for what you need from a mesh file in plain words.
 
 GDAL is **not** a dependency. The `pyramids-core` wheel vendors its own osgeo bindings, and
 `import pyramids` is what puts them on `sys.path` — which is why `import pyramids` is the first
@@ -82,8 +96,7 @@ examples/data/       — data the notebooks read, via notebook-relative paths
 This repository uses [Pixi](https://pixi.sh/) for environment management.
 
 ```bash
-pixi run main          # main test suite (excludes plot tests)
-pixi run plot          # plot/visualization tests
+pixi run main          # main test suite
 pixi run test-all      # everything, with a terminal coverage report
 pixi run notebooks     # validate example notebooks
 pre-commit run --all-files

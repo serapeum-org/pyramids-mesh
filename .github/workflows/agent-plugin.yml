@@ -1,0 +1,65 @@
+name: Agent Plugin - Tests
+
+# The tests of the agent plugin in `agent-plugin/`. They live in `agent-plugin/tests/`, outside
+# `tests/`, so a problem in the plugin turns only this workflow red.
+
+permissions:
+  contents: read
+
+on:
+  # The tests run the examples of the skills, so a change in the package can make one of them wrong.
+  pull_request:
+    paths:
+      - "agent-plugin/**"
+      - "docs/claude-code-plugin.md"
+      - "src/**"
+      - "pyproject.toml"
+      - "pixi.lock"
+      - ".github/workflows/agent-plugin.yml"
+      - ".github/workflows/agent-plugin-evals.yml"
+      - ".github/workflows/pypi-release.yml"
+  push:
+    branches: [main]
+    paths:
+      - "agent-plugin/**"
+      - "docs/claude-code-plugin.md"
+      - "src/**"
+      - "pyproject.toml"
+      - "pixi.lock"
+      - ".github/workflows/agent-plugin.yml"
+      - ".github/workflows/agent-plugin-evals.yml"
+      - ".github/workflows/pypi-release.yml"
+  workflow_dispatch:
+
+# A pull request supersedes its own run; every run on `main` is kept.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  agent-plugin:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # Windows too, because users run the examples of the skills there.
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        # serapeum-org/github-actions is a monorepo pinned by commit SHA (the tag is in the trailing
+        # comment). The `dev` environment has the package, pyramids and pytest.
+        uses: serapeum-org/github-actions/actions/python-setup/pixi@71653ea9fc52dff9166b270614a41d7e42b3453a # pixi/v1.3.0
+        with:
+          environments: dev
+          activate-environment: dev
+          cache: true
+          # Must match the pixi pinned in tests.yml: it is the one that writes pixi.lock.
+          version: v0.84.2
+
+      - name: Run the plugin tests
+        run: pixi run -e dev pytest agent-plugin/tests

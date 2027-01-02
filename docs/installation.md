@@ -6,18 +6,18 @@ This page covers installation of **pyramids-mesh** and its native dependencies.
 |---|---|
 | Distribution name | `pyramids-mesh` |
 | Python import name | `pyramids_mesh` |
-| Current version | `0.1.0` |
 | Supported Python | **3.11 – 3.14** |
 | License | GPL v3 |
 
-> **Not published yet.** `0.1.0` exists only in this repository — there is no PyPI or conda-forge
-> release to install from. Use the from-source route below.
+> **Published on PyPI.** `pip install pyramids-mesh` installs the latest release, together with
+> `pyramids-core`. There is no conda-forge package yet. The from-source route below is for
+> development.
 
 ## Dependencies
 
 ### Runtime
 
-- `pyramids-core >= 0.70.0` (provides the `pyramids` import and the mesh-driver registry; pulled from PyPI)
+- `pyramids-core >= 0.92.0` (provides the `pyramids` import and the mesh-driver registry; pulled from PyPI)
 - `numpy >= 2.0.0`
 
 GDAL is deliberately absent from that list. It is not a dependency of this package: the
@@ -32,15 +32,17 @@ Each gets declared here the moment a module under `src/pyramids_mesh/` imports i
 
 | Extra | Purpose | Pulls |
 |---|---|---|
-| `viz` | mesh rendering / colour tables | `pyramids-core[viz]`, `cleopatra[tiles]` |
+| `dhi` | DFSU files (DHI MIKE) | `mikeio` |
+| `generate` | mesh generation with Gmsh | `gmsh` |
+| `all` | both of the above | `mikeio`, `gmsh` |
 
 ### Development dependency groups
 
 `dev`, `docs` and `notebook` are [PEP 735](https://peps.python.org/pep-0735/) dependency groups, not
 extras — they are local tooling and are deliberately not published in the package metadata. Pixi
 resolves a group by name wherever an environment lists it, so an environment is a set of groups and
-extras rather than a single same-named group: `dev` is `py314` + `dev` + `viz`, `docs` is `py314` +
-`docs`. `notebook` is currently referenced by no environment.
+extras rather than a single same-named group: `dev` is `py314` + `dev` + `notebook`, `docs` is
+`py314` + `docs`.
 
 ```bash
 pixi install -e dev      # tests, linting, build tooling
@@ -67,7 +69,6 @@ pixi shell -e dev
 
 # Or run a task directly
 pixi run main          # main test suite
-pixi run plot          # plot/visualization tests
 pixi run test-all      # everything, with a terminal coverage report
 pixi run notebooks     # validate example notebooks
 ```
@@ -77,16 +78,19 @@ pixi run notebooks     # validate example notebooks
 | Environment | Features | Purpose |
 |---|---|---|
 | `default` | `py314` | minimal runtime |
-| `dev` | `py314`, `dev`, `viz` | tests, linting, build tooling |
+| `dev` | `py314`, `dev`, `notebook` | tests, linting, build tooling |
 | `docs` | `py314`, `docs` | docs site (`mkdocs serve`) |
-| `py311` | `py311`, `dev`, `viz` | pinned Python 3.11 |
-| `py312` | `py312`, `dev`, `viz` | pinned Python 3.12 |
-| `py313` | `py313`, `dev`, `viz` | pinned Python 3.13 |
-| `py314` | `py314`, `dev`, `viz` | pinned Python 3.14 |
+| `py311` | `py311`, `dev`, `notebook` | pinned Python 3.11 |
+| `py312` | `py312`, `dev`, `notebook` | pinned Python 3.12 |
+| `py313` | `py313`, `dev`, `notebook` | pinned Python 3.13 |
+| `py314` | `py314`, `dev`, `notebook` | pinned Python 3.14 |
+| `dhi` | `py314`, `dev`, `notebook`, `dhi` | tests of the DFSU driver |
+| `generate` | `py314`, `dev`, `notebook`, `generate` | tests of mesh generation |
+| `digitalearth` | `py311`, `dev`, `notebook`, `digitalearth` | notebooks with the Digital-Earth backends |
 
 `default`, `dev` and `docs` are not unpinned — they reuse the `py314` feature, so they resolve
-Python 3.14 like the matrix environment of that name. `viz` is a PEP 621 extra; `dev`, `docs` and
-`notebook` are PEP 735 dependency groups. The definitions live in `pyproject.toml` under
+Python 3.14 like the matrix environment of that name. `dhi` and `generate` are PEP 621 extras; `dev`,
+`docs`, `notebook` and `digitalearth` are PEP 735 dependency groups. The definitions live in `pyproject.toml` under
 `[tool.pixi.environments]`.
 
 The 3.13 and 3.14 pins carry a build glob (`*_cp313` / `*_cp314`) that excludes the free-threaded
@@ -116,8 +120,7 @@ already puts your checkout on the path — there is no separate editable-install
 
 ```python
 >>> import pyramids_mesh
->>> pyramids_mesh.__version__
-'0.1.0'
+>>> pyramids_mesh.__version__      # the version that you installed
 >>> from pyramids.netcdf.ugrid import Mesh2d, MeshDataset   # the tier this extends
 ```
 
