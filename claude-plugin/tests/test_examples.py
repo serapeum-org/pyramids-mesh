@@ -163,6 +163,13 @@ def test_a_conversion_is_compared_with_its_source():
     assert ["mesh", "info", result] in steps[convert:]
 
 
+@pytest.mark.parametrize("skill", ["convert-mesh", "inspect-mesh", "mesh-to-raster"])
+def test_a_file_without_a_mesh_is_expected(skill):
+    """An XMDF or `.dat` file stops the first command of each skill, so each one says what to do then."""
+    page = _PLUGIN / "skills" / skill / "SKILL.md"
+    assert "values but no mesh" in page.read_text("utf-8")
+
+
 def test_every_skill_is_documented():
     """The README names every skill."""
     readme = (_PLUGIN / "README.md").read_text(encoding="utf-8")

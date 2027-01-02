@@ -5,7 +5,9 @@ description: Turn a variable of a hydraulic or hydrodynamic mesh, such as bed le
 
 # Make a raster from a mesh
 
-If the `pyramids` command is missing, or no installed driver reads the file, use the `install-pyramids-mesh` skill.
+If the `pyramids` command is missing, or no installed driver reads the file, use the `install-pyramids-mesh` skill. If
+an error says `carry values but no mesh`, as for an XMDF file, ask for the mesh file, join both with the
+`convert-mesh` skill, and go on with the new file.
 
 ## 1. Look at the mesh
 
