@@ -21,7 +21,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from osgeo import gdal
+from osgeo import gdal, osr
 from pyramids.base._errors import FileFormatNotSupportedError
 from pyramids.netcdf.ugrid import (
     Mesh1d,
@@ -36,6 +36,7 @@ from pyramids_mesh.drivers.river_flood.delft3d import (
     DeltaresNetworkDriver,
     _as_str,
     _attr_map,
+    _axis_of,
     _branch_id_variable,
     _branch_offset_names,
     _contact_mesh_order,
@@ -1522,3 +1523,101 @@ def test_crs_is_none_when_no_valid_epsg_is_found():
     """``_crs`` returns ``None`` when the only ``epsg`` attribute is unparseable."""
     group = _Group({"grid": _Array(attrs=[_Attr("epsg", "not-a-code")])})
     assert _reader()._crs(group) is None
+
+
+def test_a_geographic_1d_mesh_reads_back(tmp_path):
+    """#267: a 1D mesh in longitude/latitude writes and reads back with its node x/y.
+
+    `pyramids-core`'s CF writer tags a geographic mesh's node coordinates with the
+    `longitude` / `latitude` standard name (and `axis` `X` / `Y`), not the
+    projected `projection_x_coordinate` names. The reader now recognises either, so an
+    EPSG:4326 file -- written without error by the same driver -- round-trips instead of
+    raising `FileFormatNotSupportedError`.
+    """
+    node_x = np.array([4.88, 4.90, 4.92])
+    node_y = np.array([52.08, 52.09, 52.10])
+    edges = np.array([[0, 1], [1, 2]])
+    out = tmp_path / "net_4326.nc"
+    MeshDataset.from_mesh1d(node_x, node_y, edges, epsg=4326).io.to_file(
+        str(out), driver="delft3d-1d"
+    )
+
+    back = _read(out)
+    assert np.allclose(back.node_x, node_x)
+    assert np.allclose(back.node_y, node_y)
+    # a bare 1D topology carries its CRS as a WKT string; it identifies EPSG:4326
+    spatial_ref = osr.SpatialReference()
+    spatial_ref.ImportFromWkt(back.crs)
+    assert spatial_ref.GetAuthorityCode(None) == "4326"
+
+
+def test_a_crs_less_1d_mesh_reads_back(tmp_path):
+    """#267: a 1D mesh with no CRS (axis-only node coordinates) reads back.
+
+    A mesh written without a CRS carries node coordinates tagged only with the `axis`
+    role (`X` / `Y`) and no standard name (`pyramids-core`'s CF writer). The reader now
+    falls back to that `axis` role, so such a file round-trips with its node x/y intact
+    and no CRS. (`MeshDataset.from_mesh1d` cannot emit a CRS-less file -- it requires an
+    EPSG -- so the fixture is built through the low-level `Mesh1d` with `crs=None`.)
+    """
+    node_x = np.array([4.88, 4.90, 4.92])
+    node_y = np.array([52.08, 52.09, 52.10])
+    edges = np.array([[0, 1], [1, 2]])
+    out = tmp_path / "net_nocrs.nc"
+    Mesh1d(
+        node_x=node_x, node_y=node_y, edge_node_connectivity=edges, crs=None
+    ).to_file(str(out), driver="delft3d-1d")
+
+    back = _read(out)
+    assert np.allclose(back.node_x, node_x)
+    assert np.allclose(back.node_y, node_y)
+    assert back.crs is None
+
+
+def test_a_reprojected_network_reads_back_in_geographic(tmp_path):
+    """#267: the Korte Woerden network, reprojected to EPSG:4326, writes and reads back.
+
+    Reprojecting a real projected 1D network to geographic and writing it yields a file
+    whose node coordinates carry the `longitude` / `latitude` standard name. The reader
+    reads it back with the same node coordinates and `epsg == 4326`, and it does not carry
+    the longitude/latitude arrays as node data -- only the branch index and offset remain
+    node variables (the reader's node-attribute filter now excludes a geographic coordinate
+    too).
+    """
+    ds = _read_dataset(_KORTE)
+    reprojected = ds.spatial.to_crs(4326)
+    out = tmp_path / "korte_4326_net.nc"
+    reprojected.io.to_file(str(out), driver="delft3d-1d")
+
+    back = MeshDataset.read_file(str(out), driver="delft3d-1d")
+    assert back.epsg == 4326
+    assert np.allclose(back.mesh.node_x, reprojected.mesh.node_x)
+    assert np.allclose(back.mesh.node_y, reprojected.mesh.node_y)
+    parsed = _parse(out)
+    assert set(parsed.variables) == {"mesh1d_node_branch", "mesh1d_node_offset"}
+
+
+@pytest.mark.parametrize(
+    "attrs, expected",
+    [
+        ([_Attr("standard_name", "projection_x_coordinate")], "X"),
+        ([_Attr("standard_name", "projection_y_coordinate")], "Y"),
+        ([_Attr("standard_name", "longitude"), _Attr("axis", "X")], "X"),
+        ([_Attr("standard_name", "latitude"), _Attr("axis", "Y")], "Y"),
+        ([_Attr("axis", "X")], "X"),
+        ([_Attr("axis", "Y")], "Y"),
+        ([], None),
+        ([_Attr("axis", "Z")], None),
+        ([_Attr("standard_name", "mesh1d_node_branch_id"), _Attr("axis", "X")], None),
+    ],
+)
+def test_axis_of_classifies_a_horizontal_coordinate(attrs, expected):
+    """#267: `_axis_of` maps a coordinate array to `"X"` / `"Y"` or `None`.
+
+    The projected and geographic standard names both resolve to their axis, and a CRS-less
+    array carrying only an `axis` role resolves by that role. An array with neither a
+    known standard name nor an X/Y axis -- including a branch index that carries its own
+    standard name next to a stray axis -- resolves to `None`, so it is read as node data
+    and a file that names no real x/y still raises "no x/y node coordinates".
+    """
+    assert _axis_of(_Array(attrs=attrs)) == expected

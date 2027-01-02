@@ -74,10 +74,13 @@ _FACE_NODE = "face_node_connectivity"
 # standalone variable) instead of a branch_id attribute on the topology.
 _BRANCH_ID = "branch_id"
 
-# The standard_name a UGRID node-coordinate carries, used to tell the x and y
+# The standard names a UGRID node-coordinate may carry, used to tell the x and y
 # coordinates apart from the branch index and offset in the same node_coordinates list.
-_X_STANDARD_NAME = "projection_x_coordinate"
-_Y_STANDARD_NAME = "projection_y_coordinate"
+# `pyramids-core`'s CF writer tags a projected coordinate with the first spelling and a
+# geographic one with the second; a CRS-less mesh carries no standard name and is told by
+# its `axis` role instead (`_axis_of`, issue #267).
+_X_STANDARD_NAMES = ("projection_x_coordinate", "longitude")
+_Y_STANDARD_NAMES = ("projection_y_coordinate", "latitude")
 
 # The option that makes GDAL list scalar (dimensionless) arrays too, so the topology
 # dummy variables -- which carry the cf_role attributes -- are visible.
@@ -101,6 +104,32 @@ def _string_attr(array, name: str):
             except RuntimeError:
                 return None
     return None
+
+
+def _axis_of(array) -> str | None:
+    """Return `"X"` or `"Y"` for a horizontal node-coordinate array, else `None`.
+
+    A node-coordinate names its horizontal role in one of two ways, depending on the CRS
+    the file was written for. `pyramids-core`'s CF writer tags a projected coordinate with
+    the `projection_x_coordinate` / `projection_y_coordinate` standard name, a geographic
+    one with `longitude` / `latitude`, and -- for a mesh with no CRS -- writes only the
+    `axis` role (`X` / `Y`) and no standard name. The `axis` attribute is trusted only when
+    no standard name is present, so a branch index or offset carrying its own standard name
+    is never mistaken for a coordinate (issue #267).
+
+    Args:
+        array: The GDAL multidimensional coordinate array.
+
+    Returns:
+        str | None: `"X"` or `"Y"` for a horizontal coordinate, otherwise `None`.
+    """
+    standard_name = _string_attr(array, "standard_name")
+    if standard_name in _X_STANDARD_NAMES:
+        return "X"
+    if standard_name in _Y_STANDARD_NAMES:
+        return "Y"
+    axis = _string_attr(array, "axis") if standard_name is None else None
+    return axis if axis in ("X", "Y") else None
 
 
 def _attr_map(array) -> dict:
@@ -532,20 +561,21 @@ class _DeltaresReader:
     ) -> tuple[np.ndarray, np.ndarray]:
         """Return the discretisation's node x and y coordinates.
 
-        A ``mesh1d`` discretisation positions its nodes in one of two ways, and modern
+        A `mesh1d` discretisation positions its nodes in one of two ways, and modern
         Delft3D FM / D-HYDRO files use the second far more often than the first:
 
-        1. **Explicit x/y.** The ``node_coordinates`` attribute lists an x and a y array,
-           told from the branch index and offset in the same list by their
-           ``projection_x_coordinate`` / ``projection_y_coordinate`` standard name.
-        2. **Branch + offset.** The ``node_coordinates`` attribute lists only a branch
+        1. **Explicit x/y.** The `node_coordinates` attribute lists an x and a y array,
+           told from the branch index and offset in the same list by their horizontal axis
+           (`_axis_of`: a projected or geographic x/y standard name, or -- on a CRS-less
+           file -- an `axis` role).
+        2. **Branch + offset.** The `node_coordinates` attribute lists only a branch
            index and an along-branch offset; the x/y must be reconstructed by linear
            referencing each node's offset along its branch's polyline geometry, which the
-           coordinate-space ``network`` carries (``edge_geometry``).
+           coordinate-space `network` carries (`edge_geometry`).
 
         Three sources are tried in order of fidelity: the x/y named by the topology
-        (case 1); failing that, explicit ``<mesh1d>_node_x`` / ``_node_y`` arrays that are
-        present in the file but not referenced by ``node_coordinates`` (a common D-HYDRO
+        (case 1); failing that, explicit `<mesh1d>_node_x` / `_node_y` arrays that are
+        present in the file but not referenced by `node_coordinates` (a common D-HYDRO
         shape); failing that, reconstruction from the branch index and offset (case 2).
 
         Args:
@@ -562,7 +592,7 @@ class _DeltaresReader:
                 arrays, and none can be reconstructed from the branch geometry.
         """
         names = _split(topo.get("node_coordinates"))
-        node_x, node_y = _xy_by_standard_name(group, names)
+        node_x, node_y = _xy_by_axis(group, names)
         if node_x is not None and node_y is not None:
             return node_x, node_y
         node_x, node_y = self._xy_from_sibling_arrays(group, topo_name)
@@ -580,14 +610,15 @@ class _DeltaresReader:
     def _xy_from_sibling_arrays(self, group, topo_name: str):
         """Return explicit node x/y arrays present in the file but not named by the topology.
 
-        D-HYDRO often writes ``<mesh1d>_node_x`` / ``_node_y`` alongside a
-        ``node_coordinates`` attribute that references only the branch index and offset.
+        D-HYDRO often writes `<mesh1d>_node_x` / `_node_y` alongside a
+        `node_coordinates` attribute that references only the branch index and offset.
         When present, those arrays are the authoritative node geometry and are preferred
         over reconstruction. Only node arrays belonging to the discretisation are
-        considered -- an array is matched by the ``projection_x`` / ``projection_y``
-        standard name, a name beginning with the topology's own name and an underscore
-        (so a sibling topology such as ``mesh1d2d`` is not matched), and a ``node`` role
-        in the name (so an edge or face coordinate is never mistaken for a node one).
+        considered -- an array is matched by its horizontal axis (`_axis_of`: a projected
+        or geographic x/y standard name, or an `axis` role on a CRS-less file), a name
+        beginning with the topology's own name and an underscore (so a sibling topology
+        such as `mesh1d2d` is not matched), and a `node` role in the name (so an edge
+        or face coordinate is never mistaken for a node one).
 
         Args:
             group: The NetCDF root group.
@@ -595,17 +626,17 @@ class _DeltaresReader:
 
         Returns:
             tuple[np.ndarray | None, np.ndarray | None]: The x and y arrays, or
-                ``(None, None)`` when either is absent.
+                `(None, None)` when either is absent.
         """
         node_x = node_y = None
         for name in group.GetMDArrayNames(_SHOW_ALL):
             if not name.startswith(f"{topo_name}_") or "node" not in name:
                 continue
             array = group.OpenMDArray(name)
-            standard_name = _string_attr(array, "standard_name")
-            if standard_name == _X_STANDARD_NAME and node_x is None:
+            axis = _axis_of(array)
+            if axis == "X" and node_x is None:
                 node_x = np.asarray(array.ReadAsArray(), np.float64)
-            elif standard_name == _Y_STANDARD_NAME and node_y is None:
+            elif axis == "Y" and node_y is None:
                 node_y = np.asarray(array.ReadAsArray(), np.float64)
         if node_x is None or node_y is None:
             return None, None
@@ -825,7 +856,7 @@ class _DeltaresReader:
             coordinate_names = _split(attrs.get("node_coordinates"))
             if len(coordinate_names) < 2:
                 return None
-            # The guarded picker returns None on a partial standard-name match rather
+            # The guarded picker returns None when only one axis is identified, rather
             # than risk swapping x and y (the same guard _geometry_vertex_xy applies to
             # branch vertices); a 2D mesh we cannot orient confidently is left unread.
             node_xy = _geometry_vertex_xy(group, coordinate_names)
@@ -954,9 +985,9 @@ class _DeltaresReader:
         variables: dict = {}
         for name in _split(topo.get("node_coordinates")):
             array = group.OpenMDArray(name)
-            standard_name = _string_attr(array, "standard_name")
-            if standard_name in (_X_STANDARD_NAME, _Y_STANDARD_NAME):
+            if _axis_of(array) is not None:
                 continue
+            standard_name = _string_attr(array, "standard_name")
             values = np.asarray(array.ReadAsArray())
             variables[name] = ParsedVariable(
                 location="node",
@@ -1081,27 +1112,27 @@ class _DeltaresReader:
         return wkt
 
 
-def _xy_by_standard_name(group, names: list):
-    """Return the x and y arrays among ``names``, picked by their standard name.
+def _xy_by_axis(group, names: list):
+    """Return the x and y arrays among `names`, picked by their horizontal axis.
 
-    The ``node_coordinates`` list mixes geometry with the branch index and offset; the x
-    and y are the entries carrying the ``projection_x_coordinate`` /
-    ``projection_y_coordinate`` standard name.
+    The `node_coordinates` list mixes geometry with the branch index and offset; the x
+    and y are the entries whose horizontal axis `_axis_of` resolves to `X` / `Y` --
+    a projected or geographic x/y standard name, or, on a CRS-less file, an `axis` role.
 
     Args:
         group: The NetCDF root group.
         names: The candidate coordinate-array names.
 
     Returns:
-        tuple[np.ndarray | None, np.ndarray | None]: The x and y arrays, or ``None`` for
+        tuple[np.ndarray | None, np.ndarray | None]: The x and y arrays, or `None` for
             either that is not named.
     """
     node_x = node_y = None
     for name in names:
-        standard_name = _string_attr(group.OpenMDArray(name), "standard_name")
-        if standard_name == _X_STANDARD_NAME:
+        axis = _axis_of(group.OpenMDArray(name))
+        if axis == "X":
             node_x = np.asarray(group.OpenMDArray(name).ReadAsArray(), np.float64)
-        elif standard_name == _Y_STANDARD_NAME:
+        elif axis == "Y":
             node_y = np.asarray(group.OpenMDArray(name).ReadAsArray(), np.float64)
     return node_x, node_y
 
@@ -1224,22 +1255,23 @@ def _network_branch_geometry(group, network_name: str):
 
 
 def _geometry_vertex_xy(group, coordinate_names: list):
-    """Return the geometry's flat vertex x and y arrays, or ``None`` when ambiguous.
+    """Return the geometry's flat vertex x and y arrays, or `None` when ambiguous.
 
-    The vertex x and y are picked by their ``projection_x`` / ``projection_y`` standard
-    name. When neither carries one they are taken in declared x, y order; when exactly one
-    does the match is ambiguous (declared order may disagree with the named axis), so
-    ``None`` is returned rather than risk swapping x and y.
+    The vertex x and y are picked by their horizontal axis (`_axis_of`: a projected or
+    geographic x/y standard name, or an `axis` role when there is no standard name). When
+    neither array has one they are taken in declared x, y order; when exactly one does the
+    match is ambiguous (declared order may disagree with the named axis), so `None` is
+    returned rather than risk swapping x and y.
 
     Args:
         group: The NetCDF root group.
-        coordinate_names: The geometry container's ``node_coordinates`` entries.
+        coordinate_names: The geometry container's `node_coordinates` entries.
 
     Returns:
-        tuple[np.ndarray, np.ndarray] | None: The vertex x and y, or ``None`` on a partial
-            standard-name match.
+        tuple[np.ndarray, np.ndarray] | None: The vertex x and y, or `None` when only
+            one of the two has a horizontal axis.
     """
-    geom_x, geom_y = _xy_by_standard_name(group, coordinate_names)
+    geom_x, geom_y = _xy_by_axis(group, coordinate_names)
     if geom_x is not None and geom_y is not None:
         return geom_x, geom_y
     if geom_x is not None or geom_y is not None:
